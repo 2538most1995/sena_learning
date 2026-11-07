@@ -3226,7 +3226,9 @@ function lookup_skr_student_by_citizen_id(string $citizenId): ?array
         throw new RuntimeException('Student authentication API is not configured securely');
     }
     $body = json_encode(['citizen_id' => $citizenId], JSON_THROW_ON_ERROR);
-    $headers = ['Authorization: Bearer ' . $token, 'Accept: application/json', 'Content-Type: application/json'];
+    // Some hosting proxies omit Authorization when forwarding to PHP-FPM.
+    $headers = ['Authorization: Bearer ' . $token, 'X-Student-Data-Token: ' . $token,
+        'Accept: application/json', 'Content-Type: application/json'];
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
