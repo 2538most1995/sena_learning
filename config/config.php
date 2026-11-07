@@ -13,6 +13,7 @@ if (is_file($privateConfigFile)) {
     defined('LINE_CHANNEL_SECRET') || define('LINE_CHANNEL_SECRET', '');
     defined('LINE_REDIRECT_URI') || define('LINE_REDIRECT_URI', rtrim(APP_URL, '/') . '/auth/line_callback.php');
 
+    require_once __DIR__ . '/student_auth.php';
     date_default_timezone_set('Asia/Bangkok');
     return;
 }
@@ -141,6 +142,4 @@ define('LINE_REDIRECT_URI', trim((string) (
 
 date_default_timezone_set('Asia/Bangkok');
 
-// Separate credentials for SDL School student authentication.
-define('SDL_STUDENT_AUTH_URL', trim((string) (getenv('SENA_LEARNING_SDL_AUTH_URL') ?: ($_SERVER['SENA_LEARNING_SDL_AUTH_URL'] ?? '') ?: ($studentApiConfig['sdl_auth_url'] ?? '') ?: 'https://krumost.com/SDL_school/api/v1/integrations/student-data/learning-student-authenticate')));
-define('SDL_STUDENT_AUTH_TOKEN', trim((string) (getenv('SENA_LEARNING_SDL_AUTH_TOKEN') ?: ($_SERVER['SENA_LEARNING_SDL_AUTH_TOKEN'] ?? '') ?: ($studentApiConfig['sdl_auth_token'] ?? '') ?: '')));
+require_once __DIR__ . '/student_auth.php';
