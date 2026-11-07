@@ -37,15 +37,7 @@ if (!$apiStudent) {
     redirect('login.php?tab=student');
 }
 
-// ตรวจสอบรหัสเต็ม 13 ตัวจาก API แบบ server-to-server
-$apiCitizenId = normalize_skr_citizen_id((string) ($apiStudent['citizen_id'] ?? ''));
-
-if (!preg_match('/^[A-Z0-9]{13}$/', $apiCitizenId) || !hash_equals($apiCitizenId, $citizenId)) {
-    flash('เลขประจำตัวประชาชนหรือรหัสบัตรไม่ตรงกับข้อมูลในระบบ กรุณาตรวจสอบอีกครั้ง', 'error');
-    redirect('login.php?tab=student');
-}
-
-// เพิ่มข้อมูล citizen_id เต็มเพื่อ mask ในฐานข้อมูล
+// The source API verifies the submitted citizen ID and does not return it.
 $apiStudent['citizen_id'] = $citizenId;
 
 try {

@@ -3220,65 +3220,43 @@ function lookup_skr_student_by_citizen_id(string $citizenId): ?array
     if (!preg_match('/^\d{13}$/', $citizenId)) {
         return null;
     }
-
-    $apiKey = student_api_key();
-    if ($apiKey === '') {
-        throw new RuntimeException('ยังไม่ได้ตั้งค่า API key สำหรับระบบนักศึกษา ศกร.');
+    $url = SDL_STUDENT_AUTH_URL;
+    $token = SDL_STUDENT_AUTH_TOKEN;
+    if ($token === '' || preg_match('/[\r\n]/', $token) || !student_api_url_is_secure($url)) {
+        throw new RuntimeException('Student authentication API is not configured securely');
     }
-
-    $query = http_build_query([
-        'q'                 => $citizenId,
-        'status'            => 'active',
-        'limit'             => 10,
-        'include_sensitive' => 1,
-    ]);
-    $lastError = '';
-    $hasSuccessfulResponse = false;
-
-    foreach (student_api_source_urls() as $sourceUrl) {
-        if (!student_api_url_is_secure($sourceUrl)) {
-            $lastError = 'Student API must use HTTPS outside localhost';
-            continue;
-        }
-
-        $separator = str_contains($sourceUrl, '?') ? '&' : '?';
-        [$raw, $httpCode, $error] = fetch_student_api_url(
-            $sourceUrl . $separator . $query,
-            $apiKey
-        );
-        if ($raw === false || trim($raw) === '') {
-            $lastError = $error !== '' ? $error : 'empty response';
-            continue;
-        }
-
-        $json = json_decode($raw, true);
-        if (!is_array($json)) {
-            $lastError = 'invalid JSON response';
-            continue;
-        }
-        if ($httpCode < 200 || $httpCode >= 300 || empty($json['success'])) {
-            $lastError = (string) ($json['message'] ?? ('HTTP ' . $httpCode));
-            continue;
-        }
-        $hasSuccessfulResponse = true;
-
-        foreach (($json['data'] ?? []) as $student) {
-            if (!is_array($student)) {
-                continue;
-            }
-            $apiCitizenId = normalize_skr_citizen_id((string) ($student['citizen_id'] ?? ''));
-            if ($apiCitizenId !== '' && hash_equals($citizenId, $apiCitizenId)) {
-                return $student;
-            }
+    $body = json_encode(['citizen_id' => $citizenId], JSON_THROW_ON_ERROR);
+    $headers = ['Authorization: Bearer ' . $token, 'Accept: application/json', 'Content-Type: application/json'];
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => $headers]);
+        $raw = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if (PHP_VERSION_ID < 80500) { curl_close($ch); }
+    } else {
+        $context = stream_context_create(['http' => ['method' => 'POST',
+            'header' => implode("\r\n", $headers) . "\r\n", 'content' => $body,
+            'timeout' => 10, 'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 0]]);
+        $raw = @file_get_contents($url, false, $context);
+        $status = 0;
+        $headersVariable = 'http_response_header';
+        $responseHeaders = function_exists('http_get_last_response_headers')
+            ? http_get_last_response_headers() : ($$headersVariable ?? []);
+        if (!empty($responseHeaders) && preg_match('/\s(\d{3})\s/', $responseHeaders[0], $match)) {
+            $status = (int) $match[1];
         }
     }
-
-    if ($hasSuccessfulResponse) {
-        return null;
+    if ($status === 404) { return null; }
+    $response = is_string($raw) ? json_decode($raw, true) : null;
+    $student = is_array($response) ? ($response['data'] ?? null) : null;
+    if ($status !== 200 || !is_array($student)
+        || !is_string($student['student_id'] ?? null) || trim($student['student_id']) === ''
+        || !is_string($student['full_name'] ?? null) || trim($student['full_name']) === '') {
+        throw new RuntimeException('Student authentication API failed');
     }
-
-    error_log('Student API citizen lookup failed: ' . $lastError);
-    throw new RuntimeException('ไม่สามารถเชื่อมต่อระบบข้อมูลนักศึกษา ศกร. ได้ในขณะนี้');
+    return $student;
 }
 
 function normalize_skr_citizen_id(string $citizenId): string

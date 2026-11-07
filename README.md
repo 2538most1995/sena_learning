@@ -112,3 +112,7 @@ https://your-domain.example/sena_learning/config/student_api.php
 ไฟล์ต้องมีอยู่และตอบ body ว่าง ห้ามแสดง API key ออกทาง browser ส่วน API key
 ภายในไฟล์ต้องตรงกับ `STUDENT_API_KEY` หรือค่าใดค่าหนึ่งใน `STUDENT_API_KEYS`
 ของเว็บ `sena_care_school`
+
+### การเชื่อมต่อเข้าสู่ระบบนักศึกษากับ SDL School
+
+ตั้งค่า `sdl_auth_url` และ `sdl_auth_token` ใน `config/student_api.php` หรือ environment variables `SENA_LEARNING_SDL_AUTH_URL` และ `SENA_LEARNING_SDL_AUTH_TOKEN` โดยใช้ token เฉพาะที่มีสิทธิ์ `student-data:read` และ `sena-learning:authenticate` สำหรับอำเภอที่ต้องการ API ใหม่ต้องติดตั้งใน SDL School ก่อนเปิดใช้ SENA Learning รุ่นนี้ เมื่อไม่มี token หรือระบบต้นทางขัดข้อง ระบบจะปฏิเสธการเข้าสู่ระบบนักศึกษาโดยไม่ย้อนกลับไปใช้ API เดิม

@@ -19,20 +19,7 @@ Administrators manage courses, course covers, lessons, questions, learners, scor
 
 Configuration is defined in `config/config.php`. Database access is centralized in `config/database.php`.
 
-Production learner login reads student data from the `sena_care_school` API on the same website. Configure:
-
-```text
-SENA_LEARNING_APP_URL=https://example.com/sena_learning
-SENA_LEARNING_STUDENT_API_URL=https://example.com/sena_care_school/api/students.php
-SENA_LEARNING_STUDENT_API_KEY=replace-with-a-server-secret
-```
-
-`SENA_LEARNING_STUDENT_API_URL` is optional when the API uses the default same-origin path. The production API URL must use HTTPS. The key must match `STUDENT_API_KEY` or one entry in `STUDENT_API_KEYS` on `sena_care_school`.
-
-On shared hosting where nginx or PHP-FPM environment variables are unavailable,
-configure the server-side `config/student_api.php` file instead. Environment
-variables take precedence when both methods are present. The PHP file returns
-configuration data without rendering the API key in a direct browser request.
+Student login uses the SDL School server-to-server authentication API with a dedicated, district-scoped token. Configure `SENA_LEARNING_SDL_AUTH_URL` and `SENA_LEARNING_SDL_AUTH_TOKEN`, or set `sdl_auth_url` and `sdl_auth_token` in `config/student_api.php`. The API requires HTTPS outside localhost and the `sena-learning:authenticate` ability. The old student API settings remain for other legacy lookups.
 
 Trusted external websites can read learner course progress through:
 
@@ -184,7 +171,7 @@ Stores certificate assets, text, and JSON layout positions for each course.
 - Learners sign in before opening the course list or learner routes.
 - Learner routes require `attempt`, `token`, and the matching signed-in user.
 - Admin routes require a separate `admin_users` login session and admin navigation is hidden from learner-only sessions.
-- Public learners may change their own password. Students sign in with their 13-digit citizen ID, which is verified against the external ศกร. system.
+- Public learners may change their own password. Students sign in with their 13-digit citizen ID, verified by the SDL School district-scoped student authentication API.
 - Courses may allow retakes. A retake never issues a second certificate after the learner has received one for that course.
 - Admin routes require `require_admin()`.
 
@@ -268,3 +255,7 @@ Treat uploaded files as user data. Test uploads must be removed after verificati
 - Admin passwords are hashed in `admin_users`; the bootstrap password should be changed after first login.
 - Some migrations are applied lazily by `ensure_*()` helpers for compatibility with an existing local database.
 - Browser automation may block local URLs. Use route-level HTTP checks when in-app visual QA is unavailable and report the limitation.
+
+## SDL School student authentication
+
+Student login uses POST `/SDL_school/api/v1/integrations/student-data/learning-student-authenticate` with a dedicated Bearer token and the citizen ID in the JSON body. Configure `SENA_LEARNING_SDL_AUTH_URL` and `SENA_LEARNING_SDL_AUTH_TOKEN`, or `sdl_auth_url` and `sdl_auth_token` in `config/student_api.php`. The token needs both `student-data:read` and `sena-learning:authenticate` and is scoped to one district. Missing configuration or source errors fail closed. The source verifies the ID and sends only identity details, not the ID itself. Existing accounts continue to match by student ID.
