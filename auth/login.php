@@ -203,7 +203,7 @@ if (studentForm && window.fetch) {
                     window.location.assign(new URL(data.redirect, studentForm.action).href);
                     return;
                 }
-                if ((response.status === 503 || response.status === 429) && Date.now() < deadline) {
+                if ([429, 502, 503, 504, 508].includes(response.status) && Date.now() < deadline) {
                     const wait = Math.max(1, Number(response.headers.get('Retry-After')) || 2) * 1000 + Math.random() * 3000;
                     if (Date.now() + wait >= deadline) throw new Error(data.message);
                     status.textContent = 'มีผู้เข้าสู่ระบบจำนวนมาก กำลังรอและลองใหม่ให้อัตโนมัติ';
