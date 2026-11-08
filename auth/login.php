@@ -143,7 +143,7 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
                 <p class="mt-1 text-xs text-blue-700">ใช้เลขบัตรประชาชนเพียงอย่างเดียว ระบบจะค้นหาข้อมูลนักศึกษา ศกร. ให้อัตโนมัติ</p>
             </div>
 
-            <form method="post" action="skr_login.php" class="space-y-4">
+            <form id="student-login-form" method="post" action="skr_login.php" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5" for="citizen_id">เลขบัตรประชาชน 13 หลัก</label>
@@ -151,11 +151,12 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
                            class="input-field" placeholder="เช่น 1234567890123"
                            autocomplete="username" inputmode="numeric"
                            maxlength="13" minlength="13"
-                           pattern="[0-9]{13}" aria-describedby="citizen-id-help"
+                           pattern="[0-9]{13}" aria-describedby="citizen-id-help student-login-status"
                            oninput="this.value=this.value.replace(/\D/g,'').slice(0,13)">
                     <p id="citizen-id-help" class="mt-1 text-xs text-slate-500">กรอกตัวเลข 13 หลัก โดยไม่ต้องใส่ขีด</p>
                 </div>
                 <button type="submit" class="btn-primary">เข้าสู่ระบบ</button>
+                <p id="student-login-status" role="status" aria-live="polite" tabindex="-1" class="text-sm text-slate-700"></p>
             </form>
 
             <p class="mt-5 text-center text-xs text-slate-400">
@@ -178,6 +179,48 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
 </div>
 
 <script>
+const studentForm = document.getElementById('student-login-form');
+if (studentForm && window.fetch) {
+    studentForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const button = studentForm.querySelector('button[type="submit"]');
+        const status = document.getElementById('student-login-status');
+        if (button.disabled) return;
+        button.disabled = true;
+        status.textContent = 'กำลังตรวจสอบข้อมูล กรุณารอสักครู่';
+        const body = new FormData(studentForm);
+        const deadline = Date.now() + 90000;
+        try {
+            while (true) {
+                const response = await fetch(studentForm.action, {
+                    method: 'POST', body, credentials: 'same-origin',
+                    headers: {Accept: 'application/json'},
+                    signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+                        ? AbortSignal.timeout(15000) : undefined
+                });
+                const data = await response.json();
+                if (response.ok && data.redirect) {
+                    window.location.assign(new URL(data.redirect, studentForm.action).href);
+                    return;
+                }
+                if ((response.status === 503 || response.status === 429) && Date.now() < deadline) {
+                    const wait = Math.max(1, Number(response.headers.get('Retry-After')) || 2) * 1000 + Math.random() * 3000;
+                    if (Date.now() + wait >= deadline) throw new Error(data.message);
+                    status.textContent = 'มีผู้เข้าสู่ระบบจำนวนมาก กำลังรอและลองใหม่ให้อัตโนมัติ';
+                    await new Promise(resolve => setTimeout(resolve, wait));
+                    continue;
+                }
+                throw new Error(data.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่');
+            }
+        } catch (error) {
+            status.textContent = error.name === 'TimeoutError'
+                ? 'การเชื่อมต่อใช้เวลานาน กรุณาลองใหม่อีกครั้ง'
+                : (error instanceof Error ? error.message : 'การเชื่อมต่อขัดข้อง กรุณาลองใหม่');
+            status.focus();
+            button.disabled = false;
+        }
+    });
+}
 document.querySelectorAll('[data-password-toggle]').forEach((button) => {
     button.addEventListener('click', () => {
         const input = document.getElementById(button.dataset.passwordToggle || '');

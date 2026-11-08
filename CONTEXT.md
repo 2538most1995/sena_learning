@@ -259,3 +259,5 @@ Treat uploaded files as user data. Test uploads must be removed after verificati
 ## SDL School student authentication
 
 Student login uses POST `/SDL_school/api/v1/integrations/student-data/learning-student-authenticate` with a dedicated Bearer token and the citizen ID in the JSON body. Configure `SENA_LEARNING_SDL_AUTH_URL` and `SENA_LEARNING_SDL_AUTH_TOKEN`, or `sdl_auth_url` and `sdl_auth_token` in `config/student_api.php`. The token needs both `student-data:read` and `sena-learning:authenticate` and is scoped to one district. Missing configuration or source errors fail closed. The source verifies the ID and sends only identity details, not the ID itself. Existing accounts continue to match by student ID.
+
+Student login admission now has caller/session/normalized-ID counters and three shared outbound slots to avoid starving same-domain PHP workers. Busy HTML clients retry with jitter up to90seconds, while server requests never wait holding a worker solely for a slot. Requires the dedicated SDL login budget and targeted lookup deployment. All counters contain HMACs, not citizen IDs; the integration token remains permanent and revocable.

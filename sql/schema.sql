@@ -265,3 +265,11 @@ CREATE TABLE IF NOT EXISTS certificate_settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT certificate_settings_course_fk FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS student_login_limits (
+    rate_key CHAR(64) NOT NULL,
+    window_start BIGINT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (rate_key, window_start),
+    KEY login_limits_window (window_start)
+) ENGINE=InnoDB;

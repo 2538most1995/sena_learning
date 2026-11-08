@@ -17,3 +17,5 @@ storage/certificates/**
 output*.html
 test_*.php
 test_*.html
+
+storage/runtime/

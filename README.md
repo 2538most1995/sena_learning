@@ -116,3 +116,9 @@ https://your-domain.example/sena_learning/config/student_api.php
 ### การเชื่อมต่อเข้าสู่ระบบนักศึกษากับ SDL School
 
 ตั้งค่า `sdl_auth_url` และ `sdl_auth_token` ใน `config/student_api.php` หรือ environment variables `SENA_LEARNING_SDL_AUTH_URL` และ `SENA_LEARNING_SDL_AUTH_TOKEN` โดยใช้ token เฉพาะที่มีสิทธิ์ `student-data:read` และ `sena-learning:authenticate` สำหรับอำเภอที่ต้องการ API ใหม่ต้องติดตั้งใน SDL School ก่อนเปิดใช้ SENA Learning รุ่นนี้ เมื่อไม่มี token หรือระบบต้นทางขัดข้อง ระบบจะปฏิเสธการเข้าสู่ระบบนักศึกษาโดยไม่ย้อนกลับไปใช้ API เดิม
+
+### Student login burst handling
+
+Student login now uses atomic MySQL admission counters (per session10, normalized identifier5, IP1500 per minute) with HMAC-only identifiers and bounded expiry cleanup. Narrower limits are checked before shared-IP admission. Three nonblocking filesystem slots reserve PHP workers for the same-host SDL call; busy browsers retry with jitter for at most90seconds instead of holding PHP workers while waiting. Slot locks are released on every outcome or process exit. This policy targets large cohorts behind school NAT but does not establish immunity to distributed abuse. Session cookies use Secure on HTTPS, HttpOnly and SameSite=Lax.
+
+SDL requires the matching deployment: a separate configurable `LEARNING_AUTH_RATE_LIMIT_PER_MINUTE` budget (default6000) and minimal student authentication lookup. Existing directory/export API budgets remain unchanged. `student_login_limits` is included in schema.sql and created idempotently on existing installs. Runtime locks are in ignored storage/runtime/login and must reside on a shared filesystem for a multi-node deployment. Neither tests of1000sequential requests nor these settings certify1000concurrent production users; verify production-equivalent staging under mixed course/quiz traffic and measure FPM/DB/resource limits before announcing capacity.

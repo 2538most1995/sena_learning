@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/xlsx.php';
+require_once __DIR__ . '/student_login_guard.php';
 
 function e(?string $value): string
 {
@@ -3225,6 +3226,8 @@ function lookup_skr_student_by_citizen_id(string $citizenId): ?array
     if ($token === '' || preg_match('/[\r\n]/', $token) || !student_api_url_is_secure($url)) {
         throw new RuntimeException('Student authentication API is not configured securely');
     }
+    $admission = student_login_admit($citizenId);
+    try {
     $body = json_encode(['citizen_id' => $citizenId], JSON_THROW_ON_ERROR);
     // Some hosting proxies omit Authorization when forwarding to PHP-FPM.
     $headers = ['Authorization: Bearer ' . $token, 'X-Student-Data-Token: ' . $token,
@@ -3251,6 +3254,7 @@ function lookup_skr_student_by_citizen_id(string $citizenId): ?array
         }
     }
     if ($status === 404) { return null; }
+    if ($status === 429) { throw new RuntimeException('Student API rate limited', 429); }
     $response = is_string($raw) ? json_decode($raw, true) : null;
     $student = is_array($response) ? ($response['data'] ?? null) : null;
     if ($status !== 200 || !is_array($student)
@@ -3259,6 +3263,9 @@ function lookup_skr_student_by_citizen_id(string $citizenId): ?array
         throw new RuntimeException('Student authentication API failed');
     }
     return $student;
+    } finally {
+        if (is_resource($admission)) { flock($admission, LOCK_UN); fclose($admission); }
+    }
 }
 
 function normalize_skr_citizen_id(string $citizenId): string
