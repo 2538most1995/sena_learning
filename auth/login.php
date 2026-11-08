@@ -198,7 +198,7 @@ if (studentForm && window.fetch) {
                     signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
                         ? AbortSignal.timeout(15000) : undefined
                 });
-                const data = await response.json();
+                const data = await response.json().catch(() => ({message: 'ระบบกำลังให้บริการผู้ใช้งานจำนวนมาก กรุณาลองใหม่'}));
                 if (response.ok && data.redirect) {
                     window.location.assign(new URL(data.redirect, studentForm.action).href);
                     return;
