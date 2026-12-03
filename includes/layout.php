@@ -24,31 +24,14 @@ function render_header(string $title, string $active = ''): void
         <link rel="icon" href="<?= e($base) ?>/favicon.ico" sizes="any">
         <link rel="icon" type="image/png" sizes="32x32" href="<?= e($base) ?>/assets/images/favicon-32x32.png">
         <link rel="apple-touch-icon" href="<?= e($base) ?>/assets/images/apple-touch-icon.png">
-        <script src="https://cdn.tailwindcss.com"></script>
-        <script>
-            tailwind.config = {
-                theme: {
-                    extend: {
-                        fontFamily: { sans: ['"Noto Sans Thai"', 'Inter', 'ui-sans-serif', 'system-ui'] },
-                        colors: {
-                            ink: '#102033',
-                            sea: '#0F766E',
-                            mint: '#10B981',
-                            sun: '#F59E0B'
-                        },
-                        boxShadow: {
-                            soft: '0 18px 60px rgba(16, 32, 51, 0.10)'
-                        }
-                    }
-                }
-            }
-        </script>
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/site-utilities.css?v=<?= filemtime(__DIR__ . '/../assets/css/site-utilities.css') ?>">
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/app.css?v=<?= e($cssVersion) ?>">
     </head>
-    <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?> min-h-screen bg-slate-50 text-ink antialiased">
+    <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?> min-h-screen bg-slate-50 font-sans text-ink antialiased">
         <a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหา</a>
         <header class="site-header <?= $isAdminArea ? 'site-header-admin' : 'site-header-public' ?> sticky top-0 z-40 bg-[#00324d] text-white shadow-sm">
             <div class="site-header-inner mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
@@ -63,14 +46,16 @@ function render_header(string $title, string $active = ''): void
                     <?php if (!$isAdminArea): ?>
                         <a class="nav-link <?= $active === 'learn' ? 'nav-active' : '' ?>" href="<?= e($base) ?>/index.php">หน้าเรียน</a>
                     <?php elseif ($adminUser): ?>
-                        <a class="nav-link nav-active" href="<?= e($base) ?>/admin/index.php">หลังบ้าน</a>
+                        <a class="nav-link" href="<?= e($base) ?>/admin/index.php">หลังบ้าน</a>
+                        <a class="nav-link" href="<?= e($base) ?>/admin/homepage.php">จัดการหน้าแรก</a>
+                        <a class="nav-link" href="<?= e($base) ?>/index.php">หน้าเรียน</a>
                     <?php endif; ?>
 
                     <?php if ($currentUser): ?>
                     <!-- User dropdown -->
                     <div class="relative" id="user-menu-wrapper">
                         <button id="user-menu-btn"
-                                type="button" aria-expanded="false" aria-controls="user-dropdown"
+                                type="button" aria-label="เมนูบัญชี" aria-expanded="false" aria-controls="user-dropdown"
                                 class="flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition-colors">
                             <?php if (!empty($currentUser['avatar_url'])): ?>
                                 <img src="<?= e((string) $currentUser['avatar_url']) ?>" alt="" class="h-6 w-6 rounded-full object-cover">
@@ -113,6 +98,11 @@ function render_header(string $title, string $active = ''): void
                                 โปรไฟล์ / เปลี่ยนรหัสผ่าน
                             </a>
                             <?php endif; ?>
+                            <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+                            <a href="<?= e($base) ?>/admin/index.php" class="block border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                                จัดการเว็บไซต์
+                            </a>
+                            <?php endif; ?>
                             <form method="post" action="<?= e($base) ?>/auth/logout.php">
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <button type="submit" class="block w-full px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50">
@@ -126,10 +116,12 @@ function render_header(string $title, string $active = ''): void
                         <span class="hidden max-w-[180px] truncate rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white sm:block">
                             <?= e((string) $adminUser['display_name']) ?>
                         </span>
-                        <a href="<?= e($base) ?>/admin/logout.php"
-                           class="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-extrabold text-white transition-colors hover:bg-white/20">
-                            ออกจากหลังบ้าน
-                        </a>
+                        <form method="post" action="<?= e($base) ?>/auth/logout.php">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <button class="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-extrabold text-white transition-colors hover:bg-white/20" type="submit">
+                                ออกจากระบบ
+                            </button>
+                        </form>
                     </div>
                     <?php elseif (!$isAdminArea): ?>
                     <!-- Login button -->
@@ -209,7 +201,7 @@ function render_empty_setup(): void
     <section class="mx-auto max-w-3xl px-4 py-16 sm:px-6">
         <div class="rounded-lg border border-slate-200 bg-white p-8 shadow-soft">
             <h1 class="text-3xl font-extrabold">ยังไม่ได้ติดตั้งฐานข้อมูล</h1>
-            <p class="mt-3 text-slate-600">เปิดหน้า install เพื่อสร้างฐานข้อมูล ตาราง และข้อมูลตัวอย่างสำหรับเริ่มใช้งานบน MAMP</p>
+            <p class="mt-3 text-slate-600">เปิดหน้าติดตั้งเพื่อสร้างฐานข้อมูลและตารางสำหรับเริ่มใช้งานบน MAMP</p>
             <a href="install.php" class="mt-6 inline-flex items-center justify-center rounded-lg bg-sea px-5 py-3 text-sm font-bold text-white hover:bg-teal-700">เริ่มติดตั้งระบบ</a>
         </div>
     </section>

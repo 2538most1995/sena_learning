@@ -3,23 +3,28 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/layout.php';
 require_admin();
-ensure_admin_users_table();
-ensure_users_table();
-normalize_existing_user_display_names();
+migrate_legacy_admin_accounts();
 $currentAdmin = current_admin_user();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
+        require_valid_csrf_token();
         $action = (string) post('action');
-        if ($action === 'create_admin') {
-            create_admin_user((string) post('username'), (string) post('password'), (string) post('display_name'));
-            flash('เพิ่มบัญชี admin เรียบร้อยแล้ว');
+        if ($action === 'grant_admin') {
+            grant_admin_role((string) post('email'));
+            flash('มอบสิทธิ์ผู้ดูแลแล้ว');
         } elseif ($action === 'reset_admin_password') {
-            update_admin_user_password((int) post('admin_id'), (string) post('password'));
-            flash('ตั้งรหัสผ่าน admin ใหม่เรียบร้อยแล้ว');
-        } elseif ($action === 'delete_admin') {
-            delete_admin_user((int) post('admin_id'), (int) ($currentAdmin['id'] ?? 0));
-            flash('ลบบัญชี admin เรียบร้อยแล้ว');
+            $adminId = (int) post('admin_id');
+            $stmt = db()->prepare("SELECT id FROM users WHERE id = ? AND role = 'admin'");
+            $stmt->execute([$adminId]);
+            if (!$stmt->fetchColumn()) {
+                throw new RuntimeException('ไม่พบบัญชีผู้ดูแลที่ต้องการแก้ไข');
+            }
+            update_general_user_password($adminId, (string) post('password'));
+            flash('ตั้งรหัสผ่านผู้ดูแลใหม่เรียบร้อยแล้ว');
+        } elseif ($action === 'revoke_admin') {
+            revoke_admin_role((int) post('admin_id'), (int) ($currentAdmin['id'] ?? 0));
+            flash('ถอนสิทธิ์ผู้ดูแลแล้ว');
         } elseif ($action === 'save_user_name') {
             update_user_display_name((int) post('user_id'), (string) post('display_name'));
             flash('บันทึกชื่อผู้ใช้แล้ว');
@@ -38,7 +43,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('users.php');
 }
 
-$admins = db()->query('SELECT * FROM admin_users ORDER BY created_at, id')->fetchAll();
+$admins = db()->query(
+    "SELECT id, display_name, email, username, last_login_at FROM users WHERE role = 'admin' ORDER BY created_at, id"
+)->fetchAll();
 $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100, 'UTF-8');
 $type = (string) ($_GET['type'] ?? '');
 $groupFilter = trim((string) ($_GET['group'] ?? ''));
@@ -95,10 +102,10 @@ if ($type === 'general') {
 $conditions = [];
 $params = [];
 if ($search !== '') {
-    $conditions[] = '(u.display_name LIKE ? OR u.email LIKE ? OR u.student_id LIKE ?
+    $conditions[] = '(u.display_name LIKE ? OR u.email LIKE ? OR u.username LIKE ? OR u.student_id LIKE ?
         OR u.skr_class_name LIKE ? OR u.skr_group_code LIKE ? OR u.skr_level_name LIKE ?)';
     $like = '%' . $search . '%';
-    $params = [$like, $like, $like, $like, $like, $like];
+    $params = array_fill(0, 7, $like);
 }
 if ($type !== '') {
     $conditions[] = 'u.user_type = ?';
@@ -224,27 +231,24 @@ render_header('จัดการผู้ใช้', 'admin');
     <div>
         <a href="index.php" class="text-sm font-bold text-sea">กลับหลังบ้าน</a>
         <h1 class="mt-3 text-3xl font-extrabold">จัดการผู้ใช้</h1>
-        <p class="mt-2 text-sm text-slate-600">จัดการบัญชี admin และบัญชีผู้เรียน รหัสผ่านเก็บแบบเข้ารหัส จึงไม่สามารถแสดงรหัสเดิมได้ แต่สามารถตั้งรหัสใหม่ได้ทันที</p>
+        <p class="mt-2 text-sm text-slate-600">จัดการบัญชีผู้เรียน รหัสผ่าน และสิทธิ์ผู้ดูแลเว็บไซต์</p>
     </div>
 
     <div class="mt-8 grid gap-5 lg:grid-cols-[360px_1fr]">
         <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-            <input type="hidden" name="action" value="create_admin">
-            <h2 class="text-xl font-extrabold">เพิ่มบัญชี admin</h2>
-            <p class="mt-1 text-xs text-slate-500">ชื่อผู้ใช้ใช้ตัวอักษรอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง รหัสผ่านขั้นต่ำ 8 ตัวอักษร</p>
-            <label class="mt-4 block text-sm font-bold text-slate-700" for="admin_display_name">ชื่อแสดงผล</label>
-            <input id="admin_display_name" name="display_name" required class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            <label class="mt-3 block text-sm font-bold text-slate-700" for="admin_username">ชื่อผู้ใช้</label>
-            <input id="admin_username" name="username" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            <label class="mt-3 block text-sm font-bold text-slate-700" for="admin_password">รหัสผ่านเริ่มต้น</label>
-            <input id="admin_password" name="password" type="password" required minlength="8" autocomplete="new-password" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            <button class="mt-4 w-full rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">เพิ่ม admin</button>
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="grant_admin">
+            <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแล</h2>
+            <p class="mt-1 text-sm text-slate-600">ใช้บัญชีประชาชนทั่วไปที่สมัครและเข้าสู่ระบบได้แล้ว</p>
+            <label class="mt-4 block text-sm font-bold text-slate-700" for="admin_email">อีเมลบัญชีผู้ใช้</label>
+            <input id="admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <button class="mt-4 w-full rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">มอบสิทธิ์ผู้ดูแล</button>
         </form>
 
         <div class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <div class="border-b border-slate-200 px-5 py-4">
-                <h2 class="text-xl font-extrabold">บัญชี admin</h2>
-                <p class="mt-1 text-xs text-slate-500">บัญชีที่กำลังใช้งานอยู่จะไม่สามารถลบตัวเองได้</p>
+                <h2 class="text-xl font-extrabold">ผู้ดูแลเว็บไซต์</h2>
+                <p class="mt-1 text-xs text-slate-500">ผู้ดูแลใช้บัญชีเดียวกับหน้าเรียน</p>
             </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
@@ -256,24 +260,26 @@ render_header('จัดการผู้ใช้', 'admin');
                         <tr class="align-top">
                             <td class="px-4 py-4">
                                 <strong class="block"><?= e((string) $admin['display_name']) ?></strong>
-                                <span class="text-xs text-slate-500"><?= e((string) $admin['username']) ?></span>
+                                <span class="text-xs text-slate-500"><?= e((string) ($admin['email'] ?? $admin['username'])) ?></span>
                                 <?php if ((int) $admin['id'] === (int) ($currentAdmin['id'] ?? 0)): ?><span class="ml-1 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold text-teal-700">กำลังใช้งาน</span><?php endif; ?>
                             </td>
                             <td class="px-4 py-4 text-slate-500"><?= e((string) ($admin['last_login_at'] ?? '-')) ?></td>
                             <td class="px-4 py-4">
                                 <form method="post" class="flex min-w-[230px] gap-2">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reset_admin_password">
                                     <input type="hidden" name="admin_id" value="<?= (int) $admin['id'] ?>">
-                                    <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 8 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้บัญชี <?= e((string) $admin['username']) ?>" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs">
+                                    <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 8 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้บัญชี <?= e((string) ($admin['email'] ?? $admin['username'])) ?>" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs">
                                     <button class="rounded-lg border border-sea px-3 py-2 text-xs font-bold text-sea hover:bg-teal-50">บันทึก</button>
                                 </form>
                             </td>
                             <td class="px-4 py-4">
                                 <?php if ((int) $admin['id'] !== (int) ($currentAdmin['id'] ?? 0)): ?>
-                                <form method="post" onsubmit="return confirm('ลบบัญชี admin นี้หรือไม่?')">
-                                    <input type="hidden" name="action" value="delete_admin">
+                                <form method="post" onsubmit="return confirm('ถอนสิทธิ์ผู้ดูแลจากบัญชีนี้หรือไม่?')">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="revoke_admin">
                                     <input type="hidden" name="admin_id" value="<?= (int) $admin['id'] ?>">
-                                    <button class="text-xs font-bold text-red-600 hover:underline">ลบ</button>
+                                    <button class="text-xs font-bold text-red-600 hover:underline">ถอนสิทธิ์</button>
                                 </form>
                                 <?php endif; ?>
                             </td>
@@ -410,6 +416,7 @@ render_header('จัดการผู้ใช้', 'admin');
                     <tr>
                         <td>
                             <form method="post" class="admin-user-name-form">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="action" value="save_user_name">
                                 <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
                                 <input name="display_name" required value="<?= e((string) $user['display_name']) ?>" aria-label="ชื่อผู้เรียน <?= e((string) $user['display_name']) ?>">
@@ -418,7 +425,8 @@ render_header('จัดการผู้ใช้', 'admin');
                         </td>
                         <td>
                             <span class="rounded-full px-2.5 py-1 text-xs font-bold <?= $user['user_type'] === 'student' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700' ?>"><?= $user['user_type'] === 'student' ? 'นักศึกษา ศกร.' : 'ประชาชนทั่วไป' ?></span>
-                            <?php if (!empty($user['email'])): ?><span class="admin-user-account-line"><?= e((string) $user['email']) ?></span><?php endif; ?>
+                            <?php if (!empty($user['email']) || !empty($user['username'])): ?><span class="admin-user-account-line"><?= e((string) ($user['email'] ?? $user['username'])) ?></span><?php endif; ?>
+                            <?php if ($user['role'] === 'admin'): ?><span class="admin-user-account-line">ผู้ดูแลเว็บไซต์</span><?php endif; ?>
                             <?php if (!empty($user['student_id'])): ?><span class="admin-user-account-line">รหัส <?= e((string) $user['student_id']) ?></span><?php endif; ?>
                         </td>
                         <td>
@@ -438,8 +446,11 @@ render_header('จัดการผู้ใช้', 'admin');
                             <a class="admin-user-detail-link" href="<?= e(admin_users_url(array_merge($activeFilters, ['view_user' => (int) $user['id']]))) ?>#learner-detail">ดูประวัติรายคน</a>
                         </td>
                         <td>
-                            <?php if ($user['user_type'] === 'general'): ?>
+                            <?php if ($user['role'] === 'admin'): ?>
+                                <span class="text-xs text-slate-600">จัดการจากรายการผู้ดูแล</span>
+                            <?php elseif ($user['user_type'] === 'general'): ?>
                                 <form method="post" class="admin-user-password-form">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reset_user_password">
                                     <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
                                     <input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 6 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้ <?= e((string) $user['display_name']) ?>">
@@ -450,11 +461,14 @@ render_header('จัดการผู้ใช้', 'admin');
                             <?php endif; ?>
                         </td>
                         <td>
+                            <?php if ($user['role'] === 'learner'): ?>
                             <form method="post" onsubmit="return confirm('ลบบัญชีผู้ใช้นี้หรือไม่? ประวัติการเรียนเดิมจะยังคงอยู่')">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="action" value="delete_user">
                                 <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
                                 <button class="admin-user-delete-button">ลบ</button>
                             </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>

@@ -12,7 +12,7 @@ Administrators manage courses, course covers, lessons, questions, learners, scor
 | --- | --- |
 | Runtime | PHP with strict types |
 | Database | MySQL through PDO |
-| UI | Server-rendered HTML, Tailwind CDN, custom CSS |
+| UI | Server-rendered HTML, locally compiled Tailwind CSS, TypeScript, custom CSS |
 | Local environment | MAMP under `/Applications/MAMP/htdocs/sena_learning` |
 | Spreadsheet import | Custom XLSX reader and template generator |
 | Certificate export | `html2canvas` and `jsPDF` in the admin designer |
@@ -42,7 +42,7 @@ public certificate URL for passed courses.
 
 | Route | Responsibility |
 | --- | --- |
-| `index.php` | Landing page, course list, cover thumbnails, progress summary |
+| `index.php` | Published homepage template, course filters, recent learning, progress, and certificates |
 | `start.php` | Open a shared course directly, resume/create a member attempt, or collect a public learner's full name and create a session-bound guest attempt |
 | `quiz.php` | Render and score pre-tests or post-tests |
 | `lesson.php` | Render lessons and enforce tracked-video completion |
@@ -57,8 +57,11 @@ public certificate URL for passed courses.
 
 | Route | Responsibility |
 | --- | --- |
-| `admin/login.php` | Database-backed admin login |
+| `auth/login.php` | Shared login for learners and administrators |
+| `admin/login.php` | Redirect alias for existing bookmarks |
 | `admin/index.php` | Admin dashboard, per-course direct share links, and downloadable QR Codes |
+| `admin/homepage.php` | Template selection, section order, design tokens, draft, publish, and rollback |
+| `admin/homepage_preview.php` | Admin-only preview using the learner homepage renderer |
 | `admin/course_form.php` | Create and edit courses, URL covers, uploaded covers |
 | `admin/lessons.php` | Create, edit, and delete lessons |
 | `admin/questions.php` | Manage questions, imports, and choice-shuffle settings |
@@ -120,9 +123,13 @@ registered -> pretest_done -> learning -> posttest_done
                                       \-> passed
 ```
 
-### `admin_users`
+### `users` and legacy `admin_users`
 
-Stores separate admin accounts with hashed passwords. The initial account is bootstrapped from `ADMIN_USERNAME` and `ADMIN_PIN` only when this table is empty.
+`users.role` controls access to the admin area. Legacy administrator usernames and password hashes are migrated into `users`, and `admin_users.migrated_at` records the migration. The CLI at `scripts/admin-role.php` grants the role to an existing account or resets a migrated legacy credential.
+
+### `homepage_state` and `homepage_revisions`
+
+`homepage_state` points to the current draft and published revision. Revisions are immutable JSON settings snapshots with template, ordered section visibility, theme tokens, and card style. Publishing and rolling back create revisions transactionally. The public page renders the published revision using current course data. The editor's preview renders its chosen settings through the same components.
 
 ### `lesson_progress`
 
@@ -168,9 +175,9 @@ Stores certificate assets, text, and JSON layout positions for each course.
 
 ### Authentication
 
-- Learners sign in before opening the course list or learner routes.
-- Learner routes require `attempt`, `token`, and the matching signed-in user.
-- Admin routes require a separate `admin_users` login session and admin navigation is hidden from learner-only sessions.
+- Published courses are browsable as a guest. Courses marked public allow session-bound guest attempts, while member courses require sign-in.
+- Learner routes require `attempt`, `token`, and the matching signed-in user or guest session.
+- Admin routes use the shared user session and check `users.role` via `require_admin()`.
 - Public learners may change their own password. Students sign in with their 13-digit citizen ID, verified by the SDL School district-scoped student authentication API.
 - Courses may allow retakes. A retake never issues a second certificate after the learner has received one for that course.
 - Admin routes require `require_admin()`.
@@ -250,9 +257,9 @@ Treat uploaded files as user data. Test uploads must be removed after verificati
 
 ## Known Constraints
 
-- Tailwind loads from CDN.
+- Tailwind and TypeScript build into local static assets with `npm run build`.
 - Certificate designer export libraries load from CDN.
-- Admin passwords are hashed in `admin_users`; the bootstrap password should be changed after first login.
+- New installations provision their first administrator from an existing account via the CLI.
 - Some migrations are applied lazily by `ensure_*()` helpers for compatibility with an existing local database.
 - Browser automation may block local URLs. Use route-level HTTP checks when in-app visual QA is unavailable and report the limitation.
 

@@ -17,12 +17,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash($e->getMessage(), 'error');
         redirect('login.php?tab=general');
     }
-    $email    = trim((string) post('email'));
+    $identifier = trim((string) post('identifier', post('email')));
     $password = (string) post('password');
 
-    $user = login_general_user($email, $password);
+    $user = login_general_user($identifier, $password);
     if (!$user) {
-        flash('อีเมลหรือรหัสผ่านไม่ถูกต้อง', 'error');
+        flash('อีเมล ชื่อผู้ใช้ หรือรหัสผ่านไม่ถูกต้อง', 'error');
         redirect('login.php?tab=general');
     }
 

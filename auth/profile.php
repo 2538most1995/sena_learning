@@ -32,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $hasPassword = !empty($user['password_hash']);
+$minPasswordLength = $user['role'] === 'admin' ? 8 : 6;
 render_header('โปรไฟล์ผู้ใช้', 'learn');
 ?>
 <section class="mx-auto max-w-2xl px-4 py-10 sm:px-6 lg:px-8">
@@ -44,8 +45,8 @@ render_header('โปรไฟล์ผู้ใช้', 'learn');
                 <dd class="mt-1 text-slate-900"><?= e((string) $user['display_name']) ?></dd>
             </div>
             <div>
-                <dt class="font-bold text-slate-500">อีเมล</dt>
-                <dd class="mt-1 text-slate-900"><?= e((string) ($user['email'] ?? '-')) ?></dd>
+                <dt class="font-bold text-slate-500"><?= empty($user['email']) && !empty($user['username']) ? 'ชื่อผู้ใช้สำหรับเข้าสู่ระบบ' : 'อีเมล' ?></dt>
+                <dd class="mt-1 text-slate-900"><?= e((string) ($user['email'] ?? $user['username'] ?? '-')) ?></dd>
             </div>
         </dl>
 
@@ -65,11 +66,11 @@ render_header('โปรไฟล์ผู้ใช้', 'learn');
             <?php endif; ?>
             <div>
                 <label class="block text-sm font-bold text-slate-700" for="new_password">รหัสผ่านใหม่</label>
-                <input id="new_password" name="new_password" type="password" required minlength="6" autocomplete="new-password" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
+                <input id="new_password" name="new_password" type="password" required minlength="<?= $minPasswordLength ?>" autocomplete="new-password" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
             </div>
             <div>
                 <label class="block text-sm font-bold text-slate-700" for="confirm_password">ยืนยันรหัสผ่านใหม่</label>
-                <input id="confirm_password" name="confirm_password" type="password" required minlength="6" autocomplete="new-password" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
+                <input id="confirm_password" name="confirm_password" type="password" required minlength="<?= $minPasswordLength ?>" autocomplete="new-password" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
             </div>
             <button class="rounded-lg bg-sea px-5 py-3 text-sm font-bold text-white hover:bg-teal-700">บันทึกรหัสผ่านใหม่</button>
         </form>

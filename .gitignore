@@ -19,3 +19,6 @@ test_*.php
 test_*.html
 
 storage/runtime/
+
+# Frontend build dependencies
+/node_modules/

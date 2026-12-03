@@ -34,8 +34,6 @@ const DB_NAME = 'sena_learning';
 const DB_USER = 'root';
 const DB_PASS = 'root';
 
-const ADMIN_USERNAME = 'admin';
-const ADMIN_PIN = '123456';
 const CERTIFICATE_ISSUER = 'SENA Learning Center';
 const CERTIFICATE_SIGNATURE = 'ผู้อำนวยการหลักสูตร';
 

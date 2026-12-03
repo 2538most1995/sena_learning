@@ -1,0 +1,11 @@
+{
+  "name": "sena-learning",
+  "private": true,
+  "scripts": {
+    "build": "tsc && tailwindcss -c tailwind.homepage.cjs -i assets/css/homepage.tailwind.css -o assets/css/homepage-utilities.css --minify && tailwindcss -c tailwind.config.cjs -i assets/css/site.tailwind.css -o assets/css/site-utilities.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.19",
+    "typescript": "5.9.3"
+  }
+}

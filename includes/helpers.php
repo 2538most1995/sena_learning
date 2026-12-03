@@ -57,63 +57,91 @@ function generate_token(int $bytes = 16): string
     return bin2hex(random_bytes($bytes));
 }
 
-function ensure_admin_users_table(): void
+function ensure_user_role_columns(): void
+{
+    if (!database_column_exists('users', 'role')) {
+        try {
+            db()->exec("ALTER TABLE users ADD role ENUM('learner','admin') NOT NULL DEFAULT 'learner'");
+        } catch (PDOException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1060) {
+                throw $exception;
+            }
+        }
+    }
+    if (!database_column_exists('users', 'username')) {
+        try {
+            db()->exec('ALTER TABLE users ADD username VARCHAR(100) NULL, ADD UNIQUE KEY users_username_unique (username)');
+        } catch (PDOException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1060) {
+                throw $exception;
+            }
+        }
+    }
+}
+
+function migrate_legacy_admin_accounts(): void
 {
     static $checked = false;
     if ($checked) {
         return;
     }
 
-    db()->exec(
-        "CREATE TABLE IF NOT EXISTS admin_users (
-            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-            username VARCHAR(100) NOT NULL UNIQUE,
-            password_hash VARCHAR(255) NOT NULL,
-            display_name VARCHAR(255) NOT NULL,
-            last_login_at TIMESTAMP NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-    );
-
-    if ((int) db()->query('SELECT COUNT(*) FROM admin_users')->fetchColumn() === 0) {
-        $stmt = db()->prepare(
-            'INSERT INTO admin_users (username, password_hash, display_name) VALUES (?, ?, ?)'
-        );
-        $stmt->execute([
-            mb_strtolower(trim(ADMIN_USERNAME), 'UTF-8'),
-            password_hash(ADMIN_PIN, PASSWORD_BCRYPT),
-            'ผู้ดูแลระบบหลัก',
-        ]);
+    ensure_users_table();
+    $pdo = db();
+    $legacyTable = $pdo->query(
+        "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'admin_users'"
+    )->fetchColumn();
+    if (!$legacyTable) {
+        $checked = true;
+        return;
     }
 
-    $checked = true;
-}
+    if (!database_column_exists('admin_users', 'migrated_at')) {
+        try {
+            $pdo->exec('ALTER TABLE admin_users ADD migrated_at TIMESTAMP NULL');
+        } catch (PDOException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1060) {
+                throw $exception;
+            }
+        }
+    }
 
-function normalize_admin_username(string $username): string
-{
-    return mb_strtolower(trim($username), 'UTF-8');
+    if (!$pdo->query('SELECT 1 FROM admin_users WHERE migrated_at IS NULL LIMIT 1')->fetchColumn()) {
+        $checked = true;
+        return;
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $legacyAdmins = $pdo->query('SELECT * FROM admin_users WHERE migrated_at IS NULL ORDER BY id FOR UPDATE')->fetchAll();
+        $insert = $pdo->prepare(
+            "INSERT INTO users (username, role, password_hash, display_name, last_login_at, created_at, updated_at)
+             VALUES (?, 'admin', ?, ?, ?, ?, ?)"
+        );
+        $markMigrated = $pdo->prepare('UPDATE admin_users SET migrated_at = NOW() WHERE id = ?');
+        foreach ($legacyAdmins as $legacyAdmin) {
+            $passwordHash = (string) $legacyAdmin['password_hash'];
+            // Disable the password supplied by the old default installer.
+            $hash = password_verify('123456', $passwordHash) ? null : $passwordHash;
+            $insert->execute([
+                $legacyAdmin['username'], $hash, $legacyAdmin['display_name'],
+                $legacyAdmin['last_login_at'], $legacyAdmin['created_at'], $legacyAdmin['updated_at'],
+            ]);
+            $markMigrated->execute([(int) $legacyAdmin['id']]);
+        }
+        $pdo->commit();
+        $checked = true;
+    } catch (Throwable $exception) {
+        $pdo->rollBack();
+        throw $exception;
+    }
 }
 
 function current_admin_user(): ?array
 {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    if (empty($_SESSION['admin_user_id'])) {
-        return null;
-    }
+    $user = current_user();
 
-    ensure_admin_users_table();
-    $stmt = db()->prepare('SELECT * FROM admin_users WHERE id = ?');
-    $stmt->execute([(int) $_SESSION['admin_user_id']]);
-    $admin = $stmt->fetch();
-    if (!$admin) {
-        unset($_SESSION['admin_user_id'], $_SESSION['admin_ok']);
-        return null;
-    }
-
-    return (array) $admin;
+    return ($user['role'] ?? '') === 'admin' ? $user : null;
 }
 
 function current_admin(): bool
@@ -123,83 +151,63 @@ function current_admin(): bool
 
 function require_admin(): void
 {
-    if (!current_admin()) {
-        redirect('login.php');
+    $user = current_user();
+    if (!$user) {
+        $_SESSION['login_admin_requested'] = true;
+        redirect(app_base_url() . '/auth/login.php');
+    }
+    if ($user['role'] !== 'admin') {
+        http_response_code(403);
+        exit('คุณไม่มีสิทธิ์เข้าถึงระบบจัดการเว็บไซต์');
     }
 }
 
-function login_admin_user(string $username, string $password): ?array
+function grant_admin_role(string $email): void
 {
-    ensure_admin_users_table();
-    $stmt = db()->prepare('SELECT * FROM admin_users WHERE username = ?');
-    $stmt->execute([normalize_admin_username($username)]);
-    $admin = $stmt->fetch();
-    if (!$admin || !password_verify($password, (string) $admin['password_hash'])) {
-        return null;
+    migrate_legacy_admin_accounts();
+    $email = mb_strtolower(trim($email), 'UTF-8');
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('กรุณากรอกอีเมลของบัญชีผู้ใช้');
     }
 
-    db()->prepare('UPDATE admin_users SET last_login_at = NOW() WHERE id = ?')
-        ->execute([(int) $admin['id']]);
-    return (array) $admin;
-}
-
-function create_admin_user(string $username, string $password, string $displayName): array
-{
-    ensure_admin_users_table();
-    $username = normalize_admin_username($username);
-    $displayName = trim($displayName);
-    if (!preg_match('/^[a-z0-9._-]{3,50}$/', $username)) {
-        throw new RuntimeException('ชื่อผู้ใช้ admin ต้องมี 3-50 ตัว และใช้ a-z, 0-9, จุด, ขีด หรือขีดล่าง');
-    }
-    if ($displayName === '' || strlen($password) < 8) {
-        throw new RuntimeException('กรุณากรอกชื่อแสดงผล และใช้รหัสผ่าน admin อย่างน้อย 8 ตัวอักษร');
-    }
-
-    try {
-        $stmt = db()->prepare(
-            'INSERT INTO admin_users (username, password_hash, display_name) VALUES (?, ?, ?)'
-        );
-        $stmt->execute([$username, password_hash($password, PASSWORD_BCRYPT), $displayName]);
-    } catch (PDOException $exception) {
-        if ((string) $exception->getCode() === '23000') {
-            throw new RuntimeException('ชื่อผู้ใช้ admin นี้มีอยู่แล้ว');
-        }
-        throw $exception;
-    }
-
-    $stmt = db()->prepare('SELECT * FROM admin_users WHERE id = ?');
-    $stmt->execute([(int) db()->lastInsertId()]);
-    return (array) $stmt->fetch();
-}
-
-function update_admin_user_password(int $adminId, string $password): void
-{
-    ensure_admin_users_table();
-    if ($adminId <= 0 || strlen($password) < 8) {
-        throw new RuntimeException('รหัสผ่าน admin ใหม่ต้องมีอย่างน้อย 8 ตัวอักษร');
-    }
-
-    $stmt = db()->prepare('UPDATE admin_users SET password_hash = ?, updated_at = NOW() WHERE id = ?');
-    $stmt->execute([password_hash($password, PASSWORD_BCRYPT), $adminId]);
+    $stmt = db()->prepare(
+        "UPDATE users SET role = 'admin'
+         WHERE email = ? AND user_type = 'general' AND role = 'learner'
+           AND (password_hash IS NOT NULL OR google_id IS NOT NULL OR line_id IS NOT NULL)"
+    );
+    $stmt->execute([$email]);
     if ($stmt->rowCount() === 0) {
-        throw new RuntimeException('ไม่พบบัญชี admin ที่ต้องการแก้ไข');
+        throw new RuntimeException('กรุณาเลือกบัญชีประชาชนทั่วไปที่เข้าสู่ระบบได้และยังไม่มีสิทธิ์ผู้ดูแล');
     }
 }
 
-function delete_admin_user(int $adminId, int $currentAdminId): void
+function revoke_admin_role(int $adminId, int $currentAdminId): void
 {
-    ensure_admin_users_table();
     if ($adminId <= 0 || $adminId === $currentAdminId) {
-        throw new RuntimeException('ไม่สามารถลบบัญชี admin ที่กำลังใช้งานอยู่');
-    }
-    if ((int) db()->query('SELECT COUNT(*) FROM admin_users')->fetchColumn() <= 1) {
-        throw new RuntimeException('ระบบต้องมีบัญชี admin อย่างน้อย 1 บัญชี');
+        throw new RuntimeException('ไม่สามารถถอนสิทธิ์ผู้ดูแลที่กำลังใช้งานอยู่');
     }
 
-    $stmt = db()->prepare('DELETE FROM admin_users WHERE id = ?');
-    $stmt->execute([$adminId]);
-    if ($stmt->rowCount() === 0) {
-        throw new RuntimeException('ไม่พบบัญชี admin ที่ต้องการลบ');
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $activeAdmins = $pdo->query(
+            "SELECT id FROM users
+             WHERE role = 'admin' AND (password_hash IS NOT NULL OR google_id IS NOT NULL OR line_id IS NOT NULL)
+             ORDER BY id FOR UPDATE"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        $otherAdmins = array_diff($activeAdmins, [$adminId]);
+        if (!$otherAdmins) {
+            throw new RuntimeException('ระบบต้องมีผู้ดูแลที่เข้าสู่ระบบได้อย่างน้อยหนึ่งบัญชี');
+        }
+        $stmt = $pdo->prepare("UPDATE users SET role = 'learner' WHERE id = ? AND role = 'admin'");
+        $stmt->execute([$adminId]);
+        if ($stmt->rowCount() === 0) {
+            throw new RuntimeException('ไม่พบบัญชีผู้ดูแลที่ต้องการถอนสิทธิ์');
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        $pdo->rollBack();
+        throw $exception;
     }
 }
 
@@ -445,7 +453,12 @@ function post_login_redirect_path(string $default = '../index.php'): string
     }
 
     $courseId = (int) ($_SESSION['login_course_id'] ?? 0);
-    unset($_SESSION['login_course_id']);
+    $adminRequested = !empty($_SESSION['login_admin_requested']);
+    unset($_SESSION['login_course_id'], $_SESSION['login_admin_requested']);
+
+    if ($adminRequested && current_admin()) {
+        return '../admin/index.php';
+    }
 
     return $courseId > 0
         ? '../start.php?' . http_build_query(['course_id' => $courseId])
@@ -2724,6 +2737,8 @@ function ensure_users_table(): void
         "CREATE TABLE IF NOT EXISTS users (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             user_type ENUM('general','student') NOT NULL DEFAULT 'general',
+            role ENUM('learner','admin') NOT NULL DEFAULT 'learner',
+            username VARCHAR(100) NULL,
             email VARCHAR(255) NULL,
             password_hash VARCHAR(255) NULL,
             google_id VARCHAR(100) NULL,
@@ -2741,6 +2756,7 @@ function ensure_users_table(): void
             last_login_at TIMESTAMP NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY users_username_unique (username),
             UNIQUE KEY users_email_unique (email),
             UNIQUE KEY users_google_id_unique (google_id),
             UNIQUE KEY users_line_id_unique (line_id),
@@ -2767,6 +2783,7 @@ function ensure_users_table(): void
         }
     }
 
+    ensure_user_role_columns();
     $checked = true;
 }
 
@@ -2830,6 +2847,7 @@ function login_user(array $user): void
         session_start();
     }
     session_regenerate_id(true);
+    unset($_SESSION['admin_user_id'], $_SESSION['admin_ok']);
     $_SESSION['user_id'] = (int) $user['id'];
     db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')
         ->execute([(int) $user['id']]);
@@ -2906,7 +2924,12 @@ function logout_user(): void
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
-    unset($_SESSION['user_id'], $_SESSION['last_attempt_id'], $_SESSION['last_attempt_token']);
+    unset(
+        $_SESSION['user_id'], $_SESSION['admin_user_id'], $_SESSION['admin_ok'],
+        $_SESSION['last_attempt_id'], $_SESSION['last_attempt_token'], $_SESSION['login_admin_requested'],
+        $_SESSION['csrf_token']
+    );
+    session_regenerate_id(true);
 }
 
 function normalize_user_display_name(string $displayName): string
@@ -2975,13 +2998,15 @@ function register_general_user(string $email, string $password, string $displayN
     return (array) $stmt->fetch();
 }
 
-function login_general_user(string $email, string $password): ?array
+function login_general_user(string $identifier, string $password): ?array
 {
-    ensure_users_table();
-    $email = mb_strtolower(trim($email), 'UTF-8');
+    migrate_legacy_admin_accounts();
+    $identifier = mb_strtolower(trim($identifier), 'UTF-8');
 
-    $stmt = db()->prepare("SELECT * FROM users WHERE email = ? AND user_type = 'general'");
-    $stmt->execute([$email]);
+    // Legacy usernames are independent from email addresses.
+    $field = str_contains($identifier, '@') ? 'email' : 'username';
+    $stmt = db()->prepare("SELECT * FROM users WHERE {$field} = ? AND user_type = 'general'");
+    $stmt->execute([$identifier]);
     $user = $stmt->fetch();
 
     if (!$user || empty($user['password_hash'])) {
@@ -3001,11 +3026,12 @@ function update_general_user_password(int $userId, string $password): void
     }
 
     $stmt = db()->prepare(
-        "UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ? AND user_type = 'general'"
+        "UPDATE users SET password_hash = ?, updated_at = NOW()
+         WHERE id = ? AND user_type = 'general' AND (role = 'learner' OR ? >= 8)"
     );
-    $stmt->execute([password_hash($password, PASSWORD_BCRYPT), $userId]);
+    $stmt->execute([password_hash($password, PASSWORD_BCRYPT), $userId, strlen($password)]);
     if ($stmt->rowCount() === 0) {
-        throw new RuntimeException('ไม่พบบัญชีประชาชนทั่วไปที่ต้องการแก้ไข');
+        throw new RuntimeException('ไม่พบบัญชีที่แก้ไขได้ หรือรหัสผ่านผู้ดูแลมีความยาวน้อยกว่า 8 ตัวอักษร');
     }
 }
 
@@ -3032,10 +3058,10 @@ function delete_user_account(int $userId): void
         throw new RuntimeException('ไม่พบบัญชีผู้ใช้ที่ต้องการลบ');
     }
 
-    $stmt = db()->prepare('DELETE FROM users WHERE id = ?');
+    $stmt = db()->prepare("DELETE FROM users WHERE id = ? AND role = 'learner'");
     $stmt->execute([$userId]);
     if ($stmt->rowCount() === 0) {
-        throw new RuntimeException('ไม่พบบัญชีผู้ใช้ที่ต้องการลบ');
+        throw new RuntimeException('ไม่พบบัญชีผู้เรียนที่ลบได้ กรุณาถอนสิทธิ์ผู้ดูแลก่อนลบบัญชี');
     }
 }
 
@@ -3068,9 +3094,13 @@ function upsert_google_user(array $profile): array
             $stmt2 = db()->prepare('SELECT id FROM users WHERE email = ?');
             $stmt2->execute([$emailCol]);
             if ($existing = $stmt2->fetch()) {
-                db()->prepare(
-                    'UPDATE users SET google_id = ?, avatar_url = ?, updated_at = NOW() WHERE id = ?'
-                )->execute([$googleId, $avatar, (int) $existing['id']]);
+                $link = db()->prepare(
+                    "UPDATE users SET google_id = ?, avatar_url = ?, updated_at = NOW() WHERE id = ? AND role = 'learner'"
+                );
+                $link->execute([$googleId, $avatar, (int) $existing['id']]);
+                if ($link->rowCount() !== 1) {
+                    throw new RuntimeException('ไม่สามารถเชื่อมบัญชีนี้ด้วยอีเมลได้');
+                }
                 $stmt3 = db()->prepare('SELECT * FROM users WHERE id = ?');
                 $stmt3->execute([(int) $existing['id']]);
                 return (array) $stmt3->fetch();
@@ -3126,9 +3156,13 @@ function upsert_line_user(array $profile): array
             $stmt2 = db()->prepare('SELECT id FROM users WHERE email = ?');
             $stmt2->execute([$emailCol]);
             if ($existing = $stmt2->fetch()) {
-                db()->prepare(
-                    'UPDATE users SET line_id = ?, avatar_url = ?, updated_at = NOW() WHERE id = ?'
-                )->execute([$lineId, $avatar, (int) $existing['id']]);
+                $link = db()->prepare(
+                    "UPDATE users SET line_id = ?, avatar_url = ?, updated_at = NOW() WHERE id = ? AND role = 'learner'"
+                );
+                $link->execute([$lineId, $avatar, (int) $existing['id']]);
+                if ($link->rowCount() !== 1) {
+                    throw new RuntimeException('ไม่สามารถเชื่อมบัญชีนี้ด้วยอีเมลได้');
+                }
                 $stmt3 = db()->prepare('SELECT * FROM users WHERE id = ?');
                 $stmt3->execute([(int) $existing['id']]);
                 return (array) $stmt3->fetch();

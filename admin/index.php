@@ -101,6 +101,7 @@ render_header('หลังบ้าน', 'admin');
                     <?= admin_dashboard_icon('score') ?>
                     <span>ดูผู้เรียนและคะแนน</span>
                 </a>
+                <a class="admin-secondary-button" href="homepage.php">จัดการหน้าแรก</a>
             </div>
         </div>
         <div class="admin-hero-panel" aria-label="ภาพรวมหลังบ้าน">

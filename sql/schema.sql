@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE TABLE IF NOT EXISTS users (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_type ENUM('general','student') NOT NULL DEFAULT 'general',
+    role ENUM('learner','admin') NOT NULL DEFAULT 'learner',
+    username VARCHAR(100) NULL,
     email VARCHAR(255) NULL,
     password_hash VARCHAR(255) NULL,
     google_id VARCHAR(100) NULL,
@@ -67,20 +69,11 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at TIMESTAMP NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY users_username_unique (username),
     UNIQUE KEY users_email_unique (email),
     UNIQUE KEY users_google_id_unique (google_id),
     UNIQUE KEY users_line_id_unique (line_id),
     UNIQUE KEY users_student_id_unique (student_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS admin_users (
-    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    username VARCHAR(100) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    display_name VARCHAR(255) NOT NULL,
-    last_login_at TIMESTAMP NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS attempts (
@@ -273,3 +266,21 @@ CREATE TABLE IF NOT EXISTS student_login_limits (
     PRIMARY KEY (rate_key, window_start),
     KEY login_limits_window (window_start)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS homepage_revisions (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    settings JSON NOT NULL,
+    action ENUM('initial','draft','publish','rollback') NOT NULL,
+    editor_user_id INT UNSIGNED NULL,
+    editor_name VARCHAR(255) NULL,
+    source_revision_id BIGINT UNSIGNED NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS homepage_state (
+    id TINYINT UNSIGNED PRIMARY KEY,
+    draft_id BIGINT UNSIGNED NULL,
+    published_id BIGINT UNSIGNED NULL,
+    CONSTRAINT homepage_draft_fk FOREIGN KEY (draft_id) REFERENCES homepage_revisions(id),
+    CONSTRAINT homepage_published_fk FOREIGN KEY (published_id) REFERENCES homepage_revisions(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

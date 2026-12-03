@@ -59,23 +59,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="icon" href="<?= e(app_base_url()) ?>/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= e(app_base_url()) ?>/assets/images/favicon-32x32.png">
     <link rel="apple-touch-icon" href="<?= e(app_base_url()) ?>/assets/images/apple-touch-icon.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: { sans: ['"Noto Sans Thai"', 'Inter', 'ui-sans-serif', 'system-ui'] },
-                    colors: { ink: '#102033', sea: '#0F766E' }
-                }
-            }
-        }
-    </script>
+    <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/site-utilities.css?v=<?= filemtime(__DIR__ . '/../assets/css/site-utilities.css') ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/type.css">
     <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/app.css?v=<?= filemtime(__DIR__ . '/../assets/css/app.css') ?>">
 </head>
-<body class="auth-page min-h-screen flex items-center justify-center px-4 py-10">
+<body class="auth-page font-sans min-h-screen flex items-center justify-center px-4 py-10">
 
 <div class="w-full max-w-md">
 
