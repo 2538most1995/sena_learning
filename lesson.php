@@ -67,12 +67,7 @@ if (!$selected && $items) {
 }
 
 $progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed'] / $summary['required']) * 100) : 100;
-$questionLabels = [
-    'single_choice' => 'เลือก 1 คำตอบ',
-    'multiple_choice' => 'เลือกได้หลายคำตอบ',
-    'true_false' => 'ถูก / ผิด',
-    'short_answer' => 'คำตอบสั้น',
-];
+$selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
     $videoWatchToken = start_video_watch_session(
@@ -82,44 +77,86 @@ if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_co
     );
 }
 
+function lesson_icon(string $icon): string
+{
+    $path = match ($icon) {
+        'back' => '<path d="M19 12H5m6-6-6 6 6 6"/>',
+        'list' => '<path d="M9 6h12M9 12h12M9 18h12M3 6h.01M3 12h.01M3 18h.01"/>',
+        'chevron' => '<path d="m9 18 6-6-6-6"/>',
+        'done' => '<path d="m5 12 4 4L19 6"/>',
+        'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        'quiz' => '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
+        'video' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+        'external' => '<path d="M14 4h6v6m0-6-9 9m7-1v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+        'book' => '<path d="M12 6v15M3 4h4a5 5 0 0 1 5 4 5 5 0 0 1 5-4h4v15h-4a5 5 0 0 0-5 2 5 5 0 0 0-5-2H3z"/>',
+    };
+    return '<svg class="learner-lesson-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $path . '</svg>';
+}
+
 render_header('บทเรียน', 'learn');
 ?>
 <section class="learner-curriculum-page">
     <aside class="learner-curriculum-sidebar">
-        <a href="index.php" class="learner-course-back">← กลับหน้าหลัก</a>
+        <a href="index.php" class="learner-course-back"><?= lesson_icon('back') ?> กลับหน้าเรียน</a>
         <h1><?= e($attempt['course_title']) ?></h1>
         <p><?= e($attempt['learner_name']) ?></p>
         <div class="learner-progress-card">
             <div><span>ความคืบหน้า</span><strong><?= $progressPercent ?>%</strong></div>
-            <div class="learner-progress-track"><i style="width: <?= $progressPercent ?>%"></i></div>
+            <progress class="learner-progress-track" max="100" value="<?= $progressPercent ?>" aria-label="ความคืบหน้าการเรียน"></progress>
             <small><?= (int) $summary['completed'] ?> จาก <?= (int) $summary['required'] ?> รายการ</small>
         </div>
-        <nav class="learner-curriculum-nav">
-            <?php foreach ($items as $index => $item): ?>
-                <?php
-                $isSelected = $selected && (int) $selected['id'] === (int) $item['id'];
-                $isQuizSet = $item['item_type'] === 'quiz_set';
-                $classes = $isSelected ? 'is-selected ' : '';
-                $classes .= (int) $item['is_completed'] === 1 ? 'is-completed ' : '';
-                $classes .= (int) $item['is_locked'] === 1 ? 'is-locked ' : '';
-                ?>
-                <?php if ((int) $item['is_locked'] === 1): ?>
-                    <span class="learner-nav-item <?= $classes ?>">
-                <?php else: ?>
-                    <a class="learner-nav-item <?= $classes ?>" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>">
-                <?php endif; ?>
-                    <i><?= (int) $item['is_completed'] === 1 ? '✓' : ($index + 1) ?></i>
-                    <span>
-                        <strong><?= e($item['title']) ?></strong>
-                        <small>
-                            <?= $isQuizSet ? 'ชุดข้อสอบ · ' . (int) $item['quiz_question_total'] . ' ข้อ' : e((string) $item['content_type']) ?>
-                            <?php if (!$isQuizSet && !empty($item['video_duration_seconds'])): ?> · <?= e(format_learning_duration((int) $item['video_duration_seconds'])) ?><?php endif; ?>
-                        </small>
-                    </span>
-                    <?php if ((int) $item['is_locked'] === 1): ?><b>🔒</b><?php endif; ?>
-                <?= (int) $item['is_locked'] === 1 ? '</span>' : '</a>' ?>
-            <?php endforeach; ?>
-        </nav>
+        <?php if ($items): ?>
+            <details id="learner-course-path" class="learner-path-disclosure" open>
+                <summary>
+                    <?= lesson_icon('list') ?>
+                    <span><strong>ลำดับการเรียน</strong><small>รายการที่ <?= $selectedPosition ?> จาก <?= count($items) ?></small></span>
+                    <?= lesson_icon('chevron') ?>
+                </summary>
+                <nav class="learner-curriculum-nav" aria-label="ลำดับการเรียน">
+                    <ol>
+                        <?php foreach ($items as $index => $item): ?>
+                            <?php
+                            $isSelected = $selectedPosition === $index + 1;
+                            $isLocked = (int) $item['is_locked'] === 1;
+                            $isCompleted = (int) $item['is_completed'] === 1;
+                            [$itemIcon, $itemType] = $item['item_type'] === 'quiz_set'
+                                ? ['quiz', 'ชุดข้อสอบ · ' . (int) $item['quiz_question_total'] . ' ข้อ']
+                                : match ($item['content_type']) {
+                                    'video' => ['video', 'วิดีโอ'],
+                                    'embed' => ['video', 'สื่อการเรียนรู้'],
+                                    'link' => ['external', 'ลิงก์สื่อ'],
+                                    default => ['book', 'บทเรียน'],
+                                };
+                            $duration = format_learning_duration((int) ($item['video_duration_seconds'] ?? 0));
+                            $itemClass = $isSelected ? ' is-selected' : '';
+                            $itemClass .= $isLocked ? ' is-locked' : '';
+                            ?>
+                            <li>
+                                <?php if ($isLocked): ?>
+                                    <div class="learner-nav-item<?= $itemClass ?>">
+                                <?php else: ?>
+                                    <a class="learner-nav-item<?= $itemClass ?>" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>"<?= $isSelected ? ' aria-current="step"' : '' ?>>
+                                <?php endif; ?>
+                                    <span class="learner-nav-icon"><?= lesson_icon($itemIcon) ?></span>
+                                    <span class="learner-nav-copy">
+                                        <strong><?= $index + 1 ?>. <?= e($item['title']) ?></strong>
+                                        <small><?= e($itemType) ?><?= $duration !== '' ? ' · ' . e($duration) : '' ?></small>
+                                        <?php if ($isLocked): ?>
+                                            <span class="learner-nav-status is-locked"><?= lesson_icon('lock') ?> ยังไม่ปลดล็อก</span>
+                                        <?php elseif ($isCompleted): ?>
+                                            <span class="learner-nav-status"><?= lesson_icon('done') ?> เรียนจบแล้ว</span>
+                                        <?php elseif ($isSelected): ?>
+                                            <span class="learner-nav-status">กำลังเรียน</span>
+                                        <?php endif; ?>
+                                    </span>
+                                    <?php if (!$isLocked): ?><span class="learner-nav-arrow"><?= lesson_icon('chevron') ?></span><?php endif; ?>
+                                <?= $isLocked ? '</div>' : '</a>' ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ol>
+                </nav>
+            </details>
+        <?php endif; ?>
     </aside>
 
     <div class="learner-curriculum-main">
@@ -144,10 +181,10 @@ render_header('บทเรียน', 'learn');
         <?php elseif ($selected): ?>
             <div class="learner-content-heading">
                 <div>
-                    <span>รายการที่ <?= array_search((int) $selected['id'], array_map(fn ($item) => (int) $item['id'], $items), true) + 1 ?> / <?= count($items) ?></span>
+                    <span>รายการที่ <?= $selectedPosition ?> จาก <?= count($items) ?></span>
                     <h2><?= e($selected['title']) ?></h2>
                 </div>
-                <?php if ((int) $selected['is_completed'] === 1): ?><strong>เรียนจบแล้ว</strong><?php endif; ?>
+                <?php if ((int) $selected['is_completed'] === 1): ?><strong><?= lesson_icon('done') ?> เรียนจบแล้ว</strong><?php endif; ?>
             </div>
 
             <article class="lesson-content learner-content-card">
@@ -158,8 +195,7 @@ render_header('บทเรียน', 'learn');
                         !empty($selected['shuffle_questions']), !empty($selected['shuffle_choices']));
                     $missing = $quizError ? quiz_form_missing($quizQuestions, $submittedAnswers) : [];
                     ?>
-                    <div class="learner-question-type">ชุดข้อสอบกลาง · <?= count($quizQuestions) ?> ข้อ</div>
-                    <h3><?= e($selected['title']) ?></h3>
+                    <div class="learner-question-type"><?= lesson_icon('quiz') ?> ชุดข้อสอบ · <?= count($quizQuestions) ?> ข้อ</div>
                     <?php if (!empty($selected['quiz_set_description'])): ?><p class="learner-quiz-description"><?= e($selected['quiz_set_description']) ?></p><?php endif; ?>
                     <?php if ((int) $selected['is_completed'] === 1): ?>
                         <div class="learner-answer-state is-correct">
@@ -167,7 +203,7 @@ render_header('บทเรียน', 'learn');
                         </div>
                         <?php render_quiz_review(curriculum_quiz_review($attempt, $selected), 'เฉลยแบบทดสอบ'); ?>
                     <?php endif; ?>
-                    <form method="post" class="mt-8" data-quiz-form novalidate>
+                    <form method="post" class="learner-inline-quiz" data-quiz-form novalidate>
                         <?php render_quiz_form_notice($missing); ?>
                         <input type="hidden" name="action" value="answer_quiz_set">
                         <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
@@ -178,21 +214,21 @@ render_header('บทเรียน', 'learn');
                             $given = $submittedAnswers[(int) $question['id']] ?? '';
                             $isMultiple = $question['question_type'] === 'multiple_choice';
                             ?>
-                            <fieldset id="quiz-question-<?= (int) $question['id'] ?>" data-quiz-question data-question-number="<?= $index + 1 ?>" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                                <legend class="text-sm font-bold text-slate-500">ข้อที่ <?= $index + 1 ?></legend>
-                                <h4 class="mt-2 text-lg font-bold text-ink"><?= e($question['prompt']) ?></h4>
+                            <fieldset id="quiz-question-<?= (int) $question['id'] ?>" data-quiz-question data-question-number="<?= $index + 1 ?>" class="learner-quiz-panel rounded-xl border border-slate-200 bg-white shadow-sm">
+                                <legend class="text-sm font-bold text-slate-700">ข้อที่ <?= $index + 1 ?></legend>
+                                <h3 class="learner-quiz-prompt"><?= e($question['prompt']) ?></h3>
                                 <?php if ($question['question_type'] === 'short_answer'): ?>
                                     <input aria-label="คำตอบข้อที่ <?= $index + 1 ?>" value="<?= e(is_scalar($given) ? (string) $given : '') ?>" name="answers[<?= (int) $question['id'] ?>]" required placeholder="พิมพ์คำตอบของคุณ" class="mt-4 w-full rounded-lg border border-slate-300 p-4 focus:border-sea focus:outline-none focus:ring-1 focus:ring-sea">
                                 <?php else: ?>
                                     <div class="mt-4 grid gap-3">
                             <?php foreach ($choices as $choice): ?>
-                                <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-100 p-4 transition-colors hover:bg-slate-50 has-[:checked]:border-sea has-[:checked]:bg-teal-50/50">
+                                <label class="learner-quiz-option flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 transition-colors hover:bg-slate-50 has-[:checked]:border-sea has-[:checked]:bg-teal-50/50">
                                     <input
                                         type="<?= $question['question_type'] === 'multiple_choice' ? 'checkbox' : 'radio' ?>"
                                         name="answers[<?= (int) $question['id'] ?>]<?= $question['question_type'] === 'multiple_choice' ? '[]' : '' ?>"
                                         value="<?= e((string) $choice) ?>"
                                         <?= ($isMultiple ? is_array($given) && in_array((string) $choice, $given, true) : is_scalar($given) && (string) $given === (string) $choice) ? 'checked' : '' ?>
-                                        class="h-4 w-4 text-sea border-slate-300 focus:ring-sea">
+                                        class="mt-1 h-4 w-4 shrink-0 text-sea border-slate-300 focus:ring-sea">
                                     <span class="text-slate-700"><?= e((string) $choice) ?></span>
                                 </label>
                             <?php endforeach; ?>
@@ -277,6 +313,9 @@ render_header('บทเรียน', 'learn');
 </section>
 <script>
 (() => {
+    const coursePath = document.getElementById('learner-course-path');
+    if (coursePath && window.matchMedia('(max-width: 860px)').matches) coursePath.open = false;
+
     const endpoint = <?= json_encode(attempt_url('mark_lesson.php', $attempt), JSON_UNESCAPED_SLASHES) ?>;
     const completingLessons = new Set();
     const markComplete = async (lessonId, evidence = {}) => {

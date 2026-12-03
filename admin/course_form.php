@@ -22,135 +22,218 @@ $courseCategories = course_categories();
 if ($id > 0) {
     $stmt = db()->prepare('SELECT * FROM courses WHERE id = ?');
     $stmt->execute([$id]);
-    $course = $stmt->fetch() ?: $course;
+    $course = $stmt->fetch();
+    if (!$course) {
+        flash('ไม่พบหลักสูตรที่ต้องการแก้ไข', 'error');
+        redirect('index.php');
+    }
 }
 
+$storedCover = (string) ($course['cover_url'] ?? '');
+$published = (int) $course['is_published'] === 1;
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $pdo = db();
+    $uploadedCover = null;
+    $checkedCsrf = false;
     try {
+        if ($_POST === []) {
+            throw new RuntimeException('ระบบไม่ได้รับข้อมูลฟอร์ม หากเลือกไฟล์ภาพ ให้ลดขนาดไฟล์แล้วลองอีกครั้ง');
+        }
+
+        require_valid_csrf_token();
+        $checkedCsrf = true;
+        foreach (['title', 'description', 'category', 'cover_url', 'pass_percent', 'certificate_title', 'access_mode'] as $field) {
+            $value = post($field, (string) $course[$field]);
+            $course[$field] = is_string($value) ? trim($value) : '';
+        }
+        $course['allow_retake'] = isset($_POST['allow_retake']) ? 1 : 0;
+        $course['is_published'] = isset($_POST['is_published']) ? 1 : 0;
+
+        $uploadError = (int) ($_FILES['cover_image']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (!in_array($uploadError, [UPLOAD_ERR_OK, UPLOAD_ERR_NO_FILE], true)) {
+            throw new RuntimeException(in_array($uploadError, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                ? 'ไฟล์ภาพปกมีขนาดเกินที่เซิร์ฟเวอร์รองรับ กรุณาลดขนาดไฟล์แล้วลองอีกครั้ง'
+                : 'ระบบรับไฟล์ภาพปกไม่สำเร็จ กรุณาเลือกไฟล์อีกครั้ง');
+        }
+
         $data = [
-            trim((string) post('title')),
-            trim((string) post('description')),
-            normalize_course_category((string) post('category')),
-            trim((string) post('cover_url')),
-            (float) post('pass_percent', 80),
-            isset($_POST['allow_retake']) ? 1 : 0,
-            trim((string) post('certificate_title')),
-            normalize_course_access_mode((string) post('access_mode')),
-            isset($_POST['is_published']) ? 1 : 0,
+            $course['title'], $course['description'], normalize_course_category($course['category']),
+            $course['cover_url'], (float) $course['pass_percent'], $course['allow_retake'],
+            $course['certificate_title'], normalize_course_access_mode($course['access_mode']), $course['is_published'],
         ];
 
+        $pdo->beginTransaction();
         if ($id > 0) {
-            $uploadedCover = save_course_cover_upload($id);
-            if ($uploadedCover !== null) {
-                $data[3] = $uploadedCover;
+            $currentCourse = $pdo->prepare('SELECT id FROM courses WHERE id = ? FOR UPDATE');
+            $currentCourse->execute([$id]);
+            if (!$currentCourse->fetchColumn()) {
+                throw new RuntimeException('ไม่พบหลักสูตรที่ต้องการแก้ไข');
             }
+            $uploadedCover = save_course_cover_upload($id);
+            $data[3] = $uploadedCover ?? $data[3];
 
-            $stmt = db()->prepare(
+            $stmt = $pdo->prepare(
                 'UPDATE courses
                  SET title = ?, description = ?, category = ?, cover_url = ?, pass_percent = ?, allow_retake = ?, certificate_title = ?, access_mode = ?, is_published = ?
                  WHERE id = ?'
             );
             $stmt->execute([...$data, $id]);
-            flash('บันทึกหลักสูตรแล้ว');
         } else {
-            $stmt = db()->prepare(
+            $stmt = $pdo->prepare(
                 'INSERT INTO courses (title, description, category, cover_url, pass_percent, allow_retake, certificate_title, access_mode, is_published)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute($data);
-            $id = (int) db()->lastInsertId();
+            $newId = (int) $pdo->lastInsertId();
 
-            $uploadedCover = save_course_cover_upload($id);
+            $uploadedCover = save_course_cover_upload($newId);
             if ($uploadedCover !== null) {
-                $stmt = db()->prepare('UPDATE courses SET cover_url = ? WHERE id = ?');
-                $stmt->execute([$uploadedCover, $id]);
+                $pdo->prepare('UPDATE courses SET cover_url = ? WHERE id = ?')->execute([$uploadedCover, $newId]);
             }
-
-            flash('เพิ่มหลักสูตรแล้ว');
         }
+        $pdo->commit();
+        flash($id > 0 ? 'บันทึกหลักสูตรแล้ว' : 'เพิ่มหลักสูตรแล้ว');
+        redirect('index.php');
     } catch (Throwable $exception) {
-        flash($exception->getMessage(), 'error');
-        redirect($id > 0 ? 'course_form.php?id=' . $id : 'course_form.php');
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+            if ($uploadedCover !== null) {
+                unlink(__DIR__ . '/../' . $uploadedCover);
+            }
+        }
+        http_response_code($checkedCsrf || $_POST === [] ? 422 : 403);
+        if ($exception instanceof RuntimeException && !($exception instanceof PDOException)) {
+            flash($exception->getMessage(), 'error');
+        } else {
+            error_log('Course save failed: ' . $exception->getMessage());
+            flash('บันทึกหลักสูตรไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+        }
     }
-
-    redirect('index.php');
 }
 
-render_header($id > 0 ? 'แก้ไขหลักสูตร' : 'เพิ่มหลักสูตร', 'admin');
+$pageTitle = $id > 0 ? 'แก้ไขหลักสูตร' : 'เพิ่มหลักสูตร';
+$base = app_base_url();
+$coverPath = (string) ($course['cover_url'] ?? '');
+$coverUrl = public_upload_url($coverPath);
+$coverLabel = $coverPath === $storedCover ? 'ภาพปกปัจจุบัน' : 'ภาพจาก URL';
+$category = normalize_course_category((string) ($course['category'] ?? ''));
+$accessMode = normalize_course_access_mode((string) ($course['access_mode'] ?? ''));
+$coverLimits = [];
+foreach (['upload_max_filesize' => 'ต่อไฟล์', 'post_max_size' => 'รวมทั้งฟอร์ม'] as $setting => $label) {
+    $limit = trim((string) ini_get($setting));
+    if ((int) $limit > 0) {
+        $limit = ctype_digit($limit) ? $limit . ' ไบต์' : preg_replace('/([KMG])$/i', ' $1B', strtoupper($limit));
+        $coverLimits[] = $label . ' ' . $limit;
+    }
+}
+render_header($pageTitle, 'admin');
 ?>
-<section class="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
-    <form method="post" enctype="multipart/form-data" class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 class="text-3xl font-extrabold"><?= $id > 0 ? 'แก้ไขหลักสูตร' : 'เพิ่มหลักสูตร' ?></h1>
-        <div class="mt-6 space-y-5">
-            <div>
-                <label class="text-sm font-bold text-slate-700" for="title">ชื่อหลักสูตร</label>
-                <input id="title" name="title" required value="<?= e($course['title']) ?>" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
+<link rel="stylesheet" href="<?= e($base) ?>/assets/css/course-form.css?v=<?= filemtime(__DIR__ . '/../assets/css/course-form.css') ?>">
+<section class="course-editor" aria-labelledby="course-editor-title">
+    <header class="course-editor-header">
+        <div>
+            <a href="index.php#admin-courses" class="course-editor-back">← กลับหน้าจัดการหลักสูตร</a>
+            <h1 id="course-editor-title"><?= e($pageTitle) ?></h1>
+            <a href="#course-cover" class="course-editor-cover-jump">ไปที่ภาพปก ↓</a>
+        </div>
+        <?php if ($id > 0): ?>
+            <p class="course-editor-status<?= $published ? ' is-published' : '' ?>"><?= $published ? 'เผยแพร่อยู่' : 'ยังไม่เผยแพร่' ?></p>
+        <?php endif; ?>
+    </header>
+
+    <form method="post" enctype="multipart/form-data" class="course-editor-form">
+        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+        <section class="course-editor-panel course-editor-details" aria-labelledby="course-details-title">
+            <h2 id="course-details-title">ข้อมูลหลักสูตร</h2>
+            <div class="course-editor-field">
+                <label for="title">ชื่อหลักสูตร</label>
+                <input id="title" name="title" maxlength="255" required value="<?= e($course['title']) ?>">
             </div>
-            <div>
-                <label class="text-sm font-bold text-slate-700" for="description">คำอธิบาย</label>
-                <textarea id="description" name="description" rows="5" required class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100"><?= e($course['description']) ?></textarea>
+            <div class="course-editor-field">
+                <label for="description">คำอธิบาย</label>
+                <textarea id="description" name="description" rows="5" required><?= e($course['description']) ?></textarea>
             </div>
-            <div>
-                <label class="text-sm font-bold text-slate-700" for="category">หมวดหมู่หลักสูตร</label>
-                <select id="category" name="category" required class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
+            <div class="course-editor-field">
+                <label for="category">หมวดหมู่หลักสูตร</label>
+                <select id="category" name="category" required>
                     <?php foreach ($courseCategories as $categoryValue => $categoryLabel): ?>
-                        <option value="<?= e($categoryValue) ?>" <?= normalize_course_category((string) ($course['category'] ?? '')) === $categoryValue ? 'selected' : '' ?>>
-                            <?= e($categoryLabel) ?>
-                        </option>
+                        <option value="<?= e($categoryValue) ?>" <?= $category === $categoryValue ? 'selected' : '' ?>><?= e($categoryLabel) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="grid gap-5 sm:grid-cols-2">
-                <div>
-                    <label class="text-sm font-bold text-slate-700" for="pass_percent">เกณฑ์ผ่าน (%)</label>
-                    <input id="pass_percent" name="pass_percent" type="number" min="0" max="100" step="0.01" value="<?= e((string) $course['pass_percent']) ?>" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
+            <div class="course-editor-certificate">
+                <div class="course-editor-field">
+                    <label for="certificate_title">ชื่อบนเกียรติบัตร</label>
+                    <input id="certificate_title" name="certificate_title" maxlength="255" required value="<?= e($course['certificate_title']) ?>">
                 </div>
-                <div>
-                    <label class="text-sm font-bold text-slate-700" for="cover_url">ภาพปก URL</label>
-                    <input id="cover_url" name="cover_url" value="<?= e($course['cover_url']) ?>" placeholder="https://example.com/course-cover.jpg" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
+                <div class="course-editor-field">
+                    <label for="pass_percent">เกณฑ์ผ่าน (%)</label>
+                    <input id="pass_percent" name="pass_percent" type="number" min="0" max="100" step="0.01" value="<?= e((string) $course['pass_percent']) ?>">
                 </div>
             </div>
-            <div>
-                <label class="text-sm font-bold text-slate-700" for="cover_image">หรืออัปโหลดภาพปก</label>
-                <input id="cover_image" name="cover_image" type="file" accept="image/png,image/jpeg,image/webp" class="mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm">
-                <p class="mt-2 text-xs text-slate-500">ไฟล์ที่อัปโหลดใหม่จะถูกใช้แทน URL ด้านบน รองรับ PNG, JPG และ WEBP</p>
-                <?php if (!empty($course['cover_url'])): ?>
-                    <img src="<?= e(public_upload_url((string) $course['cover_url'])) ?>" alt="ภาพปกหลักสูตรปัจจุบัน" class="mt-3 h-28 w-52 rounded-lg border border-slate-200 object-cover">
+        </section>
+
+        <section class="course-editor-panel course-editor-cover" id="course-cover" aria-labelledby="course-cover-title" data-cover-base="<?= e($base) ?>" data-saved-path="<?= e($storedCover) ?>">
+            <h2 id="course-cover-title">ภาพปกหลักสูตร</h2>
+            <figure class="course-cover-preview">
+                <div class="course-cover-frame">
+                    <img id="course-cover-preview-image" alt="ตัวอย่างภาพปกหลักสูตร" referrerpolicy="no-referrer" <?= $coverUrl !== '' ? 'src="' . e($coverUrl) . '"' : 'hidden' ?>>
+                    <span id="course-cover-placeholder" <?= $coverUrl !== '' ? 'hidden' : '' ?>>ยังไม่มีภาพปก</span>
+                </div>
+                <figcaption id="course-cover-preview-status" role="status"><?= $coverUrl !== '' ? e($coverLabel) . ' · มุมมอง 16:9' : 'มุมมองภาพปก 16:9' ?></figcaption>
+            </figure>
+            <div class="course-cover-guide" id="course-cover-guide">
+                <p>แนะนำภาพแนวนอน <strong>1200 × 675 พิกเซล</strong> (16:9)</p>
+                <p>ควรใช้อย่างน้อย 640 × 360 พิกเซลเพื่อให้ภาพคมชัด วางตัวแบบกลางภาพและเผื่อขอบรอบข้อความสำคัญ การ์ดแนวนอนและแบบย่ออาจใช้กรอบคนละสัดส่วน</p>
+            </div>
+            <div class="course-editor-field">
+                <label for="cover_url">URL ภาพปก</label>
+                <input id="cover_url" name="cover_url" type="text" inputmode="url" maxlength="500" value="<?= e($coverPath) ?>" placeholder="https://…" aria-describedby="course-cover-guide course-cover-url-hint">
+                <p class="course-editor-hint" id="course-cover-url-hint">ใช้ลิงก์ตรงของไฟล์ภาพ หรือเว้นว่างเพื่อใช้ภาพปกเริ่มต้น</p>
+            </div>
+            <div class="course-editor-field">
+                <label for="cover_image">อัปโหลดภาพปก</label>
+                <input id="cover_image" name="cover_image" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="course-cover-guide course-cover-upload-hint<?= $coverLimits ? ' course-cover-limits' : '' ?>">
+                <button class="course-cover-clear" id="course-cover-clear" type="button" hidden>ยกเลิกไฟล์ที่เลือก</button>
+                <p class="course-editor-hint" id="course-cover-upload-hint">รองรับ JPG, PNG และ WebP ไฟล์ที่เลือกจะใช้แทน URL เมื่อกดบันทึก แนะนำให้บีบอัดเหลือประมาณ 1 MB เพื่อโหลดเร็ว</p>
+                <?php if ($coverLimits): ?>
+                    <p class="course-editor-hint" id="course-cover-limits">ขีดจำกัดของเซิร์ฟเวอร์ <?= e(implode(' · ', $coverLimits)) ?></p>
                 <?php endif; ?>
             </div>
-            <div>
-                <label class="text-sm font-bold text-slate-700" for="certificate_title">ชื่อบนเกียรติบัตร</label>
-                <input id="certificate_title" name="certificate_title" required value="<?= e($course['certificate_title']) ?>" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm focus:border-sea focus:outline-none focus:ring-4 focus:ring-teal-100">
-            </div>
-            <fieldset class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <legend class="px-1 text-sm font-extrabold text-slate-800">สิทธิ์การเข้าเรียน</legend>
-                <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                    <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-emerald-200 bg-white p-4 text-sm text-slate-700">
-                        <input type="radio" name="access_mode" value="public" required class="mt-0.5 text-sea focus:ring-sea" <?= normalize_course_access_mode((string) ($course['access_mode'] ?? '')) === 'public' ? 'checked' : '' ?>>
-                        <span><strong class="block text-slate-900">สาธารณะ</strong><small class="mt-1 block leading-5 text-slate-500">ไม่ต้องล็อกอิน ผู้เรียนกรอกชื่อ–นามสกุลเพื่อออกเกียรติบัตร</small></span>
+        </section>
+
+        <section class="course-editor-panel course-editor-publishing" aria-labelledby="course-publishing-title">
+            <h2 id="course-publishing-title">การเข้าเรียนและการเผยแพร่</h2>
+            <fieldset class="course-editor-access">
+                <legend>สิทธิ์การเข้าเรียน</legend>
+                <div class="course-editor-choice-list">
+                    <label class="course-editor-choice">
+                        <input type="radio" name="access_mode" value="public" required <?= $accessMode === 'public' ? 'checked' : '' ?>>
+                        <span><strong>สาธารณะ</strong><small>ผู้เรียนกรอกชื่อ–นามสกุลเพื่อเริ่มเรียนและออกเกียรติบัตร</small></span>
                     </label>
-                    <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-blue-200 bg-white p-4 text-sm text-slate-700">
-                        <input type="radio" name="access_mode" value="login_required" required class="mt-0.5 text-sea focus:ring-sea" <?= normalize_course_access_mode((string) ($course['access_mode'] ?? '')) === 'login_required' ? 'checked' : '' ?>>
-                        <span><strong class="block text-slate-900">ต้องเข้าสู่ระบบ</strong><small class="mt-1 block leading-5 text-slate-500">เฉพาะผู้มีบัญชีหรือนักศึกษาที่ผ่านการเข้าสู่ระบบ</small></span>
+                    <label class="course-editor-choice">
+                        <input type="radio" name="access_mode" value="login_required" required <?= $accessMode === 'login_required' ? 'checked' : '' ?>>
+                        <span><strong>ต้องเข้าสู่ระบบ</strong><small>สำหรับผู้มีบัญชีและนักศึกษาที่เข้าสู่ระบบแล้ว</small></span>
                     </label>
                 </div>
             </fieldset>
-            <label class="flex items-center gap-3 text-sm font-bold text-slate-700">
-                <input type="checkbox" name="is_published" value="1" class="rounded text-sea focus:ring-sea" <?= (int) $course['is_published'] === 1 ? 'checked' : '' ?>>
-                เปิดเผยแพร่หลักสูตร
+            <label class="course-editor-check course-editor-publish">
+                <input class="sr-only" type="checkbox" name="is_published" value="1" <?= (int) $course['is_published'] === 1 ? 'checked' : '' ?>>
+                <span class="workspace-switch-track" aria-hidden="true"></span>
+                <span><strong>เปิดเผยแพร่หลักสูตร</strong><small>แสดงหลักสูตรในคลังบนหน้าเรียน</small></span>
             </label>
-            <label class="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm font-bold text-slate-700">
-                <input type="checkbox" name="allow_retake" value="1" class="mt-0.5 rounded text-sea focus:ring-sea" <?= (int) $course['allow_retake'] === 1 ? 'checked' : '' ?>>
-                <span>
-                    อนุญาตให้เรียนซ้ำ
-                    <small class="mt-1 block font-medium leading-5 text-slate-500">ผู้เรียนที่เคยผ่านแล้วเริ่มเรียนใหม่ได้ แต่ระบบจะใช้เกียรติบัตรใบเดิมและไม่ออกซ้ำ</small>
-                </span>
+            <label class="course-editor-check">
+                <input type="checkbox" name="allow_retake" value="1" <?= (int) $course['allow_retake'] === 1 ? 'checked' : '' ?>>
+                <span><strong>อนุญาตให้เรียนซ้ำ</strong><small>ผู้เรียนที่ผ่านแล้วเริ่มใหม่ได้และใช้เกียรติบัตรใบเดิม</small></span>
             </label>
-        </div>
-        <div class="mt-6 flex flex-wrap gap-3">
-            <button class="rounded-lg bg-sea px-5 py-3 text-sm font-bold text-white hover:bg-teal-700">บันทึก</button>
-            <a href="index.php" class="rounded-lg border border-slate-300 px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">ยกเลิก</a>
+        </section>
+
+        <div class="course-editor-actions">
+            <a href="index.php#admin-courses" class="course-editor-secondary">ยกเลิก</a>
+            <button type="submit" class="course-editor-primary">บันทึกหลักสูตร</button>
         </div>
     </form>
 </section>
+<script defer src="<?= e($base) ?>/assets/js/course-cover-preview.js?v=<?= filemtime(__DIR__ . '/../assets/js/course-cover-preview.js') ?>"></script>
 <?php render_footer(); ?>

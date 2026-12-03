@@ -3,6 +3,85 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/helpers.php';
 
+function admin_workspace_icon(string $icon): string
+{
+    $paths = match ($icon) {
+        'plus' => '<path d="M12 5v14M5 12h14"/>',
+        'book' => '<path d="M4 19a2 2 0 0 1 2-2h14M6 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 5h8m-8 4h5"/>',
+        'publish' => '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+        'users' => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3a4 4 0 0 1 0 8"/><circle cx="9" cy="7" r="4"/>',
+        'edit' => '<path d="M12 20h9m-17 0v-4L16 4a2.8 2.8 0 0 1 4 4L8 20H4Z"/>',
+        'list' => '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+        'quiz' => '<path d="M7 3h10a2 2 0 0 1 2 2v16H5V5a2 2 0 0 1 2-2Zm2 5h6m-6 4h6m-6 4h3"/>',
+        'award' => '<circle cx="12" cy="9" r="5"/><path d="m9 13-1 8 4-2 4 2-1-8"/>',
+        'share' => '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>',
+        'trash' => '<path d="M4 7h16M6 7l1 14h10l1-14M9 7V4h6v3m-5 4v6m4-6v6"/>',
+        'layout' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-11 0v11"/>',
+        'chart' => '<path d="M4 4v16h16m-12-4v-4m5 4V8m5 8v-6"/>',
+        'more' => '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+        'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
+        'paint' => '<path d="M12 21a9 9 0 1 1 9-9c0 .9-.8 1.5-1.6 1.5H16a2.4 2.4 0 0 0-2.4 2.4c0 .8.4 1.1.4 2.1 0 1.7-.7 3-2 3Z"/><path d="M7.5 12h.01m2-4h.01m4-1h.01m3.5 3h.01"/>',
+        'monitor' => '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/>',
+        'tablet' => '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 17h2"/>',
+        'phone' => '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/>',
+        'history' => '<path d="M3 12a9 9 0 1 1 2.7 6.4M3 12V6m0 6h6m3-5v5l3 2"/>',
+        'save' => '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2ZM8 3v5h8V3M7 21v-8h10v8"/>',
+        'refresh' => '<path d="M20 7v5h-5M4 17v-5h5m10.4 0A8 8 0 0 0 6 6m12 12a8 8 0 0 1-13.4-6"/>',
+        'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Zm9 9-9 5-9-5m18 4-9 5-9-5"/>',
+        'search' => '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+        default => '',
+    };
+    return '<svg class="admin-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $paths . '</svg>';
+}
+
+function render_admin_header(string $base, array $adminUser): void
+{
+    $page = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    $coursesPages = ['index.php', 'course_form.php', 'lessons.php', 'questions.php', 'certificate_settings.php'];
+    $items = [
+        ['index.php#admin-courses', 'หลักสูตร', 'book', in_array($page, $coursesPages, true)],
+        ['homepage.php', 'จัดการหน้าแรก', 'layout', $page === 'homepage.php'],
+        ['attempts.php', 'ผลการเรียน', 'chart', in_array($page, ['attempts.php', 'attempt_review.php'], true)],
+        ['users.php', 'บัญชีผู้ใช้', 'users', $page === 'users.php'],
+    ];
+    ?>
+    <header class="admin-shell-header">
+        <div class="admin-shell-header-inner">
+            <a class="admin-shell-brand" href="<?= e($base) ?>/admin/index.php">
+                <img src="<?= e($base) ?>/assets/images/sena-learning-logo.png" width="40" height="40" alt="">
+                <span><strong><?= APP_NAME ?></strong><small>ระบบจัดการเว็บไซต์</small></span>
+            </a>
+            <nav class="admin-shell-nav" aria-label="เมนูหลังบ้าน">
+                <?php foreach ($items as [$href, $label, $icon, $selected]): ?>
+                    <a href="<?= e($base . '/admin/' . $href) ?>"<?= $selected ? ' class="is-current" aria-current="true"' : '' ?>>
+                        <?= admin_workspace_icon($icon) ?><span><?= e($label) ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+            <details class="admin-shell-account" id="admin-shell-account">
+                <summary>
+                    <span class="admin-shell-avatar" aria-hidden="true"><?= e(mb_substr((string) $adminUser['display_name'], 0, 1, 'UTF-8')) ?></span>
+                    <span class="admin-shell-account-label"><?= e((string) $adminUser['display_name']) ?></span>
+                    <span class="sr-only">เมนูบัญชีผู้ดูแลระบบ</span>
+                    <?= admin_workspace_icon('chevron-down') ?>
+                </summary>
+                <div class="admin-shell-account-menu">
+                    <strong><?= e((string) $adminUser['display_name']) ?></strong>
+                    <a href="<?= e($base) ?>/index.php">ไปหน้าเรียน</a>
+                    <?php if ($adminUser['user_type'] === 'general'): ?>
+                        <a href="<?= e($base) ?>/auth/profile.php">โปรไฟล์ / เปลี่ยนรหัสผ่าน</a>
+                    <?php endif; ?>
+                    <form method="post" action="<?= e($base) ?>/auth/logout.php">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <button type="submit">ออกจากระบบ</button>
+                    </form>
+                </div>
+            </details>
+        </div>
+    </header>
+    <?php
+}
+
 function render_header(string $title, string $active = ''): void
 {
     $flash = flash();
@@ -30,9 +109,15 @@ function render_header(string $title, string $active = ''): void
         <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/app.css?v=<?= e($cssVersion) ?>">
+        <?php if ($isAdminArea): ?>
+            <link rel="stylesheet" href="<?= e($base) ?>/assets/css/admin-workspace.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-workspace.css') ?>">
+        <?php endif; ?>
     </head>
     <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?> min-h-screen bg-slate-50 font-sans text-ink antialiased">
         <a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหา</a>
+        <?php if ($adminUser): ?>
+        <?php render_admin_header($base, $adminUser); ?>
+        <?php else: ?>
         <header class="site-header <?= $isAdminArea ? 'site-header-admin' : 'site-header-public' ?> sticky top-0 z-40 bg-[#00324d] text-white shadow-sm">
             <div class="site-header-inner mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
                 <a href="<?= e($homeUrl) ?>" class="site-brand flex min-w-0 items-center gap-3">
@@ -45,10 +130,6 @@ function render_header(string $title, string $active = ''): void
                 <nav class="site-header-nav flex shrink-0 items-center gap-1 text-xs font-semibold sm:gap-2 sm:text-sm">
                     <?php if (!$isAdminArea): ?>
                         <a class="nav-link <?= $active === 'learn' ? 'nav-active' : '' ?>" href="<?= e($base) ?>/index.php">หน้าเรียน</a>
-                    <?php elseif ($adminUser): ?>
-                        <a class="nav-link" href="<?= e($base) ?>/admin/index.php">หลังบ้าน</a>
-                        <a class="nav-link" href="<?= e($base) ?>/admin/homepage.php">จัดการหน้าแรก</a>
-                        <a class="nav-link" href="<?= e($base) ?>/index.php">หน้าเรียน</a>
                     <?php endif; ?>
 
                     <?php if ($currentUser): ?>
@@ -111,18 +192,6 @@ function render_header(string $title, string $active = ''): void
                             </form>
                         </div>
                     </div>
-                    <?php elseif ($adminUser): ?>
-                    <div class="flex items-center gap-2">
-                        <span class="hidden max-w-[180px] truncate rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white sm:block">
-                            <?= e((string) $adminUser['display_name']) ?>
-                        </span>
-                        <form method="post" action="<?= e($base) ?>/auth/logout.php">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <button class="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-extrabold text-white transition-colors hover:bg-white/20" type="submit">
-                                ออกจากระบบ
-                            </button>
-                        </form>
-                    </div>
                     <?php elseif (!$isAdminArea): ?>
                     <!-- Login button -->
                     <a href="<?= e($base) ?>/auth/login.php"
@@ -135,10 +204,11 @@ function render_header(string $title, string $active = ''): void
                 </nav>
             </div>
         </header>
-        <main id="main-content">
+        <?php endif; ?>
+        <main id="main-content" tabindex="-1">
             <?php if ($flash): ?>
                 <div class="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
-                    <div class="rounded-lg border px-4 py-3 text-sm font-semibold <?= $flash['type'] === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700' ?>">
+                    <div role="<?= $flash['type'] === 'error' ? 'alert' : 'status' ?>" class="rounded-lg border px-4 py-3 text-sm font-semibold <?= $flash['type'] === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700' ?>">
                         <?= e($flash['message']) ?>
                     </div>
                 </div>
@@ -153,7 +223,10 @@ function render_footer(): void
     $isAdminArea = !empty($senaLayoutIsAdminArea);
     ?>
         </main>
-        <footer class="site-footer <?= $isAdminArea ? 'site-footer-admin' : 'site-footer-public' ?> mt-8 bg-[#00324d] text-white">
+        <?php if ($isAdminArea): ?>
+        <footer class="admin-shell-footer"><p><?= APP_NAME ?> · ระบบจัดการเว็บไซต์</p></footer>
+        <?php else: ?>
+        <footer class="site-footer site-footer-public mt-8 bg-[#00324d] text-white">
             <div class="mx-auto flex max-w-[1500px] flex-col gap-2 px-4 py-5 text-sm text-cyan-50 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
                 <p>© 2026 <?= APP_NAME ?> สงวนลิขสิทธิ์</p>
                 <div class="flex flex-wrap gap-x-4 gap-y-1 sm:gap-x-6">
@@ -163,6 +236,7 @@ function render_footer(): void
                 </div>
             </div>
         </footer>
+        <?php endif; ?>
         <script>
         var userMenuButton = document.getElementById('user-menu-btn');
         var userDropdown = document.getElementById('user-dropdown');
@@ -188,6 +262,18 @@ function render_footer(): void
                 closeUserMenu(false);
             }
         });
+        const adminAccount = document.getElementById('admin-shell-account');
+        if (adminAccount) {
+            document.addEventListener('click', (event) => {
+                if (!adminAccount.contains(event.target)) adminAccount.open = false;
+            });
+            adminAccount.addEventListener('keydown', (event) => {
+                if (event.key !== 'Escape' || !adminAccount.open) return;
+                event.preventDefault();
+                adminAccount.open = false;
+                adminAccount.querySelector('summary').focus();
+            });
+        }
         </script>
     </body>
     </html>

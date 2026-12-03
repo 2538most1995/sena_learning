@@ -1025,11 +1025,11 @@ function save_course_cover_upload(int $courseId): ?string
     }
 
     $dir = __DIR__ . '/../storage/uploads/course-covers';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0775, true);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        throw new RuntimeException('สร้างโฟลเดอร์เก็บภาพปกหลักสูตรไม่สำเร็จ');
     }
 
-    $filename = 'course-' . $courseId . '-cover-' . time() . '.' . $allowed[$mime];
+    $filename = 'course-' . $courseId . '-cover-' . time() . '-' . generate_token(6) . '.' . $allowed[$mime];
     $target = $dir . '/' . $filename;
     if (!move_uploaded_file($_FILES['cover_image']['tmp_name'], $target)) {
         throw new RuntimeException('อัปโหลดภาพปกหลักสูตรไม่สำเร็จ');

@@ -35,10 +35,34 @@ function homepage_icon(string $name): string
         'user' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
         'lock' => '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
         'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'quiz' => '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h3"/>',
+        'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18"/>',
+        'leaf' => '<path d="M20 4c-8 0-14 4-14 10a5 5 0 0 0 5 5c6 0 9-6 9-15ZM4 20l9-9"/>',
+        'spark' => '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/>',
+        'graduation' => '<path d="m2 9 10-5 10 5-10 5-10-5Zm4 2v5c3 3 9 3 12 0v-5m4-2v6"/>',
+        'repeat' => '<path d="M21 12a8 8 0 1 1-3-6l3 3m0-5v5h-5"/>',
+        'logout' => '<path d="M11 4H5v16h6m3-4 4-4-4-4m-5 4h9"/>',
         default => '',
     };
 
     return '<svg class="nh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $path . '</svg>';
+}
+
+function homepage_category_icon(string $category): string
+{
+    return homepage_icon(match ($category) {
+        'lifelong' => 'leaf',
+        'self_development' => 'spark',
+        'qualification_level' => 'graduation',
+        default => 'book',
+    });
+}
+
+function homepage_section_heading(string $title, string $icon): void
+{
+    ?>
+    <h2 class="nh-title"><span class="nh-title-icon"><?= homepage_icon($icon) ?></span><span><?= e($title) ?></span></h2>
+    <?php
 }
 
 function homepage_course_status(?array $attempt): string
@@ -216,9 +240,9 @@ function homepage_render_account(?array $user, bool $preview, string $base): voi
         return;
     }
     ?>
-    <details class="nh-account">
+    <details class="nh-account" data-homepage-account>
         <summary>
-            <span class="nh-account-avatar">
+            <span class="nh-account-avatar" aria-hidden="true">
                 <?php if (!empty($user['avatar_url']) && preg_match('#^https?://#i', (string) $user['avatar_url'])): ?>
                     <img src="<?= e($user['avatar_url']) ?>" alt="" referrerpolicy="no-referrer">
                 <?php else: ?>
@@ -247,11 +271,11 @@ function homepage_render_account(?array $user, bool $preview, string $base): voi
             <?php homepage_action('โปรไฟล์ / เปลี่ยนรหัสผ่าน', $base . '/auth/profile.php', 'ghost', $preview, 'user'); ?>
             <?php endif; ?>
             <?php if ($preview): ?>
-            <span class="nh-button nh-button-ghost">ออกจากระบบ</span>
+            <span class="nh-button nh-button-ghost"><?= homepage_icon('logout') ?><span>ออกจากระบบ</span></span>
             <?php else: ?>
             <form method="post" action="<?= e($base) ?>/auth/logout.php">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <button type="submit" class="nh-button nh-button-ghost">ออกจากระบบ</button>
+                <button type="submit" class="nh-button nh-button-ghost"><?= homepage_icon('logout') ?><span>ออกจากระบบ</span></button>
             </form>
             <?php endif; ?>
         </div>
@@ -278,7 +302,7 @@ function homepage_course_cover(array $course, bool $priority = false): void
         <?php if ($cover): ?>
             <img src="<?= e($cover) ?>" alt="" <?= $priority ? 'fetchpriority="high"' : 'loading="lazy"' ?> decoding="async" referrerpolicy="no-referrer">
         <?php else: ?>
-            <?= homepage_icon('book') ?>
+            <?= homepage_category_icon($course['category']) ?>
         <?php endif; ?>
     </div>
     <?php
@@ -302,21 +326,22 @@ function homepage_render_course_actions(array $course, bool $isMember, bool $pre
     $attempt = $course['attempt'];
     $retake = $attempt && $attempt['status'] === 'passed' && (int) $course['allow_retake'] === 1;
     if ($attempt) {
-        $label = $course['status'] === 'passed' || $course['status'] === 'review' ? 'ดูผลการเรียน' : 'เรียนต่อ';
-        homepage_action($label, homepage_attempt_url($attempt), 'outline', $preview, 'arrow');
+        $viewResult = in_array($course['status'], ['passed', 'review'], true);
+        homepage_action($viewResult ? 'ดูผลการเรียน' : 'เรียนต่อ', homepage_attempt_url($attempt), 'primary', $preview, $viewResult ? 'chart' : 'play');
     }
     if (!$attempt || $retake) {
         $label = $retake ? 'เรียนซ้ำ' : 'เริ่มเรียน';
-        $variant = $retake ? 'ghost' : 'outline';
+        $variant = $retake ? 'ghost' : 'primary';
+        $icon = $retake ? 'repeat' : 'play';
         if ($isMember && !$preview) {
             ?>
             <form action="<?= e($start) ?>" method="post">
                 <input type="hidden" name="course_id" value="<?= $courseId ?>">
-                <button class="nh-button nh-button-<?= e($variant) ?>" type="submit"><?= e($label) ?></button>
+                <button class="nh-button nh-button-<?= e($variant) ?>" type="submit"><?= homepage_icon($icon) ?><span><?= e($label) ?></span></button>
             </form>
             <?php
         } elseif ($isMember || course_is_public($course)) {
-            homepage_action($isMember || $retake ? $label : 'กรอกชื่อและเริ่มเรียน', $startUrl, $variant, $preview);
+            homepage_action($isMember || $retake ? $label : 'กรอกชื่อและเริ่มเรียน', $startUrl, $variant, $preview, $icon);
         } else {
             homepage_action('เข้าสู่ระบบเพื่อเริ่มเรียน', $startUrl, 'outline', $preview, 'lock');
         }
@@ -329,6 +354,12 @@ function homepage_render_course_actions(array $course, bool $isMember, bool $pre
 function homepage_render_course(array $course, bool $isMember, bool $preview, bool $priority): void
 {
     $status = $course['status'];
+    $statusIcon = match ($status) {
+        'learning' => 'activity',
+        'passed' => 'check',
+        'review' => 'clock',
+        default => '',
+    };
     $duration = format_learning_duration((int) $course['video_duration_seconds']);
     ?>
     <article class="nh-course" data-course-id="<?= (int) $course['id'] ?>">
@@ -336,17 +367,17 @@ function homepage_render_course(array $course, bool $isMember, bool $preview, bo
         <div class="nh-course-body">
             <div class="nh-course-labels">
                 <span class="nh-category-label"><?= e(course_category_label($course['category'])) ?></span>
-                <span class="nh-status nh-status-<?= e($status) ?>"><?= e(homepage_course_statuses()[$status]) ?></span>
+                <span class="nh-status nh-status-<?= e($status) ?>"><?= $statusIcon === '' ? '' : homepage_icon($statusIcon) ?><?= e(homepage_course_statuses()[$status]) ?></span>
             </div>
-            <h3><?= e($course['title']) ?></h3>
+            <h3 title="<?= e($course['title']) ?>"><?= e($course['title']) ?></h3>
             <?php if ($course['description'] !== ''): ?>
                 <p class="nh-course-description"><?= e($course['description']) ?></p>
             <?php endif; ?>
             <ul class="nh-metadata" aria-label="ข้อมูลหลักสูตร">
                 <li><?= homepage_icon('book') ?> <?= (int) $course['lessons'] ?> บทเรียน</li>
-                <li><?= (int) $course['questions'] ?> ข้อสอบ</li>
+                <li><?= homepage_icon('quiz') ?> <?= (int) $course['questions'] ?> ข้อสอบ</li>
                 <?php if ($duration !== ''): ?><li><?= homepage_icon('clock') ?> <?= e($duration) ?></li><?php endif; ?>
-                <li><?= e(course_access_label($course['access_mode'])) ?></li>
+                <li><?= homepage_icon(course_is_public($course) ? 'globe' : 'lock') ?> <?= e(course_access_label($course['access_mode'])) ?></li>
             </ul>
             <?php if ($course['attempt']): ?>
                 <?php homepage_meter($course['percent'], 'ความคืบหน้า ' . $course['title']); ?>
@@ -370,6 +401,7 @@ function homepage_render_welcome(array $data, array $enabled, bool $preview): vo
             <?php homepage_action('สำรวจหลักสูตร', '#learning-library', 'outline', $preview, 'arrow'); ?>
         <?php endif; ?>
     </div>
+    <span class="nh-welcome-art" aria-hidden="true"><?= homepage_icon('book') ?></span>
     <?php
 }
 
@@ -377,10 +409,10 @@ function homepage_render_resume(array $data, array $enabled, bool $preview): voi
 {
     $course = $data['resume'];
     ?>
-    <h2>เรียนต่อจากครั้งล่าสุด</h2>
+    <?php homepage_section_heading('เรียนต่อจากครั้งล่าสุด', 'play'); ?>
     <?php if (!$course): ?>
         <div class="nh-empty-inline">
-            <span class="nh-symbol"><?= homepage_icon('play') ?></span>
+            <span class="nh-symbol"><?= homepage_icon('clock') ?></span>
             <p>หลักสูตรที่คุณเริ่มเรียนจะแสดงในส่วนนี้</p>
             <?php if (in_array('library', $enabled, true)): ?>
                 <?php homepage_action('ดูหลักสูตร', '#learning-library', 'ghost', $preview, 'arrow'); ?>
@@ -408,12 +440,11 @@ function homepage_render_stats(array $data): void
         ['ผ่านแล้ว', $counts['passed'], 'check'],
     ];
     ?>
-    <h2>สถิติการเรียน</h2>
+    <?php homepage_section_heading('สถิติการเรียน', 'activity'); ?>
     <dl class="nh-stats-list">
         <?php foreach ($stats as [$label, $count, $icon]): ?>
             <div>
-                <span class="nh-symbol"><?= homepage_icon($icon) ?></span>
-                <dt><?= e($label) ?></dt>
+                <dt><span class="nh-symbol nh-symbol-<?= e($icon) ?>"><?= homepage_icon($icon) ?></span><span><?= e($label) ?></span></dt>
                 <dd><?= $count ?></dd>
             </div>
         <?php endforeach; ?>
@@ -424,7 +455,7 @@ function homepage_render_stats(array $data): void
 function homepage_render_progress(array $data, bool $preview): void
 {
     ?>
-    <h2>ความคืบหน้าการเรียน</h2>
+    <?php homepage_section_heading('ความคืบหน้าการเรียน', 'chart'); ?>
     <div class="nh-overall">
         <span class="nh-progress-ring" style="--complete: <?= $data['overall'] ?>%" aria-hidden="true">
             <span><?= $data['overall'] ?>%</span>
@@ -454,7 +485,7 @@ function homepage_render_library(array $data, bool $preview): void
     $count = count($data['matching']);
     ?>
     <div class="nh-section-heading flex flex-wrap items-baseline justify-between gap-2">
-        <h2>คลังหลักสูตร</h2>
+        <?php homepage_section_heading('คลังหลักสูตร', 'book'); ?>
         <span class="nh-count"><?= $count ?><?= $data['filters'] ? ' จาก ' . $data['total'] : '' ?> หลักสูตร</span>
     </div>
     <form class="nh-filters" method="get" action="<?= e(homepage_library_url()) ?>" role="search" aria-label="ค้นหาหลักสูตร">
@@ -498,14 +529,14 @@ function homepage_render_categories(array $data, array $enabled, bool $preview):
 {
     $linked = !$preview && in_array('library', $enabled, true);
     ?>
-    <h2>หมวดหมู่การเรียนรู้</h2>
+    <?php homepage_section_heading('หมวดหมู่การเรียนรู้', 'grid'); ?>
     <ul class="nh-category-list">
         <?php foreach ($data['categories'] as $key => $label): ?>
             <li>
                 <?php if ($linked): ?>
                 <a href="<?= e(homepage_library_url($data['query'], $key, $data['status'])) ?>" <?= $key === $data['category'] ? 'aria-current="true"' : '' ?>>
                 <?php else: ?><div><?php endif; ?>
-                    <span class="nh-category-mark nh-cover-<?= e($key) ?>"><?= homepage_icon('grid') ?></span>
+                    <span class="nh-category-mark nh-cover-<?= e($key) ?>"><?= homepage_category_icon($key) ?></span>
                     <span class="nh-category-copy">
                         <strong><?= e($label) ?></strong>
                         <span><?= $data['categoryCounts'][$key] ?> หลักสูตร</span>
@@ -523,12 +554,12 @@ function homepage_render_certificates(array $data, bool $preview): void
     $certificates = $data['certificates'];
     ?>
     <div class="nh-section-heading flex flex-wrap items-baseline justify-between gap-2">
-        <h2>เกียรติบัตรของฉัน</h2>
+        <?php homepage_section_heading('เกียรติบัตรของฉัน', 'award'); ?>
         <span class="nh-count"><?= count($certificates) ?> ใบ</span>
     </div>
     <?php if (!$certificates): ?>
         <div class="nh-empty-inline">
-            <span class="nh-symbol nh-symbol-award"><?= homepage_icon('award') ?></span>
+            <span class="nh-symbol nh-symbol-award"><?= homepage_icon('lock') ?></span>
             <p>เกียรติบัตรจะแสดงเมื่อคุณผ่านเกณฑ์ของหลักสูตร</p>
         </div>
     <?php else: ?>
@@ -563,6 +594,7 @@ function render_learning_homepage(array $settings, bool $preview = false): void
         '--page-background:' . $theme['background'],
         '--radius:' . $theme['radius'] . 'px',
         '--on-primary:' . ($primaryLuminance < 0.179 ? '#fff' : '#000'),
+        '--primary-border:' . ($primaryLuminance > 0.30 ? '#5a7172' : $theme['primary']),
         '--page-ink:' . (homepage_color_luminance($theme['background']) < 0.179 ? '#fff' : '#000'),
         '--accent-ink:' . ($primaryLuminance <= 0.14 ? $theme['primary'] : '#143d36'),
     ]);
@@ -587,6 +619,9 @@ function render_learning_homepage(array $settings, bool $preview = false): void
         <?php endif; ?>
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage-utilities.css">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage.css?v=<?= $fileVersion ?>">
+        <?php if (!$preview && $data['user']): ?>
+        <script src="<?= e($base) ?>/assets/js/homepage-account.js?v=<?= filemtime(__DIR__ . '/../assets/js/homepage-account.js') ?>" defer></script>
+        <?php endif; ?>
     </head>
     <body class="nh-page nh-template-<?= e($settings['template']) ?> nh-font-<?= e($theme['font']) ?> nh-spacing-<?= e($theme['spacing']) ?> nh-pattern-<?= e($theme['pattern']) ?> nh-card-<?= e($cardStyle) ?><?= $mobileNavItems ? ' nh-has-bottom-nav' : '' ?>" style="<?= e($themeColors) ?>" data-homepage-template="<?= e($settings['template']) ?>" data-homepage-preview="<?= $preview ? 'true' : 'false' ?>">
         <a class="nh-skip" href="#main-content">ข้ามไปยังเนื้อหา</a>
