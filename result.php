@@ -53,7 +53,7 @@ render_header('ผลการเรียน', 'learn');
         <div class="mt-8 flex flex-wrap justify-center gap-3">
             <?php if ($passed): ?>
                 <?php if ($certificateAttempt): ?>
-                    <a href="<?= e(attempt_url('certificate.php', $certificateAttempt)) ?>" class="rounded-lg bg-sun px-5 py-3 text-sm font-bold text-white hover:bg-amber-600"><?= (int) $certificateAttempt['id'] === (int) $attempt['id'] ? 'เปิดเกียรติบัตร' : 'เปิดเกียรติบัตรใบเดิม' ?></a>
+                    <a href="<?= e(attempt_url('certificate.php', $attempt, ['from' => 'result'])) ?>" class="rounded-lg bg-sun px-5 py-3 text-sm font-bold text-white hover:bg-amber-600"><?= (int) $certificateAttempt['id'] === (int) $attempt['id'] ? 'เปิดเกียรติบัตร' : 'เปิดเกียรติบัตรใบเดิม' ?></a>
                 <?php endif; ?>
             <?php else: ?>
                 <form method="post" class="flex flex-wrap justify-center gap-3">

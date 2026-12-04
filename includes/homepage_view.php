@@ -107,6 +107,15 @@ function homepage_library_url(string $query = '', string $category = '', string 
     return app_base_url() . '/index.php' . ($filters ? '?' . http_build_query($filters) : '') . '#learning-library';
 }
 
+function homepage_certificate_filters(array $data): array
+{
+    return array_filter([
+        'q' => $data['query'],
+        'category' => $data['category'],
+        'status' => $data['status'],
+    ], static fn (string $value): bool => $value !== '');
+}
+
 function homepage_attempt_url(array $attempt): string
 {
     $page = in_array($attempt['status'], ['posttest_done', 'passed'], true) ? 'result.php' : 'lesson.php';
@@ -318,7 +327,7 @@ function homepage_meter(int $percent, string $label): void
     <?php
 }
 
-function homepage_render_course_actions(array $course, bool $isMember, bool $preview): void
+function homepage_render_course_actions(array $course, bool $isMember, bool $preview, array $filters): void
 {
     $start = app_base_url() . '/start.php';
     $courseId = (int) $course['id'];
@@ -347,11 +356,12 @@ function homepage_render_course_actions(array $course, bool $isMember, bool $pre
         }
     }
     if ($course['certificate']) {
-        homepage_action('เปิดเกียรติบัตร', attempt_url(app_base_url() . '/certificate.php', $course['certificate']), 'ghost', $preview, 'award');
+        $certificateUrl = attempt_url(app_base_url() . '/certificate.php', $course['certificate'], ['from' => 'library'] + $filters);
+        homepage_action('เปิดเกียรติบัตร', $certificateUrl, 'ghost', $preview, 'award');
     }
 }
 
-function homepage_render_course(array $course, bool $isMember, bool $preview, bool $priority): void
+function homepage_render_course(array $course, bool $isMember, bool $preview, bool $priority, array $filters): void
 {
     $status = $course['status'];
     $statusIcon = match ($status) {
@@ -382,7 +392,7 @@ function homepage_render_course(array $course, bool $isMember, bool $preview, bo
             <?php if ($course['attempt']): ?>
                 <?php homepage_meter($course['percent'], 'ความคืบหน้า ' . $course['title']); ?>
             <?php endif; ?>
-            <div class="nh-course-actions"><?php homepage_render_course_actions($course, $isMember, $preview); ?></div>
+            <div class="nh-course-actions"><?php homepage_render_course_actions($course, $isMember, $preview, $filters); ?></div>
         </div>
     </article>
     <?php
@@ -517,8 +527,9 @@ function homepage_render_library(array $data, bool $preview): void
         <p class="nh-empty"><?= $data['filters'] ? 'ไม่พบหลักสูตรที่ตรงกับตัวกรองนี้' : 'ยังไม่มีหลักสูตรเปิดให้เรียนในขณะนี้' ?></p>
     <?php else: ?>
         <div class="nh-course-grid">
+            <?php $filters = homepage_certificate_filters($data); ?>
             <?php foreach ($data['matching'] as $index => $course): ?>
-                <?php homepage_render_course($course, $data['user'] !== null, $preview, $index === 0); ?>
+                <?php homepage_render_course($course, $data['user'] !== null, $preview, $index === 0, $filters); ?>
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
@@ -552,6 +563,7 @@ function homepage_render_categories(array $data, array $enabled, bool $preview):
 function homepage_render_certificates(array $data, bool $preview): void
 {
     $certificates = $data['certificates'];
+    $certificateQuery = ['from' => 'certificates'] + homepage_certificate_filters($data);
     ?>
     <div class="nh-section-heading flex flex-wrap items-baseline justify-between gap-2">
         <?php homepage_section_heading('เกียรติบัตรของฉัน', 'award'); ?>
@@ -571,7 +583,7 @@ function homepage_render_certificates(array $data, bool $preview): void
                     <strong><?= e($certificate['course_title']) ?></strong>
                     <span>ออกเมื่อ <?= e(date('d/m/Y', strtotime($certificate['updated_at']))) ?></span>
                 </span>
-                <?php homepage_action('เปิดเกียรติบัตร', attempt_url(app_base_url() . '/certificate.php', $certificate), 'outline', $preview); ?>
+                <?php homepage_action('เปิดเกียรติบัตร', attempt_url(app_base_url() . '/certificate.php', $certificate, $certificateQuery), 'outline', $preview); ?>
             </li>
             <?php endforeach; ?>
         </ul>
