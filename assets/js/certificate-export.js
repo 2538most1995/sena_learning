@@ -12,11 +12,24 @@
     const fileImage = dialog?.querySelector('[data-certificate-file-image]');
     const fileDownload = dialog?.querySelector('[data-certificate-file-download]');
     const fileOpen = dialog?.querySelector('[data-certificate-file-open]');
+    const fileExternal = dialog?.querySelector('[data-certificate-file-external]');
+    const fileDescription = dialog?.querySelector('#certificate-file-description');
     const share = dialog?.querySelector('[data-certificate-share]');
     const dialogStatus = dialog?.querySelector('[data-certificate-dialog-status]');
+    const lineNotice = page.querySelector('[data-certificate-line-notice]');
+    const linePdf = page.querySelector('[data-certificate-line-pdf]');
+    const lineOpen = page.querySelector('[data-certificate-line-open]');
+    const copyLink = page.querySelector('[data-certificate-copy-link]');
+    const copyField = page.querySelector('[data-certificate-copy-field]');
+    const lineStatus = page.querySelector('[data-certificate-line-status]');
     const safeName = (page.dataset.certificateName || '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim();
     const assetRoot = page.dataset.assetRoot || '';
-    const inAppBrowser = /\bLine\/|FBAN|FBAV|FB_IAB|FBIOS/i.test(navigator.userAgent);
+    const inLine = /\bLine(?=\/|[\s;)]|$)/i.test(navigator.userAgent);
+    const inAppBrowser = inLine || /FBAN|FBAV|FB_IAB|FBIOS/i.test(navigator.userAgent);
+    const hasDialog = !!dialog && typeof dialog.showModal === 'function';
+    const linePdfShare = inLine && hasDialog && canShare(newFile(new Blob(['%PDF-1.4'], {
+        type: 'application/pdf',
+    }), 'certificate.pdf'));
     let busy = false;
     let offeredFile = null;
     let offeredUrl = null;
@@ -185,25 +198,71 @@
         link.remove();
         releaseUrl(link.href);
     }
-    function canShare(file) {
-        return !!file && typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
-            && navigator.canShare({ files: [file] });
+    function newFile(blob, filename) {
+        try {
+            return new File([blob], filename, { type: blob.type });
+        }
+        catch {
+            return null;
+        }
     }
-    function offerFile(blob, filename, kind) {
-        if (!dialog || typeof dialog.showModal !== 'function' || !fileDownload || !fileOpen || !fileImage || !share) {
+    function canShare(file) {
+        if (!file || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function')
+            return false;
+        try {
+            return navigator.canShare({ files: [file] });
+        }
+        catch {
             return false;
         }
-        const file = typeof File === 'function' ? new File([blob], filename, { type: blob.type }) : null;
+    }
+    function readImage(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            const fail = () => reject(new Error('เปิดรูปเกียรติบัตรใน LINE ไม่สำเร็จ'));
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : fail();
+            reader.onerror = fail;
+            reader.readAsDataURL(blob);
+        });
+    }
+    async function offerFile(blob, filename, kind) {
+        if (!dialog || !hasDialog || !fileDownload || !fileOpen || !fileImage || !share)
+            return false;
+        const file = newFile(blob, filename);
         const shareable = canShare(file);
         if (!inAppBrowser && !(window.matchMedia('(pointer: coarse)').matches && shareable))
             return false;
+        // A data URI keeps the generated PNG accessible to LINE's image context menu.
+        const lineImage = inLine && kind === 'png'
+            ? await within(readImage(blob), Date.now() + 5000, 'เปิดรูปเกียรติบัตรใน LINE นานเกินไป')
+            : null;
         offeredFile = file;
-        offeredUrl = URL.createObjectURL(blob);
-        fileDownload.href = offeredUrl;
-        fileDownload.download = filename;
-        fileOpen.href = offeredUrl;
-        if (kind === 'png')
-            fileImage.src = offeredUrl;
+        fileDownload.hidden = inLine;
+        fileOpen.hidden = inLine;
+        if (fileExternal)
+            fileExternal.hidden = !inLine;
+        if (inLine) {
+            if (lineImage)
+                fileImage.src = lineImage;
+            if (fileDescription) {
+                if (kind === 'png') {
+                    fileDescription.textContent = 'แตะค้างที่รูปแล้วเลือกบันทึกรูปภาพ หรือเปิดใน Safari หรือ Chrome เพื่อดาวน์โหลด';
+                }
+                else {
+                    fileDescription.textContent = shareable
+                        ? 'แตะปุ่มแชร์เพื่อบันทึก PDF ลงเครื่อง หรือเปิดใน Safari หรือ Chrome เพื่อดาวน์โหลด'
+                        : 'เปิดใน Safari หรือ Chrome เพื่อดาวน์โหลด PDF';
+                }
+            }
+        }
+        else {
+            offeredUrl = URL.createObjectURL(blob);
+            fileDownload.href = offeredUrl;
+            fileDownload.download = filename;
+            fileOpen.href = offeredUrl;
+            if (kind === 'png')
+                fileImage.src = offeredUrl;
+        }
         fileImage.hidden = kind !== 'png';
         share.hidden = !shareable;
         if (dialogStatus)
@@ -214,6 +273,10 @@
     async function exportFile(kind, trigger) {
         if (busy || dialog?.open)
             return;
+        if (inLine && (!hasDialog || (kind === 'pdf' && !linePdfShare))) {
+            showStatus(status, 'เปิดเกียรติบัตรใน Safari หรือ Chrome เพื่อดาวน์โหลดไฟล์');
+            return;
+        }
         busy = true;
         opener = trigger;
         buttons.forEach((button) => { button.disabled = true; });
@@ -221,8 +284,11 @@
         try {
             const blob = await generate(kind, sheet);
             const filename = 'เกียรติบัตร' + (safeName ? '-' + safeName : '') + '.' + kind;
-            if (offerFile(blob, filename, kind)) {
+            if (await offerFile(blob, filename, kind)) {
                 showStatus(status, '');
+            }
+            else if (inLine) {
+                showStatus(status, 'เปิดเกียรติบัตรใน Safari หรือ Chrome เพื่อดาวน์โหลดไฟล์');
             }
             else {
                 download(blob, filename);
@@ -238,21 +304,51 @@
             buttons.forEach((button) => { button.disabled = false; });
         }
     }
+    if (lineNotice)
+        lineNotice.hidden = !inLine;
+    if (linePdf)
+        linePdf.hidden = !inLine || linePdfShare;
     for (const button of buttons) {
+        if (button.dataset.certificateExport === 'pdf' && linePdf) {
+            button.hidden = inLine && !linePdfShare;
+        }
         button.disabled = false;
         button.addEventListener('click', () => {
             void exportFile(button.dataset.certificateExport === 'pdf' ? 'pdf' : 'png', button);
         });
     }
+    if (inLine && lineOpen?.hasAttribute('href') && copyLink && copyField && lineStatus) {
+        copyLink.hidden = false;
+        copyLink.addEventListener('click', async () => {
+            const url = lineOpen.href;
+            try {
+                await navigator.clipboard.writeText(url);
+                copyField.hidden = true;
+                showStatus(lineStatus, 'คัดลอกลิงก์แล้ว นำไปวางใน Safari หรือ Chrome ได้เลย');
+            }
+            catch {
+                copyField.value = url;
+                copyField.hidden = false;
+                copyField.focus();
+                copyField.select();
+                showStatus(lineStatus, 'แตะค้างที่ลิงก์แล้วเลือกคัดลอก จากนั้นนำไปเปิดใน Safari หรือ Chrome');
+            }
+        });
+    }
     share?.addEventListener('click', async () => {
-        if (!offeredFile || !canShare(offeredFile))
+        if (!offeredFile || !canShare(offeredFile)) {
+            if (inLine && dialogStatus)
+                showStatus(dialogStatus, 'เปิดใน Safari หรือ Chrome เพื่อบันทึกไฟล์', true);
             return;
+        }
         try {
             await navigator.share({ files: [offeredFile], title: 'เกียรติบัตร' });
         }
         catch (error) {
             if (dialogStatus && (!(error instanceof DOMException) || error.name !== 'AbortError')) {
-                showStatus(dialogStatus, 'เปิดเมนูแชร์ไม่สำเร็จ ลองใช้ปุ่มดาวน์โหลดไฟล์', true);
+                showStatus(dialogStatus, inLine
+                    ? 'เปิดเมนูแชร์ไม่สำเร็จ ลองใช้ปุ่มเปิดใน Safari หรือ Chrome'
+                    : 'เปิดเมนูแชร์ไม่สำเร็จ ลองใช้ปุ่มดาวน์โหลดไฟล์', true);
             }
         }
     });

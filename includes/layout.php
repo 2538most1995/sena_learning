@@ -82,7 +82,7 @@ function render_admin_header(string $base, array $adminUser): void
     <?php
 }
 
-function render_header(string $title, string $active = ''): void
+function render_header(string $title, string $active = '', string $bodyClass = ''): void
 {
     $flash = flash();
     $base = app_base_url();
@@ -113,7 +113,7 @@ function render_header(string $title, string $active = ''): void
             <link rel="stylesheet" href="<?= e($base) ?>/assets/css/admin-workspace.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-workspace.css') ?>">
         <?php endif; ?>
     </head>
-    <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?> min-h-screen bg-slate-50 font-sans text-ink antialiased">
+    <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?><?= $bodyClass === '' ? '' : ' ' . e($bodyClass) ?> min-h-screen bg-slate-50 font-sans text-ink antialiased">
         <a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหา</a>
         <?php if ($adminUser): ?>
         <?php render_admin_header($base, $adminUser); ?>

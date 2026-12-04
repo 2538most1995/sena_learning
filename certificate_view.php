@@ -48,6 +48,6 @@ $certificateTypeLabel = $isPublicQuizCertificate ? 'เกียรติบั�
 
 [$backUrl, $backLabel] = certificate_public_back_link($attempt);
 
-render_header('เกียรติบัตร ' . (string) $attempt['learner_name'], 'learn');
+render_header('เกียรติบัตร ' . (string) $attempt['learner_name'], 'learn', 'certificate-view-page');
 render_certificate_page($settings, $attempt, $backUrl, $backLabel, $certificateTypeLabel, ($_GET['download'] ?? null) === '1');
 render_footer();
