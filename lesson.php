@@ -99,23 +99,22 @@ render_header('บทเรียน', 'learn');
 ?>
 <section class="learner-curriculum-page">
     <aside class="learner-curriculum-sidebar">
-        <a href="index.php" class="learner-course-back"><?= lesson_icon('back') ?> กลับหน้าเรียน</a>
-        <h1><?= e($attempt['course_title']) ?></h1>
-        <p><?= e($attempt['learner_name']) ?></p>
-        <div class="learner-progress-card">
-            <div><span>ความคืบหน้า</span><strong><?= $progressPercent ?>%</strong></div>
-            <progress class="learner-progress-track" max="100" value="<?= $progressPercent ?>" aria-label="ความคืบหน้าการเรียน"></progress>
-            <small><?= (int) $summary['completed'] ?> จาก <?= (int) $summary['required'] ?> รายการ</small>
+        <div class="learner-topbar-head">
+            <div class="learner-topbar-title">
+                <a href="index.php" class="learner-course-back"><?= lesson_icon('back') ?> กลับหน้าเรียน</a>
+                <h1><?= e($attempt['course_title']) ?></h1>
+                <p><?= e($attempt['learner_name']) ?></p>
+            </div>
+            <div class="learner-progress-card">
+                <div><span>ความคืบหน้า</span><strong><?= $progressPercent ?>%</strong></div>
+                <progress class="learner-progress-track" max="100" value="<?= $progressPercent ?>" aria-label="ความคืบหน้าการเรียน"></progress>
+                <small>เรียนจบ <?= (int) $summary['completed'] ?> จาก <?= (int) $summary['required'] ?> รายการ</small>
+            </div>
         </div>
         <?php if ($items): ?>
-            <details id="learner-course-path" class="learner-path-disclosure" open>
-                <summary>
-                    <?= lesson_icon('list') ?>
-                    <span><strong>ลำดับการเรียน</strong><small>รายการที่ <?= $selectedPosition ?> จาก <?= count($items) ?></small></span>
-                    <?= lesson_icon('chevron') ?>
-                </summary>
-                <nav class="learner-curriculum-nav" aria-label="ลำดับการเรียน">
-                    <ol>
+            <div class="learner-stepper-bar">
+                <nav class="learner-stepper" aria-label="ลำดับการเรียน">
+                    <ol class="learner-stepper-list">
                         <?php foreach ($items as $index => $item): ?>
                             <?php
                             $isSelected = $selectedPosition === $index + 1;
@@ -130,35 +129,76 @@ render_header('บทเรียน', 'learn');
                                     'link' => ['external', 'ลิงก์สื่อ'],
                                     default => ['book', 'บทเรียน'],
                                 };
-                            $duration = format_learning_duration((int) ($item['video_duration_seconds'] ?? 0));
-                            $itemClass = $isSelected ? ' is-selected' : '';
-                            $itemClass .= $isLocked ? ' is-locked' : '';
+                            $circleIcon = $isCompleted ? 'done' : ($isLocked ? 'lock' : $itemIcon);
+                            $statusLabel = $isLocked ? 'ยังไม่ปลดล็อก' : ($isCompleted ? 'เรียนจบแล้ว' : ($isSelected ? 'กำลังเรียน' : 'พร้อมเรียน'));
+                            $stepStateClass = $isSelected ? ' is-selected' : '';
+                            $stepStateClass .= $isCompleted ? ' is-completed' : '';
+                            $stepStateClass .= $isLocked ? ' is-locked' : '';
+                            $stepTitle = ($index + 1) . '. ' . $item['title'] . ' (' . $statusLabel . ')';
                             ?>
-                            <li>
+                            <li class="learner-stepper-item<?= $stepStateClass ?>">
                                 <?php if ($isLocked): ?>
-                                    <div class="learner-nav-item<?= $itemClass ?>">
+                                    <div class="learner-stepper-node" title="<?= e($stepTitle) ?>" aria-label="<?= e($stepTitle) ?>" aria-disabled="true">
                                 <?php else: ?>
-                                    <a class="learner-nav-item<?= $itemClass ?>" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>"<?= $isSelected ? ' aria-current="step"' : '' ?>>
+                                    <a class="learner-stepper-node" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>" title="<?= e($stepTitle) ?>" aria-label="<?= e($stepTitle) ?>"<?= $isSelected ? ' aria-current="step"' : '' ?>>
                                 <?php endif; ?>
-                                    <span class="learner-nav-icon"><?= lesson_icon($itemIcon) ?></span>
-                                    <span class="learner-nav-copy">
-                                        <strong><?= $index + 1 ?>. <?= e($item['title']) ?></strong>
-                                        <small><?= e($itemType) ?><?= $duration !== '' ? ' · ' . e($duration) : '' ?></small>
-                                        <?php if ($isLocked): ?>
-                                            <span class="learner-nav-status is-locked"><?= lesson_icon('lock') ?> ยังไม่ปลดล็อก</span>
-                                        <?php elseif ($isCompleted): ?>
-                                            <span class="learner-nav-status"><?= lesson_icon('done') ?> เรียนจบแล้ว</span>
-                                        <?php elseif ($isSelected): ?>
-                                            <span class="learner-nav-status">กำลังเรียน</span>
-                                        <?php endif; ?>
+                                    <span class="learner-stepper-circle">
+                                        <?= lesson_icon($circleIcon) ?>
+                                        <span class="learner-stepper-badge"><?= $index + 1 ?></span>
                                     </span>
-                                    <?php if (!$isLocked): ?><span class="learner-nav-arrow"><?= lesson_icon('chevron') ?></span><?php endif; ?>
+                                    <span class="learner-stepper-label"><?= e($item['title']) ?></span>
                                 <?= $isLocked ? '</div>' : '</a>' ?>
                             </li>
                         <?php endforeach; ?>
                     </ol>
                 </nav>
-            </details>
+                <details id="learner-course-path" class="learner-path-disclosure">
+                    <summary>
+                        <?= lesson_icon('list') ?>
+                        <span>ดูรายการทั้งหมด (<?= $selectedPosition ?>/<?= count($items) ?>)</span>
+                        <?= lesson_icon('chevron') ?>
+                    </summary>
+                    <nav class="learner-curriculum-nav" aria-label="รายละเอียดลำดับการเรียน">
+                        <ol>
+                            <?php foreach ($items as $index => $item): ?>
+                                <?php
+                                $isSelected = $selectedPosition === $index + 1;
+                                $isLocked = (int) $item['is_locked'] === 1;
+                                $isCompleted = (int) $item['is_completed'] === 1;
+                                [$itemIcon, $itemType] = $item['item_type'] === 'quiz_set'
+                                    ? ['quiz', 'ชุดข้อสอบ · ' . (int) $item['quiz_question_total'] . ' ข้อ']
+                                    : match ($item['content_type']) {
+                                        'video' => ['video', 'วิดีโอ'],
+                                        'embed' => ['video', 'สื่อการเรียนรู้'],
+                                        'google_drive' => ['book', 'Google Drive'],
+                                        'link' => ['external', 'ลิงก์สื่อ'],
+                                        default => ['book', 'บทเรียน'],
+                                    };
+                                $duration = format_learning_duration((int) ($item['video_duration_seconds'] ?? 0));
+                                $itemClass = $isSelected ? ' is-selected' : '';
+                                $itemClass .= $isLocked ? ' is-locked' : '';
+                                ?>
+                                <li>
+                                    <?php if ($isLocked): ?>
+                                        <div class="learner-nav-item<?= $itemClass ?>">
+                                    <?php else: ?>
+                                        <a class="learner-nav-item<?= $itemClass ?>" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>"<?= $isSelected ? ' aria-current="step"' : '' ?>>
+                                    <?php endif; ?>
+                                        <span class="learner-nav-icon"><?= lesson_icon($isCompleted ? 'done' : ($isLocked ? 'lock' : $itemIcon)) ?></span>
+                                        <span class="learner-nav-copy">
+                                            <strong><?= $index + 1 ?>. <?= e($item['title']) ?></strong>
+                                            <small><?= e($itemType) ?><?= $duration !== '' ? ' · ' . e($duration) : '' ?></small>
+                                        </span>
+                                        <span class="learner-nav-status<?= $isLocked ? ' is-locked' : '' ?>">
+                                            <?= $isLocked ? 'ล็อก' : ($isCompleted ? 'จบแล้ว' : ($isSelected ? 'กำลังเรียน' : 'เปิดเรียน')) ?>
+                                        </span>
+                                    <?= $isLocked ? '</div>' : '</a>' ?>
+                                </li>
+                            <?php endforeach; ?>
+                        </ol>
+                    </nav>
+                </details>
+            </div>
         <?php endif; ?>
     </aside>
 
@@ -328,8 +368,8 @@ render_header('บทเรียน', 'learn');
 </section>
 <script>
 (() => {
-    const coursePath = document.getElementById('learner-course-path');
-    if (coursePath && window.matchMedia('(max-width: 860px)').matches) coursePath.open = false;
+    const activeStep = document.querySelector('.learner-stepper-item.is-selected');
+    if (activeStep) activeStep.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
 
     const endpoint = <?= json_encode(attempt_url('mark_lesson.php', $attempt), JSON_UNESCAPED_SLASHES) ?>;
     const completingLessons = new Set();

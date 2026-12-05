@@ -603,7 +603,7 @@
 .hc-tooltip-body a { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; color: #0b645a; font-weight: 700; text-decoration: underline; text-underline-offset: .16em; }
 
 /* Per-menu Contextual Help Bar */
-.hc-context { margin: 10px auto 0; padding-inline: clamp(12px, 4vw, 32px); max-width: 1510px; display: flex; justify-content: flex-end; font-family: Anuphan, "Noto Sans Thai", sans-serif; }
+.hc-context { margin: 8px auto; padding-inline: clamp(12px, 4vw, 32px); max-width: 1510px; display: flex; justify-content: flex-end; font-family: Anuphan, "Noto Sans Thai", sans-serif; }
 .hc-context details { position: relative; }
 .hc-context summary {
     display: inline-flex;
@@ -644,7 +644,36 @@
 
 /* Public & Homepage Navigation Integration */
 .hc-nav-link { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.site-header .hc-nav-link { min-height: 38px; }
+.site-header-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px !important;
+}
+.site-header-nav > .nav-link,
+.site-header-nav > a[href*="/auth/login.php"],
+.site-header-nav #user-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 12px !important;
+    border-radius: 10px !important;
+    font-size: .84rem !important;
+    line-height: 1 !important;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+.site-header-nav #user-menu-wrapper {
+    display: inline-flex;
+    align-items: center;
+}
+.site-header .site-brand-tagline {
+    max-width: none !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
 
 /* Homepage Header Actions — prevent login button text squishing on mobile */
 .hc-home-actions {
@@ -757,20 +786,22 @@
 
 /* Auth Pages Help & Credit */
 .hc-auth-help {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     width: fit-content;
-    margin: 12px auto 0;
-    padding: 6px 12px;
+    max-width: 100%;
+    margin: 14px auto 0;
+    padding: 7px 14px;
     border-radius: 999px;
     background: #eef8f5;
     border: 1px solid #cde2dd;
     color: #0b645a;
-    font-size: .84rem;
+    font-size: .85rem;
     font-weight: 600;
     text-decoration: none;
+    text-align: center;
     transition: background-color .15s ease, border-color .15s ease;
 }
 .hc-auth-help:hover { background: #dff2ec; border-color: #9ec8be; }
