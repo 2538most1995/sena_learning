@@ -1729,13 +1729,21 @@ function ensure_curriculum_tables(): void
         migrate_curriculum_storage($pdo);
         sync_pending_curricula(database_column_exists('curriculum_items', 'question_id'));
         // Existing answers can be matched to their placements after legacy sets are rebuilt.
+        $uniquePlacement = curriculum_unique_question_placement_sql();
         $pdo->exec(
-            'UPDATE IGNORE question_progress qp
+            "UPDATE IGNORE question_progress qp
              INNER JOIN attempts a ON a.id = qp.attempt_id
              INNER JOIN quiz_set_questions qsq ON qsq.question_id = qp.question_id
              INNER JOIN curriculum_items ci ON ci.quiz_set_id = qsq.quiz_set_id AND ci.course_id = a.course_id
+                AND ci.item_type = 'quiz_set'
+             LEFT JOIN question_progress positioned ON positioned.attempt_id = a.id
+                AND positioned.curriculum_item_id = ci.id AND positioned.question_id = qsq.question_id
+             LEFT JOIN question_progress newer ON newer.attempt_id = a.id
+                AND newer.curriculum_item_id IS NULL AND newer.question_id = qsq.question_id
+                AND (newer.completed_at > qp.completed_at OR (newer.completed_at = qp.completed_at AND newer.id > qp.id))
              SET qp.curriculum_item_id = ci.id, qp.updated_at = qp.updated_at
-             WHERE qp.curriculum_item_id IS NULL'
+             WHERE qp.curriculum_item_id IS NULL AND qp.completed_at IS NOT NULL
+                AND positioned.id IS NULL AND newer.id IS NULL AND $uniquePlacement"
         );
     });
     sync_pending_curricula();
@@ -2618,27 +2626,58 @@ function resolve_curriculum_quiz_roles(array $items): array
     return $items;
 }
 
+// Attribute legacy answers only to questions used in a single placement in the course.
+function curriculum_unique_question_placement_sql(): string
+{
+    return "NOT EXISTS (
+        SELECT 1 FROM quiz_set_questions reused
+        INNER JOIN curriculum_items other_item ON other_item.quiz_set_id = reused.quiz_set_id
+        WHERE reused.question_id = qsq.question_id AND other_item.course_id = ci.course_id
+            AND other_item.item_type = 'quiz_set' AND other_item.id <> ci.id
+    )";
+}
+
+// Use a single answer for each question, preferring the answer saved for this placement.
+// The surrounding query supplies the attempt (a), placement (ci), and set question (qsq).
+function curriculum_question_progress_id_sql(): string
+{
+    $uniquePlacement = curriculum_unique_question_placement_sql();
+    return "COALESCE(
+        (SELECT positioned.id FROM question_progress positioned
+         WHERE positioned.attempt_id = a.id AND positioned.curriculum_item_id = ci.id
+            AND positioned.question_id = qsq.question_id),
+        (SELECT legacy.id FROM question_progress legacy
+         WHERE legacy.attempt_id = a.id AND legacy.curriculum_item_id IS NULL
+            AND legacy.question_id = qsq.question_id AND legacy.completed_at IS NOT NULL AND $uniquePlacement
+         ORDER BY legacy.completed_at DESC, legacy.id DESC LIMIT 1)
+    )";
+}
+
 function curriculum_items(int $courseId, ?int $attemptId = null): array
 {
     ensure_curriculum_tables();
+    $progressId = curriculum_question_progress_id_sql();
     $stmt = db()->prepare(
-        'SELECT ci.*,
+        "SELECT ci.*,
             cs.title AS section_title, cs.sort_order AS section_sort_order,
             l.title AS lesson_title, l.content_type, l.content, l.allow_seek, l.video_duration_seconds,
             qs.title AS quiz_set_title, qs.description AS quiz_set_description, qs.shuffle_questions, qs.shuffle_choices,
             (SELECT COUNT(*) FROM quiz_set_questions qsq WHERE qsq.quiz_set_id = ci.quiz_set_id) AS quiz_question_total,
-            (SELECT COUNT(*) FROM quiz_set_questions qsq INNER JOIN question_progress qp ON qp.question_id = qsq.question_id AND qp.attempt_id = ? AND (qp.curriculum_item_id = ci.id OR qp.curriculum_item_id IS NULL) WHERE qsq.quiz_set_id = ci.quiz_set_id AND qp.completed_at IS NOT NULL) AS quiz_question_completed,
-            (SELECT COUNT(*) FROM quiz_set_questions qsq INNER JOIN question_progress qp ON qp.question_id = qsq.question_id AND qp.attempt_id = ? AND (qp.curriculum_item_id = ci.id OR qp.curriculum_item_id IS NULL) WHERE qsq.quiz_set_id = ci.quiz_set_id AND qp.is_correct = 1) AS quiz_question_correct,
+            (SELECT COUNT(*) FROM quiz_set_questions qsq INNER JOIN question_progress qp ON qp.id = $progressId
+             WHERE qsq.quiz_set_id = ci.quiz_set_id AND qp.completed_at IS NOT NULL) AS quiz_question_completed,
+            (SELECT COUNT(*) FROM quiz_set_questions qsq INNER JOIN question_progress qp ON qp.id = $progressId
+             WHERE qsq.quiz_set_id = ci.quiz_set_id AND qp.completed_at IS NOT NULL AND qp.is_correct = 1) AS quiz_question_correct,
             lp.completed_at AS lesson_completed_at, lp.completion_source
          FROM curriculum_items ci
          INNER JOIN curriculum_sections cs ON cs.id = ci.section_id
+         LEFT JOIN attempts a ON a.id = ? AND a.course_id = ci.course_id
          LEFT JOIN lessons l ON l.id = ci.lesson_id
          LEFT JOIN quiz_sets qs ON qs.id = ci.quiz_set_id
-         LEFT JOIN lesson_progress lp ON lp.lesson_id = ci.lesson_id AND lp.attempt_id = ?
+         LEFT JOIN lesson_progress lp ON lp.lesson_id = ci.lesson_id AND lp.attempt_id = a.id
          WHERE ci.course_id = ?
-         ORDER BY cs.sort_order, cs.id, ci.sort_order, ci.id'
+         ORDER BY cs.sort_order, cs.id, ci.sort_order, ci.id"
     );
-    $stmt->execute([$attemptId ?? 0, $attemptId ?? 0, $attemptId ?? 0, $courseId]);
+    $stmt->execute([$attemptId ?? 0, $courseId]);
     $items = $stmt->fetchAll();
     $allPreviousCompleted = true;
     foreach ($items as &$item) {
@@ -2673,6 +2712,7 @@ function curriculum_progress_counts(array $courseIds, array $attemptsByCourse): 
     }
 
     ensure_curriculum_tables();
+    $progressId = curriculum_question_progress_id_sql();
     $counts = array_fill_keys($courseIds, ['required' => 0, 'completed' => 0]);
     foreach (array_chunk(array_keys($counts), 250) as $batch) {
         $attemptIds = [];
@@ -2693,8 +2733,7 @@ function curriculum_progress_counts(array $courseIds, array $attemptsByCourse): 
                     END AS quiz_question_total,
                     CASE WHEN a.id IS NOT NULL AND ci.item_type = 'quiz_set' THEN
                         (SELECT COUNT(*) FROM quiz_set_questions qsq
-                         INNER JOIN question_progress qp ON qp.question_id = qsq.question_id
-                             AND qp.attempt_id = a.id AND (qp.curriculum_item_id = ci.id OR qp.curriculum_item_id IS NULL)
+                         INNER JOIN question_progress qp ON qp.id = $progressId
                          WHERE qsq.quiz_set_id = ci.quiz_set_id AND qp.completed_at IS NOT NULL)
                     END AS quiz_question_completed
              FROM curriculum_items ci
@@ -2800,17 +2839,54 @@ function curriculum_quiz_review(array $attempt, array $item): array
         || (int) $item['course_id'] !== (int) $attempt['course_id']) {
         return [];
     }
+    $progressId = curriculum_question_progress_id_sql();
     $stmt = db()->prepare(
-        'SELECT q.*, qp.submitted_answers, qp.is_correct
-         FROM quiz_set_questions qsq
+        "SELECT q.*, qp.submitted_answers, qp.is_correct
+         FROM curriculum_items ci
+         INNER JOIN attempts a ON a.id = ? AND a.course_id = ci.course_id
+         INNER JOIN quiz_set_questions qsq ON qsq.quiz_set_id = ci.quiz_set_id
          INNER JOIN questions q ON q.id = qsq.question_id
-         INNER JOIN question_progress qp ON qp.question_id = q.id
-            AND qp.attempt_id = ? AND (qp.curriculum_item_id = ? OR qp.curriculum_item_id IS NULL)
-         WHERE qsq.quiz_set_id = ? AND qp.completed_at IS NOT NULL
-         ORDER BY qsq.sort_order, qsq.question_id'
+         INNER JOIN question_progress qp ON qp.id = $progressId
+         WHERE ci.id = ? AND ci.quiz_set_id = ? AND qp.completed_at IS NOT NULL
+         ORDER BY qsq.sort_order, qsq.question_id"
     );
     $stmt->execute([(int) $attempt['id'], (int) $item['id'], (int) $item['quiz_set_id']]);
     return $stmt->fetchAll();
+}
+
+function reset_curriculum_post_quiz_answers(array $attempt, array $postItemIds): void
+{
+    $pdo = db();
+    $attemptId = (int) $attempt['id'];
+    $placeholders = implode(',', array_fill(0, count($postItemIds), '?'));
+    $uniquePlacement = curriculum_unique_question_placement_sql();
+    $pdo->beginTransaction();
+    try {
+        $status = $pdo->prepare('SELECT status FROM attempts WHERE id = ? FOR UPDATE');
+        $status->execute([$attemptId]);
+        $currentStatus = $status->fetchColumn();
+        if ($currentStatus !== false && $currentStatus !== 'passed') {
+            $answers = $pdo->prepare(
+                "DELETE qp FROM question_progress qp
+                 WHERE qp.attempt_id = ? AND (
+                     qp.curriculum_item_id IN ($placeholders)
+                     OR (qp.curriculum_item_id IS NULL AND EXISTS (
+                         SELECT 1 FROM curriculum_items ci
+                         INNER JOIN quiz_set_questions qsq ON qsq.quiz_set_id = ci.quiz_set_id
+                         WHERE ci.course_id = ? AND ci.id IN ($placeholders)
+                            AND qsq.question_id = qp.question_id AND $uniquePlacement
+                     ))
+                 )"
+            );
+            $answers->execute([$attemptId, ...$postItemIds, (int) $attempt['course_id'], ...$postItemIds]);
+            $pdo->prepare("UPDATE attempts SET status = 'learning', post_score = NULL, post_total = NULL, updated_at = NOW() WHERE id = ?")
+                ->execute([$attemptId]);
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        $pdo->rollBack();
+        throw $exception;
+    }
 }
 
 // Admin routes must call require_admin() before reading saved learner answers.

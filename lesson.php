@@ -11,6 +11,7 @@ db()->prepare("UPDATE attempts SET status = 'learning', updated_at = NOW() WHERE
     ->execute([(int) $attempt['id']]);
 
 $quizError = false;
+$retryRequested = get_int('retry') === 1;
 $submittedAnswers = is_array($_POST['answers'] ?? null) ? $_POST['answers'] : [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -29,6 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (post('action') === 'answer_quiz_set') {
             if ($item['item_type'] !== 'quiz_set') {
                 throw new RuntimeException('ไม่พบชุดข้อสอบในลำดับนี้');
+            }
+            if ((int) $item['is_completed'] === 1 && (!$retryRequested || get_int('item') !== (int) $item['id'])) {
+                throw new RuntimeException('ชุดข้อสอบนี้ส่งแล้ว หากต้องการส่งคำตอบอีกครั้ง ให้เลือกทำแบบทดสอบใหม่');
             }
             $result = save_curriculum_quiz_set_answers((int) $attempt['id'], $item, is_array($_POST['answers'] ?? null) ? $_POST['answers'] : []);
             finalize_curriculum_attempt((int) $attempt['id']);
@@ -70,6 +74,7 @@ $progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed']
 $selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
 $isDriveLesson = $selected ? lesson_is_google_drive($selected) : false;
 $isReviewingItem = $requestedItemId > 0 && $selected && (int) $selected['id'] === $requestedItemId;
+$isRetryingQuiz = $isReviewingItem && $retryRequested && get_int('item') === (int) $selected['id'];
 $videoWatchState = null;
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
@@ -181,21 +186,22 @@ render_header('บทเรียน', 'learn');
                             $isSelected = $selectedPosition === $index + 1;
                             $isLocked = (int) $item['is_locked'] === 1;
                             $isCompleted = (int) $item['is_completed'] === 1;
-                            [$itemIcon, $itemType] = $item['item_type'] === 'quiz_set'
-                                ? ['quiz', (($item['effective_quiz_role'] ?? 'post') === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน') . ' · ' . (int) $item['quiz_question_total'] . ' ข้อ']
+                            $itemIcon = $item['item_type'] === 'quiz_set'
+                                ? 'quiz'
                                 : match ($item['content_type']) {
-                                    'video' => ['video', 'วิดีโอ'],
-                                    'embed' => ['video', 'สื่อการเรียนรู้'],
-                                    'google_drive' => ['book', 'Google Drive'],
-                                    'link' => ['external', 'ลิงก์สื่อ'],
-                                    default => ['book', 'บทเรียน'],
+                                    'video', 'embed' => 'video',
+                                    'link' => 'external',
+                                    default => 'book',
                                 };
                             $circleIcon = $isCompleted ? 'done' : ($isLocked ? 'lock' : $itemIcon);
                             $statusLabel = $isLocked ? 'ยังไม่ปลดล็อก' : ($isCompleted ? 'เรียนจบแล้ว' : ($isSelected ? 'กำลังเรียน' : 'พร้อมเรียน'));
                             $stepStateClass = $isSelected ? ' is-selected' : '';
                             $stepStateClass .= $isCompleted ? ' is-completed' : '';
                             $stepStateClass .= $isLocked ? ' is-locked' : '';
-                            $stepTitle = ($index + 1) . '. ' . $item['title'] . ' (' . $statusLabel . ')';
+                            $stepLabel = $item['item_type'] === 'quiz_set'
+                                ? curriculum_quiz_stage_label($item) . ' · ' . $item['title']
+                                : $item['title'];
+                            $stepTitle = ($index + 1) . '. ' . $stepLabel . ' (' . $statusLabel . ')';
                             ?>
                             <li class="learner-stepper-item<?= $stepStateClass ?>">
                                 <?php if ($isLocked): ?>
@@ -207,7 +213,7 @@ render_header('บทเรียน', 'learn');
                                         <?= lesson_icon($circleIcon) ?>
                                         <span class="learner-stepper-badge"><?= $index + 1 ?></span>
                                     </span>
-                                    <span class="learner-stepper-label"><?= e($item['title']) ?></span>
+                                    <span class="learner-stepper-label"><?= e($stepLabel) ?></span>
                                 <?= $isLocked ? '</div>' : '</a>' ?>
                             </li>
                         <?php endforeach; ?>
@@ -227,7 +233,7 @@ render_header('บทเรียน', 'learn');
                                 $isLocked = (int) $item['is_locked'] === 1;
                                 $isCompleted = (int) $item['is_completed'] === 1;
                                 [$itemIcon, $itemType] = $item['item_type'] === 'quiz_set'
-                                    ? ['quiz', (($item['effective_quiz_role'] ?? 'post') === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน') . ' · ' . (int) $item['quiz_question_total'] . ' ข้อ']
+                                    ? ['quiz', curriculum_quiz_stage_label($item) . ' · ' . (int) $item['quiz_question_total'] . ' ข้อ']
                                     : match ($item['content_type']) {
                                         'video' => ['video', 'วิดีโอ'],
                                         'embed' => ['video', 'สื่อการเรียนรู้'],
@@ -282,12 +288,7 @@ render_header('บทเรียน', 'learn');
                 <?php endif; ?>
                 <a href="<?= e(attempt_url('result.php', $attempt)) ?>">ดูสรุปผลการเรียน</a>
             </div>
-            <?php foreach ($items as $reviewItem): ?>
-                <?php if ($reviewItem['item_type'] === 'quiz_set'): ?>
-                    <?php $reviewPrefix = ($reviewItem['effective_quiz_role'] ?? 'post') === 'pre' ? 'เฉลยก่อนเรียน · ' : 'เฉลยหลังเรียน · '; ?>
-                    <?php render_quiz_review(curriculum_quiz_review($attempt, $reviewItem), $reviewPrefix . $reviewItem['title']); ?>
-                <?php endif; ?>
-            <?php endforeach; ?>
+            <?php render_curriculum_quiz_review_links($attempt, $items); ?>
         <?php elseif ($selected): ?>
             <div class="learner-content-heading">
                 <div>
@@ -302,63 +303,77 @@ render_header('บทเรียน', 'learn');
 
             <article class="lesson-content learner-content-card">
                 <?php if ($selected['item_type'] === 'quiz_set'): ?>
-                    <?php
-                    $quizQuestions = quiz_form_questions(quiz_set_questions((int) $selected['quiz_set_id']),
-                        'course:' . $attempt['id'] . ':' . $selected['id'],
-                        !empty($selected['shuffle_questions']), !empty($selected['shuffle_choices']));
-                    $missing = $quizError ? quiz_form_missing($quizQuestions, $submittedAnswers) : [];
-                    $isPreQuiz = ($selected['effective_quiz_role'] ?? 'post') === 'pre';
-                    ?>
+                    <?php $quizStage = curriculum_quiz_stage_label($selected); ?>
                     <div class="learner-question-type">
                         <?= lesson_icon('quiz') ?>
-                        <?= $isPreQuiz ? 'แบบทดสอบก่อนเรียน' : 'แบบทดสอบหลังเรียน' ?> · <?= count($quizQuestions) ?> ข้อ
-                        <span class="learner-quiz-role-note <?= $isPreQuiz ? 'is-pre' : 'is-post' ?>"><?= $isPreQuiz ? 'ไม่นำมาคิดเกณฑ์เกียรติบัตร' : 'ใช้คิดคะแนนเกียรติบัตร' ?></span>
+                        <?= e('แบบทดสอบ' . $quizStage) ?> · <?= (int) $selected['quiz_question_total'] ?> ข้อ
+                        <?php if (($selected['effective_quiz_role'] ?? 'post') === 'pre'): ?>
+                            <span class="learner-quiz-role-note is-pre">ไม่นำมาคิดเกณฑ์เกียรติบัตร</span>
+                        <?php else: ?>
+                            <span class="learner-quiz-role-note is-post">ใช้คิดคะแนนเกียรติบัตร</span>
+                        <?php endif; ?>
                     </div>
                     <?php if (!empty($selected['quiz_set_description'])): ?><p class="learner-quiz-description"><?= e($selected['quiz_set_description']) ?></p><?php endif; ?>
-                    <?php if ((int) $selected['is_completed'] === 1): ?>
+                    <?php if ((int) $selected['is_completed'] === 1 && !$isRetryingQuiz): ?>
                         <div class="learner-answer-state is-correct">
                             ทำชุดข้อสอบนี้แล้ว ได้คะแนน <?= (int) $selected['quiz_question_correct'] ?>/<?= (int) $selected['quiz_question_total'] ?> ข้อ
                         </div>
-                        <?php render_quiz_review(curriculum_quiz_review($attempt, $selected), 'เฉลย · ' . $selected['title']); ?>
+                        <?php render_quiz_review(curriculum_quiz_review($attempt, $selected), 'เฉลย' . $quizStage . ' · ' . $selected['title']); ?>
+                        <?php if ((int) $selected['is_accessible'] === 1): ?>
+                            <a class="learner-heading-result-link mt-4" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $selected['id'], 'retry' => 1])) ?>">
+                                <?= e('ทำแบบทดสอบ' . $quizStage . 'ใหม่') ?>
+                            </a>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        <?php
+                        $quizQuestions = quiz_form_questions(quiz_set_questions((int) $selected['quiz_set_id']),
+                            'course:' . $attempt['id'] . ':' . $selected['id'],
+                            !empty($selected['shuffle_questions']), !empty($selected['shuffle_choices']));
+                        $missing = $quizError ? quiz_form_missing($quizQuestions, $submittedAnswers) : [];
+                        $formParams = ['item' => (int) $selected['id']] + ($isRetryingQuiz ? ['retry' => 1] : []);
+                        ?>
+                        <?php if ($isRetryingQuiz && (int) $selected['is_completed'] === 1): ?>
+                            <a class="learner-heading-result-link mt-4" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $selected['id']])) ?>">กลับไปดูเฉลย</a>
+                        <?php endif; ?>
+                        <form method="post" action="<?= e(attempt_url('lesson.php', $attempt, $formParams)) ?>" class="learner-inline-quiz" data-quiz-form novalidate>
+                            <?php render_quiz_form_notice($missing); ?>
+                            <input type="hidden" name="action" value="answer_quiz_set">
+                            <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
+                            <div class="grid gap-6">
+                                <?php foreach ($quizQuestions as $index => $question): ?>
+                                    <?php
+                                    $choices = json_decode((string) ($question['choices'] ?? '[]'), true) ?: [];
+                                    $given = $submittedAnswers[(int) $question['id']] ?? '';
+                                    $isMultiple = $question['question_type'] === 'multiple_choice';
+                                    ?>
+                                    <fieldset id="quiz-question-<?= (int) $question['id'] ?>" data-quiz-question data-question-number="<?= $index + 1 ?>" class="learner-quiz-panel rounded-xl border border-slate-200 bg-white shadow-sm">
+                                        <legend class="text-sm font-bold text-slate-700">ข้อที่ <?= $index + 1 ?></legend>
+                                        <h3 class="learner-quiz-prompt"><?= e($question['prompt']) ?></h3>
+                                        <?php if ($question['question_type'] === 'short_answer'): ?>
+                                            <input aria-label="คำตอบข้อที่ <?= $index + 1 ?>" value="<?= e(is_scalar($given) ? (string) $given : '') ?>" name="answers[<?= (int) $question['id'] ?>]" required placeholder="พิมพ์คำตอบของคุณ" class="mt-4 w-full rounded-lg border border-slate-300 p-4 focus:border-sea focus:outline-none focus:ring-1 focus:ring-sea">
+                                        <?php else: ?>
+                                            <div class="mt-4 grid gap-3">
+                                                <?php foreach ($choices as $choice): ?>
+                                                    <label class="learner-quiz-option flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 transition-colors hover:bg-slate-50 has-[:checked]:border-sea has-[:checked]:bg-teal-50/50">
+                                                        <input
+                                                            type="<?= $isMultiple ? 'checkbox' : 'radio' ?>"
+                                                            name="answers[<?= (int) $question['id'] ?>]<?= $isMultiple ? '[]' : '' ?>"
+                                                            value="<?= e((string) $choice) ?>"
+                                                            <?= ($isMultiple ? is_array($given) && in_array((string) $choice, $given, true) : is_scalar($given) && (string) $given === (string) $choice) ? 'checked' : '' ?>
+                                                            class="mt-1 h-4 w-4 shrink-0 text-sea border-slate-300 focus:ring-sea">
+                                                        <span class="text-slate-700"><?= e((string) $choice) ?></span>
+                                                    </label>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </fieldset>
+                                <?php endforeach; ?>
+                            </div>
+                            <div class="mt-8 flex justify-end">
+                                <button class="rounded-lg bg-sea px-8 py-3 font-bold text-white shadow-soft transition-all hover:bg-teal-700 hover:shadow-lg"><?= (int) $selected['is_completed'] === 1 ? 'ส่งคำตอบใหม่อีกครั้ง' : 'ส่งชุดข้อสอบและไปต่อ' ?></button>
+                            </div>
+                        </form>
                     <?php endif; ?>
-                    <form method="post" class="learner-inline-quiz" data-quiz-form novalidate>
-                        <?php render_quiz_form_notice($missing); ?>
-                        <input type="hidden" name="action" value="answer_quiz_set">
-                        <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
-                        <div class="grid gap-6">
-                        <?php foreach ($quizQuestions as $index => $question): ?>
-                            <?php
-                            $choices = json_decode((string) ($question['choices'] ?? '[]'), true) ?: [];
-                            $given = $submittedAnswers[(int) $question['id']] ?? '';
-                            $isMultiple = $question['question_type'] === 'multiple_choice';
-                            ?>
-                            <fieldset id="quiz-question-<?= (int) $question['id'] ?>" data-quiz-question data-question-number="<?= $index + 1 ?>" class="learner-quiz-panel rounded-xl border border-slate-200 bg-white shadow-sm">
-                                <legend class="text-sm font-bold text-slate-700">ข้อที่ <?= $index + 1 ?></legend>
-                                <h3 class="learner-quiz-prompt"><?= e($question['prompt']) ?></h3>
-                                <?php if ($question['question_type'] === 'short_answer'): ?>
-                                    <input aria-label="คำตอบข้อที่ <?= $index + 1 ?>" value="<?= e(is_scalar($given) ? (string) $given : '') ?>" name="answers[<?= (int) $question['id'] ?>]" required placeholder="พิมพ์คำตอบของคุณ" class="mt-4 w-full rounded-lg border border-slate-300 p-4 focus:border-sea focus:outline-none focus:ring-1 focus:ring-sea">
-                                <?php else: ?>
-                                    <div class="mt-4 grid gap-3">
-                            <?php foreach ($choices as $choice): ?>
-                                <label class="learner-quiz-option flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 transition-colors hover:bg-slate-50 has-[:checked]:border-sea has-[:checked]:bg-teal-50/50">
-                                    <input
-                                        type="<?= $question['question_type'] === 'multiple_choice' ? 'checkbox' : 'radio' ?>"
-                                        name="answers[<?= (int) $question['id'] ?>]<?= $question['question_type'] === 'multiple_choice' ? '[]' : '' ?>"
-                                        value="<?= e((string) $choice) ?>"
-                                        <?= ($isMultiple ? is_array($given) && in_array((string) $choice, $given, true) : is_scalar($given) && (string) $given === (string) $choice) ? 'checked' : '' ?>
-                                        class="mt-1 h-4 w-4 shrink-0 text-sea border-slate-300 focus:ring-sea">
-                                    <span class="text-slate-700"><?= e((string) $choice) ?></span>
-                                </label>
-                            <?php endforeach; ?>
-                                    </div>
-                                <?php endif; ?>
-                            </fieldset>
-                        <?php endforeach; ?>
-                        </div>
-                        <div class="mt-8 flex justify-end">
-                            <button class="rounded-lg bg-sea px-8 py-3 font-bold text-white shadow-soft transition-all hover:bg-teal-700 hover:shadow-lg"><?= (int) $selected['is_completed'] === 1 ? 'ส่งคำตอบใหม่อีกครั้ง' : 'ส่งชุดข้อสอบและไปต่อ' ?></button>
-                        </div>
-                    </form>
                 <?php else: ?>
                     <?php if ($selected['content_type'] === 'video'): ?>
                         <?php $youtubeEmbedUrl = youtube_embed_url($selected['content']); ?>

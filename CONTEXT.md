@@ -208,7 +208,7 @@ Stores certificate assets, text, and JSON layout positions for each course.
 - Incomplete quiz submissions show links to unanswered questions and preserve entered answers. Curriculum and public quiz forms keep randomized question/choice order stable within the browser session; incomplete submissions never complete a quiz or unlock the next item.
 - Multiple-choice answers are sorted before comparison.
 - Short answers are trimmed, lowercased, and whitespace-normalized.
-- Completed curriculum quiz sets show a per-question review in the learning path and result page, with the learner's saved answer, correctness, accepted answers, and any explanation. Unfinished quiz placements do not reveal answers.
+- Each completed curriculum quiz opens its own per-question review in the learning path. The result page links to the individual before- and after-study reviews. Retrying uses a separate form. Unfinished quiz placements do not reveal answers.
 - Admins can open saved answers from every learner tab in `admin/attempts.php`. The review groups answers by curriculum placement (including legacy records), uses stored correctness, and does not require or expose learner access tokens. Attempts with only aggregate scores show an empty state.
 - Submitted public quizzes show the same review, protected by the existing share and attempt tokens. Reviews use the quiz's stored question order, which may differ from the randomized order during the test.
 - Admins can publish a permanent no-login link for a quiz set and download its QR Code.

@@ -1,6 +1,35 @@
 <?php
 declare(strict_types=1);
 
+function curriculum_quiz_stage_label(array $item): string
+{
+    return ($item['effective_quiz_role'] ?? 'post') === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน';
+}
+
+function render_curriculum_quiz_review_links(array $attempt, array $items): void
+{
+    $completed = array_filter($items, static fn (array $item): bool =>
+        $item['item_type'] === 'quiz_set' && (int) $item['is_completed'] === 1);
+    if (!$completed) {
+        return;
+    }
+    ?>
+    <section class="quiz-review" aria-labelledby="completed-quiz-reviews">
+        <h2 id="completed-quiz-reviews" class="font-extrabold">ทบทวนข้อสอบที่ทำแล้ว</h2>
+        <ul class="mt-3 grid gap-2">
+            <?php foreach ($completed as $item): ?>
+                <li>
+                    <a class="block rounded-lg border border-slate-300 px-4 py-3 text-sm font-bold text-sea hover:bg-slate-50"
+                       href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>">
+                        <?= e('ดูเฉลย' . curriculum_quiz_stage_label($item) . ' · ' . $item['title']) ?>
+                    </a>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    </section>
+    <?php
+}
+
 function render_quiz_review(array $questions, string $title, string $answerLabel = 'คำตอบของคุณ'): void
 {
     if (!$questions) {
