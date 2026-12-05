@@ -328,13 +328,95 @@ render_header('จัดลำดับบทเรียนและสื่�
 
     <?php if (in_array($panel, ['lesson', 'quiz_set', 'section'], true)): ?>
         <a class="curriculum-drawer-backdrop" href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด"></a>
+        <?php if ($panel === 'quiz_set'): ?>
+        <?php
+        $targetSectionTitle = '';
+        foreach ($sections as $sectionOption) {
+            if ((int) $sectionOption['id'] === $selectedSectionId) {
+                $targetSectionTitle = (string) $sectionOption['title'];
+                break;
+            }
+        }
+        $courseQuizSetTotal = count(array_filter($availableQuizSets, fn ($set) => (int) ($set['course_id'] ?? 0) === $courseId));
+        $unusedQuizSetTotal = count(array_filter($availableQuizSets, fn ($set) => (int) ($set['usage_count'] ?? 0) === 0));
+        ?>
+        <aside class="curriculum-drawer quiz-picker" role="dialog" aria-modal="true" aria-labelledby="quiz-picker-title" data-quiz-picker data-close-href="lessons.php?course_id=<?= $courseId ?>">
+            <header class="quiz-picker-header">
+                <span class="quiz-picker-header-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="3.75" width="16" height="16.5" rx="2"/></svg></span>
+                <div class="quiz-picker-header-copy">
+                    <span>คลังข้อสอบกลาง</span>
+                    <h2 id="quiz-picker-title">เลือกชุดข้อสอบ</h2>
+                    <?php if ($targetSectionTitle !== ''): ?><p>เพิ่มลงใน <strong><?= e($targetSectionTitle) ?></strong></p><?php endif; ?>
+                </div>
+                <a class="quiz-picker-close" href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></a>
+            </header>
+            <form method="post" class="quiz-picker-form" data-quiz-picker-form>
+                <input type="hidden" name="action" value="place_quiz_set">
+                <input type="hidden" name="section_id" value="<?= $selectedSectionId ?>">
+                <?php if ($availableQuizSets): ?>
+                    <div class="quiz-picker-toolbar">
+                        <label class="quiz-picker-search">
+                            <span class="sr-only">ค้นหาชุดข้อสอบ</span>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.25 4.25"/></svg>
+                            <input type="search" data-quiz-search placeholder="พิมพ์ชื่อชุดข้อสอบ หรือชื่อหลักสูตร..." autocomplete="off" autofocus aria-controls="quiz-picker-list">
+                            <button type="button" class="quiz-picker-clear" data-quiz-clear hidden aria-label="ล้างคำค้นหา"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+                        </label>
+                        <div class="quiz-picker-filters" role="group" aria-label="กรองชุดข้อสอบ">
+                            <button type="button" class="is-active" data-quiz-filter="all" aria-pressed="true">ทั้งหมด <span><?= count($availableQuizSets) ?></span></button>
+                            <button type="button" data-quiz-filter="course" aria-pressed="false">หลักสูตรนี้ <span><?= $courseQuizSetTotal ?></span></button>
+                            <button type="button" data-quiz-filter="unused" aria-pressed="false">ยังไม่ถูกใช้ <span><?= $unusedQuizSetTotal ?></span></button>
+                        </div>
+                        <p class="quiz-picker-count" data-quiz-count aria-live="polite">แสดง <?= count($availableQuizSets) ?> จาก <?= count($availableQuizSets) ?> ชุด</p>
+                    </div>
+                    <div class="quiz-picker-list" id="quiz-picker-list" role="radiogroup" aria-label="รายการชุดข้อสอบ">
+                        <?php foreach ($availableQuizSets as $set): ?>
+                            <?php
+                            $setUsage = (int) ($set['usage_count'] ?? 0);
+                            $setIsCourse = (int) ($set['course_id'] ?? 0) === $courseId;
+                            $setCourseTitle = (string) ($set['course_title'] ?? '');
+                            ?>
+                            <label class="quiz-picker-item" data-quiz-item data-search="<?= e(mb_strtolower((string) $set['title'] . ' ' . $setCourseTitle)) ?>" data-course="<?= $setIsCourse ? '1' : '0' ?>" data-unused="<?= $setUsage === 0 ? '1' : '0' ?>">
+                                <input type="radio" name="quiz_set_id" value="<?= (int) $set['id'] ?>" required>
+                                <span class="quiz-picker-item-icon" aria-hidden="true"><?= (int) $set['question_count'] ?><small>ข้อ</small></span>
+                                <span class="quiz-picker-item-copy">
+                                    <strong data-quiz-title><?= e($set['title']) ?></strong>
+                                    <?php if ($setCourseTitle !== ''): ?><span class="quiz-picker-item-course" data-quiz-course><?= e($setCourseTitle) ?></span><?php endif; ?>
+                                    <span class="quiz-picker-item-tags">
+                                        <?php if ($setIsCourse): ?><em class="is-course">หลักสูตรนี้</em><?php endif; ?>
+                                        <?php if ($setUsage > 0): ?><em class="is-used">ใช้แล้ว <?= $setUsage ?> จุด</em><?php else: ?><em class="is-new">ยังไม่ถูกใช้</em><?php endif; ?>
+                                    </span>
+                                </span>
+                                <span class="quiz-picker-item-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span>
+                            </label>
+                        <?php endforeach; ?>
+                        <div class="quiz-picker-empty" data-quiz-empty hidden>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.25 4.25M8.5 11h5"/></svg>
+                            <strong>ไม่พบชุดข้อสอบที่ตรงกับคำค้นหา</strong>
+                            <span>ลองพิมพ์คำอื่น หรือเปลี่ยนตัวกรอง</span>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <div class="quiz-picker-empty is-static">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="3.75" width="16" height="16.5" rx="2"/></svg>
+                        <strong>ยังไม่มีชุดข้อสอบที่มีคำถามพร้อมใช้</strong>
+                        <span>สร้างชุดข้อสอบและเพิ่มคำถามในคลังก่อน แล้วกลับมาเลือกที่นี่</span>
+                    </div>
+                <?php endif; ?>
+                <footer class="quiz-picker-footer">
+                    <label class="quiz-picker-check"><input type="checkbox" name="requires_previous" value="1" checked><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดชุดข้อสอบเมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label>
+                    <div class="quiz-picker-actions">
+                        <a class="quiz-picker-link" href="questions.php?course_id=<?= $courseId ?>">+ สร้างชุดข้อสอบใหม่ในคลัง</a>
+                        <?php if ($availableQuizSets): ?><button type="submit" class="quiz-picker-submit" data-quiz-submit><span data-quiz-submit-label>เพิ่มชุดข้อสอบในส่วนนี้</span></button><?php endif; ?>
+                    </div>
+                </footer>
+            </form>
+        </aside>
+        <?php else: ?>
         <aside class="curriculum-drawer">
-            <div class="curriculum-drawer-header"><div><span><?= $panel === 'section' ? 'ส่วนของหลักสูตร' : ($panel === 'quiz_set' ? 'คลังข้อสอบกลาง' : 'บทเรียน / สื่อ') ?></span><h2><?= ($editingLesson || $editingSection) ? 'แก้ไขรายการ' : 'เพิ่มรายการใหม่' ?></h2></div><a href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด">×</a></div>
+            <div class="curriculum-drawer-header"><div><span><?= $panel === 'section' ? 'ส่วนของหลักสูตร' : 'บทเรียน / สื่อ' ?></span><h2><?= ($editingLesson || $editingSection) ? 'แก้ไขรายการ' : 'เพิ่มรายการใหม่' ?></h2></div><a href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด">×</a></div>
             <?php if ($panel === 'section'): ?>
                 <form method="post" class="curriculum-drawer-form"><input type="hidden" name="action" value="save_section"><input type="hidden" name="section_id" value="<?= (int) ($editingSection['id'] ?? 0) ?>"><label>ชื่อส่วน<input name="title" required value="<?= e($editingSection['title'] ?? '') ?>" placeholder="เช่น ส่วนที่ 1 พื้นฐานสำคัญ"></label><label>คำอธิบาย<textarea name="description" rows="4"><?= e($editingSection['description'] ?? '') ?></textarea></label><button class="curriculum-save-button">บันทึกส่วน</button></form>
                 <?php if ($editingSection): ?><form method="post" class="curriculum-delete-section" onsubmit="return confirm('ยืนยันการลบส่วนนี้?')"><input type="hidden" name="action" value="delete_section"><input type="hidden" name="section_id" value="<?= (int) $editingSection['id'] ?>"><button>ลบส่วนนี้</button></form><?php endif; ?>
-            <?php elseif ($panel === 'quiz_set'): ?>
-                <form method="post" class="curriculum-drawer-form"><input type="hidden" name="action" value="place_quiz_set"><input type="hidden" name="section_id" value="<?= $selectedSectionId ?>"><label>เลือกชุดข้อสอบ<select name="quiz_set_id" required><option value="">เลือกจากคลังข้อสอบกลางทุกคอร์ส</option><?php foreach ($availableQuizSets as $set): ?><option value="<?= (int) $set['id'] ?>"><?= e($set['title']) ?> · <?= (int) $set['question_count'] ?> ข้อ<?= !empty($set['course_title']) ? ' · ' . e((string) $set['course_title']) : '' ?><?= (int) ($set['usage_count'] ?? 0) > 0 ? ' · ใช้แล้ว ' . (int) $set['usage_count'] . ' จุด' : '' ?></option><?php endforeach; ?></select></label><?php if (!$availableQuizSets): ?><p class="curriculum-drawer-hint">ยังไม่มีชุดข้อสอบที่มีคำถามพร้อมใช้</p><?php endif; ?><label class="curriculum-form-check"><input type="checkbox" name="requires_previous" value="1" checked><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดชุดข้อสอบเมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label><button class="curriculum-save-button">เพิ่มชุดข้อสอบในส่วนนี้</button><a class="curriculum-drawer-link" href="questions.php?course_id=<?= $courseId ?>">เปิดคลังเพื่อสร้างชุดข้อสอบ</a></form>
             <?php else: ?>
                 <form method="post" class="curriculum-drawer-form lesson-editor-form">
                     <input type="hidden" name="action" value="save_lesson">
@@ -374,6 +456,7 @@ render_header('จัดลำดับบทเรียนและสื่�
                 </form>
             <?php endif; ?>
         </aside>
+        <?php endif; ?>
     <?php endif; ?>
 </section>
 <script>
@@ -400,6 +483,136 @@ render_header('จัดลำดับบทเรียนและสื่�
         const rect = row.getBoundingClientRect();
         list.insertBefore(dragging, event.clientY > rect.top + rect.height / 2 ? row.nextSibling : row);
     }));
+})();
+
+(() => {
+    const picker = document.querySelector('[data-quiz-picker]');
+    if (!picker) return;
+    const form = picker.querySelector('[data-quiz-picker-form]');
+    const search = picker.querySelector('[data-quiz-search]');
+    const clear = picker.querySelector('[data-quiz-clear]');
+    const count = picker.querySelector('[data-quiz-count]');
+    const empty = picker.querySelector('[data-quiz-empty]');
+    const submit = picker.querySelector('[data-quiz-submit]');
+    const submitLabel = picker.querySelector('[data-quiz-submit-label]');
+    const filters = [...picker.querySelectorAll('[data-quiz-filter]')];
+    const items = [...picker.querySelectorAll('[data-quiz-item]')];
+    const defaultLabel = submitLabel ? submitLabel.textContent : '';
+    let activeFilter = 'all';
+
+    document.body.classList.add('has-quiz-picker');
+
+    const highlight = (node, terms) => {
+        if (!node) return;
+        const text = node.dataset.original ?? node.textContent;
+        node.dataset.original = text;
+        node.textContent = '';
+        if (!terms.length) {
+            node.textContent = text;
+            return;
+        }
+        const lower = text.toLocaleLowerCase('th');
+        const ranges = [];
+        terms.forEach((term) => {
+            let index = lower.indexOf(term);
+            while (term && index !== -1) {
+                ranges.push([index, index + term.length]);
+                index = lower.indexOf(term, index + term.length);
+            }
+        });
+        ranges.sort((a, b) => a[0] - b[0]);
+        let cursor = 0;
+        ranges.forEach(([start, end]) => {
+            if (start < cursor) return;
+            node.append(text.slice(cursor, start));
+            const mark = document.createElement('mark');
+            mark.textContent = text.slice(start, end);
+            node.append(mark);
+            cursor = end;
+        });
+        node.append(text.slice(cursor));
+    };
+
+    const apply = () => {
+        const query = (search?.value || '').trim().toLocaleLowerCase('th');
+        const terms = query.split(/\s+/).filter(Boolean);
+        let visible = 0;
+        items.forEach((item) => {
+            const matchesText = terms.every((term) => item.dataset.search.includes(term));
+            const matchesFilter = activeFilter === 'all'
+                || (activeFilter === 'course' && item.dataset.course === '1')
+                || (activeFilter === 'unused' && item.dataset.unused === '1');
+            const show = matchesText && matchesFilter;
+            item.hidden = !show;
+            if (show) {
+                visible += 1;
+                highlight(item.querySelector('[data-quiz-title]'), terms);
+                highlight(item.querySelector('[data-quiz-course]'), terms);
+            }
+        });
+        if (empty) empty.hidden = visible > 0;
+        if (clear) clear.hidden = query === '';
+        if (count) count.textContent = `แสดง ${visible} จาก ${items.length} ชุด`;
+    };
+
+    const syncSelection = () => {
+        const checked = form.querySelector('input[name="quiz_set_id"]:checked');
+        items.forEach((item) => item.classList.toggle('is-selected', item.contains(checked)));
+        if (submit) submit.disabled = !checked;
+        if (submitLabel) {
+            const title = checked?.closest('[data-quiz-item]')?.querySelector('[data-quiz-title]')?.dataset.original
+                ?? checked?.closest('[data-quiz-item]')?.querySelector('[data-quiz-title]')?.textContent;
+            submitLabel.textContent = checked ? `เพิ่ม “${title}”` : 'เลือกชุดข้อสอบก่อน';
+            if (!checked && !items.length) submitLabel.textContent = defaultLabel;
+        }
+    };
+
+    search?.addEventListener('input', apply);
+    search?.addEventListener('keydown', (event) => {
+        const visibleItems = items.filter((item) => !item.hidden);
+        if (event.key === 'ArrowDown' && visibleItems.length) {
+            event.preventDefault();
+            visibleItems[0].querySelector('input').focus();
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            if (visibleItems.length === 1) {
+                visibleItems[0].querySelector('input').checked = true;
+                syncSelection();
+                submit?.focus();
+            }
+        }
+    });
+    clear?.addEventListener('click', () => {
+        search.value = '';
+        apply();
+        search.focus();
+    });
+    filters.forEach((button) => button.addEventListener('click', () => {
+        activeFilter = button.dataset.quizFilter;
+        filters.forEach((other) => {
+            other.classList.toggle('is-active', other === button);
+            other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
+        });
+        apply();
+    }));
+    form.addEventListener('change', syncSelection);
+    form.addEventListener('submit', () => {
+        if (submit) {
+            submit.disabled = true;
+            submitLabel.textContent = 'กำลังเพิ่ม...';
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') window.location.href = picker.dataset.closeHref;
+        if (event.key === '/' && document.activeElement !== search && search) {
+            event.preventDefault();
+            search.focus();
+        }
+    });
+
+    apply();
+    syncSelection();
 })();
 
 (() => {
