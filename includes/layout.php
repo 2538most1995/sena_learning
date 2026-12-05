@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/help_links.php';
 
 function admin_workspace_icon(string $icon): string
 {
@@ -29,6 +30,7 @@ function admin_workspace_icon(string $icon): string
         'refresh' => '<path d="M20 7v5h-5M4 17v-5h5m10.4 0A8 8 0 0 0 6 6m12 12a8 8 0 0 1-13.4-6"/>',
         'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Zm9 9-9 5-9-5m18 4-9 5-9-5"/>',
         'search' => '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+        'help' => '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2.1-2.5 4m0 4h.01"/>',
         default => '',
     };
     return '<svg class="admin-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $paths . '</svg>';
@@ -39,11 +41,15 @@ function render_admin_header(string $base, array $adminUser): void
     $page = basename($_SERVER['SCRIPT_NAME'] ?? '');
     $isTambonAdmin = $adminUser['role'] === 'tambon_admin';
     $coursesPages = ['index.php', 'course_form.php', 'lessons.php', 'questions.php', 'certificate_settings.php'];
-    $items = $isTambonAdmin ? [['tambon_courses.php', 'หลักสูตรตำบล', 'book', true]] : [
-        ['index.php#admin-courses', 'หลักสูตร', 'book', in_array($page, $coursesPages, true)],
-        ['homepage.php', 'จัดการหน้าแรก', 'layout', $page === 'homepage.php'],
-        ['attempts.php', 'ผลการเรียน', 'chart', in_array($page, ['attempts.php', 'attempt_review.php'], true)],
-        ['users.php', 'บัญชีผู้ใช้', 'users', $page === 'users.php'],
+    $items = $isTambonAdmin ? [
+        ['admin/tambon_courses.php', 'หลักสูตรตำบล', 'book', in_array($page, ['tambon_courses.php', 'course_form.php'], true)],
+        ['help.php', 'ศูนย์ช่วยเหลือ', 'help', false],
+    ] : [
+        ['admin/index.php#admin-courses', 'หลักสูตร', 'book', in_array($page, $coursesPages, true)],
+        ['admin/homepage.php', 'จัดการหน้าแรก', 'layout', $page === 'homepage.php'],
+        ['admin/attempts.php', 'ผลการเรียน', 'chart', in_array($page, ['attempts.php', 'attempt_review.php'], true)],
+        ['admin/users.php', 'บัญชีผู้ใช้', 'users', $page === 'users.php'],
+        ['admin/help_center.php', 'ศูนย์ช่วยเหลือ', 'help', $page === 'help_center.php'],
     ];
     ?>
     <header class="admin-shell-header<?= $isTambonAdmin ? ' is-tambon-admin' : '' ?>">
@@ -54,7 +60,7 @@ function render_admin_header(string $base, array $adminUser): void
             </a>
             <nav class="admin-shell-nav" aria-label="เมนูหลังบ้าน">
                 <?php foreach ($items as [$href, $label, $icon, $selected]): ?>
-                    <a href="<?= e($base . '/admin/' . $href) ?>"<?= $selected ? ' class="is-current" aria-current="true"' : '' ?>>
+                    <a href="<?= e($base . '/' . $href) ?>"<?= $selected ? ' class="is-current" aria-current="true"' : '' ?>>
                         <?= admin_workspace_icon($icon) ?><span><?= e($label) ?></span>
                     </a>
                 <?php endforeach; ?>
@@ -69,6 +75,7 @@ function render_admin_header(string $base, array $adminUser): void
                 <div class="admin-shell-account-menu">
                     <strong><?= e((string) $adminUser['display_name']) ?></strong>
                     <a href="<?= e($base) ?>/index.php">ไปหน้าเรียน</a>
+                    <a href="<?= e(help_url()) ?>">อ่านคู่มือการใช้งาน</a>
                     <?php if ($adminUser['user_type'] === 'general'): ?>
                         <a href="<?= e($base) ?>/auth/profile.php">โปรไฟล์ / เปลี่ยนรหัสผ่าน</a>
                     <?php endif; ?>
@@ -114,6 +121,7 @@ function render_header(string $title, string $active = '', string $bodyClass = '
         <?php if ($isAdminArea): ?>
             <link rel="stylesheet" href="<?= e($base) ?>/assets/css/admin-workspace.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-workspace.css') ?>">
         <?php endif; ?>
+        <?php help_load_view_assets(false); ?>
     </head>
     <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?><?= $bodyClass === '' ? '' : ' ' . e($bodyClass) ?> min-h-screen bg-slate-50 font-sans text-ink antialiased">
         <a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหา</a>
@@ -132,6 +140,7 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                 <nav class="site-header-nav flex shrink-0 items-center gap-1 text-xs font-semibold sm:gap-2 sm:text-sm">
                     <?php if (!$isAdminArea): ?>
                         <a class="nav-link <?= $active === 'learn' ? 'nav-active' : '' ?>" href="<?= e($base) ?>/index.php">หน้าเรียน</a>
+                        <a class="nav-link hc-nav-link <?= $active === 'help' ? 'nav-active' : '' ?>" href="<?= e(help_url()) ?>"><?= help_icon('help') ?><span>วิธีใช้งาน</span></a>
                     <?php endif; ?>
 
                     <?php if ($currentUser): ?>
@@ -186,6 +195,9 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                                 <?= $currentUser['role'] === 'tambon_admin' ? 'จัดการหลักสูตรตำบล' : 'จัดการเว็บไซต์' ?>
                             </a>
                             <?php endif; ?>
+                            <a href="<?= e(help_url()) ?>" class="block border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                                วิธีใช้งานและศูนย์ช่วยเหลือ
+                            </a>
                             <form method="post" action="<?= e($base) ?>/auth/logout.php">
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <button type="submit" class="block w-full px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50">
@@ -215,6 +227,12 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                     </div>
                 </div>
             <?php endif; ?>
+            <?php
+            $helpContext = $active === 'help' ? null : help_context_for_route($isAdminArea, $currentUser);
+            if ($helpContext !== null):
+                render_help_context($helpContext[0], $helpContext[1]);
+            endif;
+            ?>
     <?php
 }
 
@@ -226,14 +244,16 @@ function render_footer(): void
     ?>
         </main>
         <?php if ($isAdminArea): ?>
-        <footer class="admin-shell-footer"><p><?= APP_NAME ?> · ระบบจัดการเว็บไซต์</p></footer>
+        <footer class="admin-shell-footer">
+            <p><?= APP_NAME ?> · ระบบจัดการเว็บไซต์ · <a href="<?= e(help_url()) ?>">ศูนย์ช่วยเหลือและคู่มือการใช้งาน</a> · ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
+        </footer>
         <?php else: ?>
         <footer class="site-footer site-footer-public mt-8 bg-[#00324d] text-white">
             <div class="mx-auto flex max-w-[1500px] flex-col gap-2 px-4 py-5 text-sm text-cyan-50 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-                <p>© 2026 <?= APP_NAME ?> สงวนลิขสิทธิ์</p>
-                <div class="flex flex-wrap gap-x-4 gap-y-1 sm:gap-x-6">
+                <p>© 2026 <?= APP_NAME ?> · ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6">
+                    <a href="<?= e(help_url()) ?>" class="underline underline-offset-4 hover:text-white">วิธีใช้งานและศูนย์ช่วยเหลือ</a>
                     <span class="min-w-0">เรียนได้ทุกอุปกรณ์</span>
-                    <span class="min-w-0">มีทั้งหลักสูตรสาธารณะและสำหรับสมาชิก</span>
                     <span class="min-w-0">ออกเกียรติบัตรเมื่อผ่านเกณฑ์</span>
                 </div>
             </div>
@@ -276,6 +296,19 @@ function render_footer(): void
                 adminAccount.querySelector('summary').focus();
             });
         }
+        document.addEventListener('click', (event) => {
+            document.querySelectorAll('details[data-hc-popover][open]').forEach((details) => {
+                if (!details.contains(event.target)) details.open = false;
+            });
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape') return;
+            document.querySelectorAll('details[data-hc-popover][open]').forEach((details) => {
+                details.open = false;
+                const summary = details.querySelector('summary');
+                if (summary) summary.focus();
+            });
+        });
         </script>
     </body>
     </html>

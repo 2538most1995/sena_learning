@@ -242,7 +242,7 @@ render_header('จัดการผู้ใช้', 'admin');
 <section class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
     <div>
         <a href="index.php" class="text-sm font-bold text-sea">กลับหลังบ้าน</a>
-        <h1 class="mt-3 text-3xl font-extrabold">จัดการผู้ใช้</h1>
+        <h1 class="mt-3 text-3xl font-extrabold">จัดการผู้ใช้ <?php render_help_tooltip('การมอบสิทธิ์ผู้ดูแล', 'ผู้ดูแลเว็บไซต์จัดการได้ทุกเมนู ส่วนผู้ดูแลระดับตำบลจัดการเฉพาะฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย', 'admin-users'); ?></h1>
         <p class="mt-2 text-sm text-slate-600">จัดการบัญชีผู้เรียน รหัสผ่าน และสิทธิ์ผู้ดูแลเว็บไซต์</p>
     </div>
 
@@ -250,7 +250,7 @@ render_header('จัดการผู้ใช้', 'admin');
         <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="grant_admin">
-            <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแลเว็บไซต์</h2>
+            <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแลเว็บไซต์<?php render_help_tooltip('สิทธิ์ผู้ดูแลเว็บไซต์', 'เข้าถึงเมนูหลังบ้านทั้งหมด ได้แก่ หลักสูตร บทเรียน คลังข้อสอบ เกียรติบัตร หน้าแรก บัญชีผู้ใช้ และระบบจัดการศูนย์ช่วยเหลือ', 'admin-users'); ?></h2>
             <p class="mt-1 text-sm text-slate-600">ใช้บัญชีประชาชนทั่วไปที่สมัครและเข้าสู่ระบบได้แล้ว</p>
             <label class="mt-4 block text-sm font-bold text-slate-700" for="admin_email">อีเมลบัญชีผู้ใช้</label>
             <input id="admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
@@ -306,7 +306,7 @@ render_header('จัดการผู้ใช้', 'admin');
     </div>
 
     <section class="mt-8 rounded-lg border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="tambon-admin-title">
-        <h2 id="tambon-admin-title" class="text-xl font-extrabold">ผู้ดูแลระดับตำบล</h2>
+        <h2 id="tambon-admin-title" class="text-xl font-extrabold">ผู้ดูแลระดับตำบล<?php render_help_tooltip('ขอบเขตสิทธิ์ครู / ผู้ดูแลระดับตำบล', 'ใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรเฉพาะตำบลที่ได้รับมอบหมาย และอ่านคู่มือสำหรับครูในศูนย์ช่วยเหลือได้', 'admin-users'); ?></h2>
         <p class="mt-1 text-sm text-slate-600">ผู้ดูแลตำบลใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย ผู้ดูแลเว็บไซต์ตรวจและเผยแพร่หลักสูตร</p>
         <div class="mt-4 grid gap-5 lg:grid-cols-[360px_1fr]">
             <form method="post" class="rounded-lg border border-slate-200 p-4">

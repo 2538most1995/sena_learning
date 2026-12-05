@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/help_links.php';
 
 ensure_users_table();
 
@@ -29,6 +30,7 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
     <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/type.css">
     <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/app.css?v=<?= filemtime(__DIR__ . '/../assets/css/app.css') ?>">
     <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/sign-in.css?v=<?= filemtime(__DIR__ . '/../assets/css/sign-in.css') ?>">
+    <?php help_load_view_assets(false); ?>
 </head>
 <body class="sign-in-page">
 <main class="sign-in-shell">
@@ -147,7 +149,11 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
         </div>
         <?php endif; ?>
 
+        <a href="<?= e(help_url(['article' => $tab === 'student' ? 'student-sign-in' : 'general-account'])) ?>" class="hc-auth-help">
+            <?= help_icon('help') ?> วิธีเข้าสู่ระบบและศูนย์ช่วยเหลือ
+        </a>
         <a href="<?= e(app_base_url()) ?>/index.php" class="sign-in-home sign-in-link">กลับหน้าหลัก</a>
+        <p class="hc-auth-credit">ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
     </div>
 </main>
 

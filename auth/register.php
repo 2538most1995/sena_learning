@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/help_links.php';
 
 ensure_users_table();
 
@@ -65,6 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/type.css">
     <link rel="stylesheet" href="<?= e(app_base_url()) ?>/assets/css/app.css?v=<?= filemtime(__DIR__ . '/../assets/css/app.css') ?>">
+    <?php help_load_view_assets(false); ?>
 </head>
 <body class="auth-page font-sans min-h-screen flex items-center justify-center px-4 py-10">
 
@@ -142,11 +144,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             มีบัญชีแล้ว?
             <a href="login.php" class="font-semibold text-[#00324d] hover:underline">เข้าสู่ระบบ</a>
         </p>
+        <a href="<?= e(help_url(['article' => 'general-account'])) ?>" class="hc-auth-help">
+            <?= help_icon('help') ?> วิธีสมัครสมาชิกและศูนย์ช่วยเหลือ
+        </a>
     </div>
 
     <p class="mt-6 text-center text-sm text-white/70">
         <a href="<?= e(app_base_url()) ?>/index.php" class="hover:text-white">← กลับหน้าหลัก</a>
     </p>
+    <p class="mt-2 text-center text-xs text-white/60">ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
 </div>
 
 <script>

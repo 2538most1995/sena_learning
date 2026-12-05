@@ -260,7 +260,7 @@ render_header('จัดลำดับบทเรียนและสื่�
             <div><strong><?= count($sections) ?></strong><span>ส่วน</span></div>
             <div><strong><?= $lessonCount ?></strong><span>บทเรียน / สื่อ</span></div>
             <div><strong><?= $quizSetCount ?></strong><span>ชุดข้อสอบในลำดับ</span></div>
-            <p>แบ่งเนื้อหาเป็นส่วน เพิ่มสื่อหรือเลือกชุดข้อสอบจากคลังกลาง แล้วลากรายการข้ามส่วนเพื่อจัดลำดับใหม่</p>
+            <p>แบ่งเนื้อหาเป็นส่วน เพิ่มสื่อหรือเลือกชุดข้อสอบจากคลังกลาง แล้วลากรายการข้ามส่วนเพื่อจัดลำดับใหม่ <?php render_help_tooltip('เงื่อนไขต้องเรียนก่อนและวิดีโอ', 'เปิดสวิตช์ "ต้องเรียนก่อน" เพื่อล็อกรายการจนกว่าผู้เรียนจะทำรายการก่อนหน้าครบ สำหรับวิดีโอที่ติดตาม ระบบจะบันทึกเมื่อดูจนจบ', 'admin-curriculum'); ?></p>
         </div>
 
         <?php foreach ($sections as $sectionIndex => $section): ?>
@@ -356,7 +356,7 @@ render_header('จัดลำดับบทเรียนและสื่�
                     </div>
                     <div class="curriculum-video-settings" data-video-settings hidden>
                         <div class="curriculum-video-settings-heading">
-                            <strong>ตั้งค่าวิดีโอ</strong>
+                            <strong>ตั้งค่าวิดีโอ<?php render_help_tooltip('การติดตามวิดีโอและป้องกันการข้าม', 'วิดีโอ URL และ YouTube Embed จะบันทึกเรียนจบอัตโนมัติเมื่อเล่นจนจบ หากปิดการกรอ ผู้เรียนย้อนดูได้แต่ข้ามช่วงที่ยังไม่ดูไม่ได้', 'admin-curriculum'); ?></strong>
                             <span>วิดีโอ URL และ YouTube Embed ตรวจเวลาได้อัตโนมัติ ส่วน Embed อื่นกรอกเวลาเองได้</span>
                         </div>
                         <label class="curriculum-form-check">

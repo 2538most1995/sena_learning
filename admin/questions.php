@@ -328,7 +328,7 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
 
                     <section id="quiz-import" class="quiz-library-card quiz-library-tool" aria-labelledby="quiz-import-heading">
                         <div class="quiz-library-import-heading">
-                            <h2 id="quiz-import-heading"><?= admin_workspace_icon('list') ?> นำเข้าคำถาม</h2>
+                            <h2 id="quiz-import-heading"><?= admin_workspace_icon('list') ?> นำเข้าคำถาม <?php render_help_tooltip('นำเข้าคำถาม JSON / Excel', 'ดาวน์โหลดไฟล์ตัวอย่างเพื่อดูโครงสร้างคอลัมน์ก่อนนำเข้า คำถามที่นำเข้าจะต่อท้ายชุดที่เลือกทันที', 'admin-quiz-library'); ?></h2>
                             <p>เพิ่มต่อท้ายชุด <strong><?= e($selectedSet['title']) ?></strong></p>
                         </div>
                         <form method="post" enctype="multipart/form-data" class="quiz-library-fields quiz-library-import-form">
@@ -372,7 +372,7 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
                     <div class="quiz-share-panel__header px-5 py-5 text-white sm:px-6">
                         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                             <div>
-                                <h2 id="quiz-share-heading" class="mt-1 text-2xl font-extrabold">แชร์แบบทดสอบให้ทำได้ทันที</h2>
+                                <h2 id="quiz-share-heading" class="mt-1 text-2xl font-extrabold">แชร์แบบทดสอบให้ทำได้ทันที<?php render_help_tooltip('ลิงก์แชร์แบบทดสอบสาธารณะ', 'สร้างลิงก์ถาวรและ QR Code ให้ผู้ทำข้อสอบเข้าทำได้ทันทีโดยไม่ต้องเข้าสู่ระบบ พร้อมเลือกธีมและเกียรติบัตรแยกจากหลักสูตร', 'admin-quiz-sharing'); ?></h2>
                                 <p class="mt-2 max-w-2xl text-sm leading-6 text-cyan-50">ผู้รับลิงก์ไม่ต้องเข้าสู่ระบบ ลิงก์ไม่หมดอายุ และสามารถออกเกียรติบัตรเมื่อผ่านเกณฑ์</p>
                             </div>
                             <?php if ($selectedShare): ?>

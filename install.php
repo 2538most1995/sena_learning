@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/layout.php';
+require_once __DIR__ . '/includes/help_center.php';
 
 $installed = false;
 $error = null;
@@ -9,6 +10,7 @@ $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         db(false)->exec(file_get_contents(__DIR__ . '/sql/schema.sql'));
+        ensure_help_center_tables();
 
         $installed = true;
     } catch (Throwable $e) {

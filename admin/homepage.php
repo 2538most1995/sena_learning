@@ -201,7 +201,7 @@ render_header('ตัวจัดการหน้าแรก', 'admin');
         </section>
 
         <section class="builder-history" id="history" aria-labelledby="builder-history-title">
-            <h2 id="builder-history-title"><?= builder_icon('history') ?> ประวัติการแก้ไข</h2>
+            <h2 id="builder-history-title"><?= builder_icon('history') ?> ประวัติการแก้ไข<?php render_help_tooltip('การบันทึกฉบับร่างและย้อนกลับ', 'บันทึกฉบับร่างเพื่อตรวจสอบบนหน้าจอคอมพิวเตอร์ แท็บเล็ต และมือถือก่อนเผยแพร่จริง และสามารถย้อนกลับไปเผยแพร่ฉบับก่อนหน้าได้ทุกเมื่อ', 'admin-homepage'); ?></h2>
             <p class="builder-hint">การย้อนกลับจะเผยแพร่ฉบับที่เลือกอีกครั้ง และเก็บฉบับเดิมไว้ในประวัติ</p>
             <ol class="builder-history-list">
                 <?php foreach ($history as $revision):

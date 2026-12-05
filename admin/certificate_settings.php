@@ -427,7 +427,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
             <!-- ใช้ layout ที่จัดไว้แล้วจากหลักสูตรอื่น -->
             <div class="rounded-lg border border-teal-500/30 bg-teal-950/30 p-4">
-                <h3 class="text-sm font-bold text-teal-300"><?= $isPublicQuizDesigner ? 'เริ่มจากแม่แบบหลักสูตร' : 'ใช้ตำแหน่งจากหลักสูตรอื่น' ?></h3>
+                <h3 class="text-sm font-bold text-teal-300"><?= $isPublicQuizDesigner ? 'เริ่มจากแม่แบบหลักสูตร' : 'ใช้ตำแหน่งจากหลักสูตรอื่น' ?><?php render_help_tooltip('การคัดลอกตำแหน่งเกียรติบัตร', 'คัดลอกตำแหน่ง ขนาด ฟอนต์ และสีจากหลักสูตรต้นแบบได้ทันที โดยไม่เขียนทับภาพพื้นหลังหรือชื่อหลักสูตรปัจจุบัน', 'admin-certificates'); ?></h3>
                 <p class="mt-1 text-xs leading-5 text-slate-400"><?= $isPublicQuizDesigner ? 'คัดลอกรูปภาพ ผู้ลงนาม รูปแบบ และตำแหน่งมาเป็นจุดเริ่มต้น โดยยังคงหัวข้อและข้อความรับรองเฉพาะแบบทดสอบนี้ไว้' : 'คัดลอกตำแหน่ง ขนาด การหมุน ฟอนต์ และสี โดยยังคงรูปภาพและข้อความหลักของหลักสูตรนี้ไว้' ?></p>
                 <?php if ($layoutCourses): ?>
                     <label class="mt-3 block text-xs font-semibold text-slate-400" for="layout_source_course_id">เลือกหลักสูตรต้นแบบ</label>

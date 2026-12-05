@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/help_links.php';
 
 const HOMEPAGE_NAV_ITEMS = [
     'welcome' => ['หน้าเรียน', 'home'],
@@ -279,6 +280,7 @@ function homepage_render_account(?array $user, bool $preview, string $base): voi
             <?php if ($user['user_type'] === 'general'): ?>
             <?php homepage_action('โปรไฟล์ / เปลี่ยนรหัสผ่าน', $base . '/auth/profile.php', 'ghost', $preview, 'user'); ?>
             <?php endif; ?>
+            <?php homepage_action('วิธีใช้งานและศูนย์ช่วยเหลือ', help_url(), 'ghost', $preview, 'book'); ?>
             <?php if ($preview): ?>
             <span class="nh-button nh-button-ghost"><?= homepage_icon('logout') ?><span>ออกจากระบบ</span></span>
             <?php else: ?>
@@ -631,6 +633,7 @@ function render_learning_homepage(array $settings, bool $preview = false): void
         <?php endif; ?>
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage-utilities.css">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage.css?v=<?= $fileVersion ?>">
+        <?php help_load_view_assets(!$preview); ?>
         <?php if (!$preview && $data['user']): ?>
         <script src="<?= e($base) ?>/assets/js/homepage-account.js?v=<?= filemtime(__DIR__ . '/../assets/js/homepage-account.js') ?>" defer></script>
         <?php endif; ?>
@@ -648,7 +651,14 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                     </span>
                 </<?= $brand ?>>
                 <?php if ($headerNav): ?><?php homepage_render_nav($navItems, $navStyle); ?><?php endif; ?>
-                <?php homepage_render_account($data['user'], $preview, $base); ?>
+                <div class="hc-home-actions">
+                    <?php if ($preview): ?>
+                        <span class="hc-nav-link hc-home-help"><?= help_icon('help') ?><span>วิธีใช้งาน</span></span>
+                    <?php else: ?>
+                        <a class="hc-nav-link hc-home-help" href="<?= e(help_url()) ?>" data-help-tour-fallback><?= help_icon('help') ?><span>วิธีใช้งาน</span></a>
+                    <?php endif; ?>
+                    <?php homepage_render_account($data['user'], $preview, $base); ?>
+                </div>
             </div>
         </header>
         <div class="nh-shell<?= (!$headerNav && $navItems) ? ' nh-shell-' . e($navStyle) : '' ?>">
@@ -675,7 +685,19 @@ function render_learning_homepage(array $settings, bool $preview = false): void
             </main>
         </div>
         <?php homepage_render_nav($mobileNavItems, 'bottom'); ?>
-        <footer class="nh-footer"><?= APP_NAME ?> <span>·</span> <?= APP_TAGLINE ?></footer>
+        <?php if (!$preview): ?>
+            <?php render_help_tour(true); ?>
+        <?php endif; ?>
+        <footer class="nh-footer">
+            <div class="hc-home-footer-links">
+                <span><?= APP_NAME ?> · <?= APP_TAGLINE ?></span>
+                <?php if (!$preview): ?>
+                    <a href="<?= e(help_url()) ?>">วิธีใช้งานและศูนย์ช่วยเหลือ</a>
+                    <button type="button" class="hc-footer-tour-btn" data-help-tour-trigger hidden>ดูขั้นตอนแนะนำ</button>
+                <?php endif; ?>
+            </div>
+            <p class="hc-home-credit">ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
+        </footer>
     </body>
     </html>
     <?php
