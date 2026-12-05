@@ -1,6 +1,11 @@
 CREATE DATABASE IF NOT EXISTS sena_learning CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE sena_learning;
 
+CREATE TABLE IF NOT EXISTS sena_schema_migrations (
+    migration_key VARCHAR(96) CHARACTER SET ascii PRIMARY KEY,
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS tambon_areas (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
@@ -101,6 +106,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     status ENUM('registered','pretest_done','learning','posttest_done','passed') NOT NULL DEFAULT 'registered',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY attempts_user_course_created (user_id, course_id, created_at, id),
     CONSTRAINT attempts_course_fk FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
     CONSTRAINT attempts_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

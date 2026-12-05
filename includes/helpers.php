@@ -637,43 +637,42 @@ function get_or_create_guest_attempt(int $courseId, string $learnerName): array
 
 function latest_user_attempts_by_course(int $userId): array
 {
-    ensure_learning_access_columns();
-    $stmt = db()->prepare(
-        'SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake
-         FROM attempts a
-         INNER JOIN courses c ON c.id = a.course_id
-         WHERE a.user_id = ?
-         ORDER BY a.created_at DESC, a.id DESC'
-    );
-    $stmt->execute([$userId]);
-    $attempts = [];
-    foreach ($stmt->fetchAll() as $attempt) {
-        $courseId = (int) $attempt['course_id'];
-        if (!isset($attempts[$courseId])) {
-            $attempts[$courseId] = $attempt;
-        }
-    }
-
-    return $attempts;
+    return select_user_attempts_by_course($userId, false);
 }
 
 function user_certificate_attempts_by_course(int $userId): array
 {
+    return select_user_attempts_by_course($userId, true);
+}
+
+function select_user_attempts_by_course(int $userId, bool $certificatesOnly): array
+{
     ensure_learning_access_columns();
-    $stmt = db()->prepare(
-        'SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake
-         FROM attempts a
+    $pdo = db();
+    if (!$pdo->inTransaction()) {
+        ensure_database_migration('attempts-user-course-created-v1', static function (PDO $pdo): void {
+            if (!database_index_exists('attempts', 'attempts_user_course_created')) {
+                $pdo->exec('ALTER TABLE attempts ADD INDEX attempts_user_course_created (user_id, course_id, created_at, id)');
+            }
+        });
+    }
+    $direction = $certificatesOnly ? 'ASC' : 'DESC';
+    $certificateFilter = $certificatesOnly ? ' AND candidate.certificate_code IS NOT NULL' : '';
+    $stmt = $pdo->prepare(
+        "SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake
+         FROM (SELECT DISTINCT course_id FROM attempts WHERE user_id = ?) enrolled
+         INNER JOIN attempts a ON a.id = (
+             SELECT candidate.id FROM attempts candidate
+             WHERE candidate.user_id = ? AND candidate.course_id = enrolled.course_id{$certificateFilter}
+             ORDER BY candidate.created_at {$direction}, candidate.id {$direction} LIMIT 1
+         )
          INNER JOIN courses c ON c.id = a.course_id
-         WHERE a.user_id = ? AND a.certificate_code IS NOT NULL
-         ORDER BY a.created_at ASC, a.id ASC'
+         ORDER BY a.created_at {$direction}, a.id {$direction}"
     );
-    $stmt->execute([$userId]);
+    $stmt->execute([$userId, $userId]);
     $attempts = [];
-    foreach ($stmt->fetchAll() as $attempt) {
-        $courseId = (int) $attempt['course_id'];
-        if (!isset($attempts[$courseId])) {
-            $attempts[$courseId] = $attempt;
-        }
+    while ($attempt = $stmt->fetch()) {
+        $attempts[(int) $attempt['course_id']] = $attempt;
     }
 
     return $attempts;
@@ -763,18 +762,18 @@ function certificate_code_for_attempt(array $attempt): ?string
     return 'SENA-' . date('Ymd') . '-' . strtoupper(substr(generate_token(4), 0, 8));
 }
 
-function attempt_progress_percent(array $attempt): int
+function attempt_progress_percent(array $attempt, ?array $counts = null): int
 {
     if (($attempt['status'] ?? '') === 'passed') {
         return 100;
     }
 
-    $summary = curriculum_summary($attempt);
-    if ((int) $summary['required'] === 0) {
+    $counts ??= curriculum_summary($attempt);
+    if ((int) $counts['required'] === 0) {
         return 0;
     }
 
-    return (int) round(((int) $summary['completed'] / (int) $summary['required']) * 100);
+    return (int) round(((int) $counts['completed'] / (int) $counts['required']) * 100);
 }
 
 function answer_to_text(array $answer): string
@@ -1664,15 +1663,89 @@ function require_video_completion_evidence(array $attempt, array $lesson, bool $
     }
 }
 
+function database_migration_applied(PDO $pdo, string $key): bool
+{
+    try {
+        $stmt = $pdo->prepare('SELECT 1 FROM sena_schema_migrations WHERE migration_key = ?');
+        $stmt->execute([$key]);
+        return (bool) $stmt->fetchColumn();
+    } catch (PDOException $exception) {
+        if ((int) ($exception->errorInfo[1] ?? 0) !== 1146) {
+            throw $exception;
+        }
+        return false;
+    }
+}
+
+function ensure_database_migration(string $key, callable $migrate): void
+{
+    static $applied = [];
+    if (isset($applied[$key])) {
+        return;
+    }
+
+    $pdo = db();
+    if (database_migration_applied($pdo, $key)) {
+        $applied[$key] = true;
+        return;
+    }
+    if ($pdo->inTransaction()) {
+        throw new LogicException('Run database migrations before starting a transaction');
+    }
+
+    // One worker performs the upgrade even if several PHP requests start together.
+    $lockName = 'sena:migration:' . substr(hash('sha256', DB_NAME . ':' . $key), 0, 40);
+    $lock = $pdo->prepare('SELECT GET_LOCK(?, 10)');
+    $lock->execute([$lockName]);
+    if ((int) $lock->fetchColumn() !== 1) {
+        throw new RuntimeException('กำลังปรับปรุงฐานข้อมูล กรุณาลองใหม่อีกครั้ง');
+    }
+
+    try {
+        if (!database_migration_applied($pdo, $key)) {
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS sena_schema_migrations (
+                    migration_key VARCHAR(96) CHARACTER SET ascii PRIMARY KEY,
+                    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB'
+            );
+            $migrate($pdo);
+            $pdo->prepare('INSERT INTO sena_schema_migrations (migration_key) VALUES (?)')->execute([$key]);
+        }
+        $applied[$key] = true;
+    } finally {
+        $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+    }
+}
+
 function ensure_curriculum_tables(): void
 {
-    ensure_lesson_video_settings_columns();
     static $checked = false;
     if ($checked) {
         return;
     }
 
-    db()->exec(
+    ensure_database_migration('curriculum-storage-v1', static function (PDO $pdo): void {
+        migrate_curriculum_storage($pdo);
+        sync_pending_curricula(database_column_exists('curriculum_items', 'question_id'));
+        // Existing answers can be matched to their placements after legacy sets are rebuilt.
+        $pdo->exec(
+            'UPDATE IGNORE question_progress qp
+             INNER JOIN attempts a ON a.id = qp.attempt_id
+             INNER JOIN quiz_set_questions qsq ON qsq.question_id = qp.question_id
+             INNER JOIN curriculum_items ci ON ci.quiz_set_id = qsq.quiz_set_id AND ci.course_id = a.course_id
+             SET qp.curriculum_item_id = ci.id, qp.updated_at = qp.updated_at
+             WHERE qp.curriculum_item_id IS NULL'
+        );
+    });
+    sync_pending_curricula();
+    $checked = true;
+}
+
+function migrate_curriculum_storage(PDO $pdo): void
+{
+    ensure_lesson_video_settings_columns();
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS quiz_sets (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             course_id INT UNSIGNED NOT NULL,
@@ -1685,7 +1758,7 @@ function ensure_curriculum_tables(): void
             CONSTRAINT quiz_sets_course_fk FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
-    db()->exec(
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS quiz_set_questions (
             quiz_set_id INT UNSIGNED NOT NULL,
             question_id INT UNSIGNED NOT NULL,
@@ -1696,7 +1769,7 @@ function ensure_curriculum_tables(): void
             CONSTRAINT quiz_set_questions_question_fk FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
-    db()->exec(
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS curriculum_sections (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             course_id INT UNSIGNED NOT NULL,
@@ -1709,7 +1782,7 @@ function ensure_curriculum_tables(): void
             CONSTRAINT curriculum_sections_course_fk FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
-    db()->exec(
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS curriculum_items (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             course_id INT UNSIGNED NOT NULL,
@@ -1730,7 +1803,7 @@ function ensure_curriculum_tables(): void
             CONSTRAINT curriculum_quiz_set_fk FOREIGN KEY (quiz_set_id) REFERENCES quiz_sets(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
-    db()->exec(
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS question_progress (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             attempt_id INT UNSIGNED NOT NULL,
@@ -1766,14 +1839,6 @@ function ensure_curriculum_tables(): void
     if (!database_column_exists('question_progress', 'curriculum_item_id')) {
         db()->exec('ALTER TABLE question_progress ADD curriculum_item_id INT UNSIGNED NULL AFTER attempt_id');
     }
-    db()->exec(
-        'UPDATE question_progress qp
-         INNER JOIN attempts a ON a.id = qp.attempt_id
-         INNER JOIN quiz_set_questions qsq ON qsq.question_id = qp.question_id
-         INNER JOIN curriculum_items ci ON ci.quiz_set_id = qsq.quiz_set_id AND ci.course_id = a.course_id
-         SET qp.curriculum_item_id = ci.id
-         WHERE qp.curriculum_item_id IS NULL'
-    );
     add_database_index_if_missing('quiz_set_questions', 'quiz_set_question_lookup', 'question_id');
     add_database_index_if_missing('curriculum_items', 'curriculum_quiz_set_lookup', 'quiz_set_id');
     add_database_index_if_missing('question_progress', 'question_progress_attempt_lookup', 'attempt_id');
@@ -1785,25 +1850,27 @@ function ensure_curriculum_tables(): void
     if (!database_index_exists('question_progress', 'question_progress_item_unique')) {
         db()->exec('ALTER TABLE question_progress ADD UNIQUE KEY question_progress_item_unique (attempt_id, curriculum_item_id, question_id)');
     }
-    db()->exec("ALTER TABLE curriculum_items MODIFY item_type ENUM('lesson','question','quiz_set') NOT NULL");
-
-    $courses = db()->query(
-        'SELECT c.id, EXISTS (SELECT 1 FROM curriculum_sections cs WHERE cs.course_id = c.id) AS has_section
-         FROM courses c ORDER BY c.id'
-    )->fetchAll();
-    foreach ($courses as $course) {
-        $courseId = (int) $course['id'];
-        if ((int) $course['has_section'] === 0) {
-            initialize_course_curriculum($courseId);
-        }
-        $sectionId = default_curriculum_section_id($courseId);
-        db()->prepare('UPDATE curriculum_items SET section_id = ? WHERE course_id = ? AND section_id IS NULL')
-            ->execute([$sectionId, $courseId]);
-        migrate_legacy_curriculum_questions($courseId, $sectionId);
-        sync_missing_curriculum_items($courseId);
+    $itemType = $pdo->query("SHOW COLUMNS FROM curriculum_items WHERE Field = 'item_type'")->fetchColumn(1);
+    if (!str_contains((string) $itemType, "'quiz_set'")) {
+        $pdo->exec("ALTER TABLE curriculum_items MODIFY item_type ENUM('lesson','question','quiz_set') NOT NULL");
     }
+}
 
-    $checked = true;
+function sync_pending_curricula(bool $includeLegacyQuestions = false): void
+{
+    $legacyCourses = $includeLegacyQuestions ? " UNION SELECT course_id FROM curriculum_items WHERE item_type = 'question'" : '';
+    $courseIds = db()->query(
+        'SELECT c.id AS course_id FROM courses c
+         WHERE NOT EXISTS (SELECT 1 FROM curriculum_sections cs WHERE cs.course_id = c.id)
+         UNION SELECT course_id FROM curriculum_items WHERE section_id IS NULL
+         UNION SELECT l.course_id FROM lessons l
+         LEFT JOIN curriculum_items ci ON ci.lesson_id = l.id WHERE ci.id IS NULL'
+        . $legacyCourses . ' ORDER BY course_id'
+    )->fetchAll(PDO::FETCH_COLUMN);
+
+    foreach ($courseIds as $courseId) {
+        sync_course_curriculum((int) $courseId, $includeLegacyQuestions);
+    }
 }
 
 function database_column_exists(string $table, string $column): bool
@@ -1846,7 +1913,7 @@ function default_curriculum_section_id(int $courseId): int
     return (int) db()->lastInsertId();
 }
 
-function initialize_course_curriculum(int $courseId): void
+function sync_course_curriculum(int $courseId, bool $includeLegacyQuestions): void
 {
     $pdo = db();
     $pdo->beginTransaction();
@@ -1854,15 +1921,21 @@ function initialize_course_curriculum(int $courseId): void
         $course = $pdo->prepare('SELECT id FROM courses WHERE id = ? FOR UPDATE');
         $course->execute([$courseId]);
         if ($course->fetchColumn()) {
-            // The first section records initialization, even when the learning path is empty.
-            $section = $pdo->prepare('SELECT id FROM curriculum_sections WHERE course_id = ? LIMIT 1');
+            $section = $pdo->prepare('SELECT id FROM curriculum_sections WHERE course_id = ? ORDER BY sort_order, id LIMIT 1');
             $section->execute([$courseId]);
-            if (!$section->fetchColumn()) {
-                $sectionId = default_curriculum_section_id($courseId);
+            // A section signals that the path has already been initialized, even if it is empty.
+            $previousSectionId = (int) $section->fetchColumn();
+            $sectionId = $previousSectionId ?: default_curriculum_section_id($courseId);
+            $pdo->prepare('UPDATE curriculum_items SET section_id = ? WHERE course_id = ? AND section_id IS NULL')
+                ->execute([$sectionId, $courseId]);
+            if ($includeLegacyQuestions) {
                 migrate_legacy_curriculum_questions($courseId, $sectionId);
+            }
+            if ($previousSectionId === 0) {
                 seed_empty_curriculum($courseId, $sectionId);
                 sync_unassigned_questions_to_bank($courseId);
             }
+            sync_missing_curriculum_items($courseId, $sectionId);
         }
         $pdo->commit();
     } catch (Throwable $exception) {
@@ -1898,10 +1971,6 @@ function create_quiz_set_from_questions(int $courseId, string $title, array $que
 
 function migrate_legacy_curriculum_questions(int $courseId, int $sectionId): void
 {
-    if (!database_column_exists('curriculum_items', 'question_id')) {
-        return;
-    }
-
     $stmt = db()->prepare('SELECT id, item_type, question_id, sort_order, requires_previous FROM curriculum_items WHERE course_id = ? ORDER BY sort_order, id');
     $stmt->execute([$courseId]);
     $groups = [];
@@ -1988,12 +2057,8 @@ function sync_unassigned_questions_to_bank(int $courseId): void
     }
 }
 
-function sync_missing_curriculum_items(int $courseId): void
+function sync_missing_curriculum_items(int $courseId, int $sectionId): void
 {
-    $sectionId = default_curriculum_section_id($courseId);
-    $max = db()->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM curriculum_items WHERE course_id = ? AND section_id = ?');
-    $max->execute([$courseId, $sectionId]);
-    $order = (int) $max->fetchColumn();
     $stmt = db()->prepare(
         'SELECT l.id FROM lessons l
          WHERE l.course_id = ?
@@ -2001,9 +2066,16 @@ function sync_missing_curriculum_items(int $courseId): void
          ORDER BY l.sort_order, l.id'
     );
     $stmt->execute([$courseId]);
-    foreach ($stmt->fetchAll() as $lesson) {
+    $lessons = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    if (!$lessons) {
+        return;
+    }
+    $max = db()->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM curriculum_items WHERE course_id = ? AND section_id = ?');
+    $max->execute([$courseId, $sectionId]);
+    $order = (int) $max->fetchColumn();
+    foreach ($lessons as $lessonId) {
         $order += 10;
-        insert_curriculum_item($courseId, $sectionId, 'lesson', (int) $lesson['id'], $order);
+        insert_curriculum_item($courseId, $sectionId, 'lesson', (int) $lessonId, $order);
     }
 }
 
@@ -2101,12 +2173,12 @@ function normalize_public_quiz_certificate_mode(?string $mode): string
 function ensure_public_quiz_sharing_tables(): void
 {
     ensure_curriculum_tables();
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
+    ensure_database_migration('public-quiz-storage-v1', 'migrate_public_quiz_storage');
+}
 
-    db()->exec(
+function migrate_public_quiz_storage(PDO $pdo): void
+{
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS public_quiz_shares (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             quiz_set_id INT UNSIGNED NOT NULL UNIQUE,
@@ -2187,7 +2259,6 @@ function ensure_public_quiz_sharing_tables(): void
         );
     }
 
-    $checked = true;
 }
 
 function public_quiz_share_for_set(int $quizSetId): ?array
@@ -2574,12 +2645,7 @@ function curriculum_items(int $courseId, ?int $attemptId = null): array
         $item['title'] = $item['item_type'] === 'lesson'
             ? (string) $item['lesson_title']
             : (string) $item['quiz_set_title'];
-        $isCompleted = $item['item_type'] === 'quiz_set'
-            ? (int) $item['quiz_question_total'] > 0 && (int) $item['quiz_question_completed'] === (int) $item['quiz_question_total']
-            : !empty($item['lesson_completed_at']);
-        if ($item['item_type'] === 'lesson' && lesson_requires_video_completion($item)) {
-            $isCompleted = $isCompleted && ($item['completion_source'] ?? '') === 'video';
-        }
+        $isCompleted = curriculum_item_is_completed($item);
         $item['is_completed'] = $isCompleted ? 1 : 0;
         $item['is_locked'] = ((int) $item['requires_previous'] === 1 && !$allPreviousCompleted) ? 1 : 0;
         $item['is_accessible'] = (int) $item['is_locked'] === 0 ? 1 : 0;
@@ -2588,6 +2654,67 @@ function curriculum_items(int $courseId, ?int $attemptId = null): array
     unset($item);
 
     return resolve_curriculum_quiz_roles($items);
+}
+
+function curriculum_item_is_completed(array $item): bool
+{
+    if ($item['item_type'] === 'quiz_set') {
+        return (int) $item['quiz_question_total'] > 0 && (int) $item['quiz_question_completed'] === (int) $item['quiz_question_total'];
+    }
+    return !empty($item['lesson_completed_at'])
+        && ($item['item_type'] !== 'lesson' || ($item['completion_source'] ?? '') === 'video' || !lesson_requires_video_completion($item));
+}
+
+// Pass at most one authorized attempt per requested course, keyed by course ID.
+function curriculum_progress_counts(array $courseIds, array $attemptsByCourse): array
+{
+    if (!$courseIds) {
+        return [];
+    }
+
+    ensure_curriculum_tables();
+    $counts = array_fill_keys($courseIds, ['required' => 0, 'completed' => 0]);
+    foreach (array_chunk(array_keys($counts), 250) as $batch) {
+        $attemptIds = [];
+        foreach ($batch as $courseId) {
+            if (isset($attemptsByCourse[$courseId])) {
+                $attemptIds[] = (int) $attemptsByCourse[$courseId]['id'];
+            }
+        }
+        $attemptPlaceholders = implode(',', array_fill(0, max(1, count($attemptIds)), '?'));
+        $coursePlaceholders = implode(',', array_fill(0, count($batch), '?'));
+        $stmt = db()->prepare(
+            "SELECT ci.course_id, ci.item_type, a.id AS attempt_id, l.content_type,
+                    CASE WHEN lp.completed_at IS NOT NULL AND COALESCE(lp.completion_source, '') <> 'video'
+                         AND l.content_type IN ('embed', 'video') THEN l.content END AS content,
+                    lp.completed_at AS lesson_completed_at, lp.completion_source,
+                    CASE WHEN a.id IS NOT NULL AND ci.item_type = 'quiz_set' THEN
+                        (SELECT COUNT(*) FROM quiz_set_questions qsq WHERE qsq.quiz_set_id = ci.quiz_set_id)
+                    END AS quiz_question_total,
+                    CASE WHEN a.id IS NOT NULL AND ci.item_type = 'quiz_set' THEN
+                        (SELECT COUNT(*) FROM quiz_set_questions qsq
+                         INNER JOIN question_progress qp ON qp.question_id = qsq.question_id
+                             AND qp.attempt_id = a.id AND (qp.curriculum_item_id = ci.id OR qp.curriculum_item_id IS NULL)
+                         WHERE qsq.quiz_set_id = ci.quiz_set_id AND qp.completed_at IS NOT NULL)
+                    END AS quiz_question_completed
+             FROM curriculum_items ci
+             INNER JOIN curriculum_sections cs ON cs.id = ci.section_id
+             LEFT JOIN attempts a ON a.course_id = ci.course_id AND a.id IN ({$attemptPlaceholders})
+             LEFT JOIN lessons l ON l.id = ci.lesson_id
+             LEFT JOIN lesson_progress lp ON lp.lesson_id = ci.lesson_id AND lp.attempt_id = a.id
+             WHERE ci.course_id IN ({$coursePlaceholders})"
+        );
+        $stmt->execute(array_merge($attemptIds ?: [0], $batch));
+        while ($item = $stmt->fetch()) {
+            $courseId = (int) $item['course_id'];
+            $counts[$courseId]['required']++;
+            if ($item['attempt_id'] !== null && curriculum_item_is_completed($item)) {
+                $counts[$courseId]['completed']++;
+            }
+        }
+    }
+
+    return $counts;
 }
 
 function curriculum_item_for_attempt(array $attempt, int $itemId): ?array
@@ -3282,12 +3409,12 @@ function cert_item_style(array $item): string
 
 function ensure_users_table(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
+    ensure_database_migration('learning-users-v1', 'migrate_learning_users_storage');
+}
 
-    db()->exec(
+function migrate_learning_users_storage(PDO $pdo): void
+{
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS users (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             user_type ENUM('general','student') NOT NULL DEFAULT 'general',
@@ -3342,7 +3469,6 @@ function ensure_users_table(): void
     }
 
     ensure_user_role_columns();
-    $checked = true;
 }
 
 function ensure_learning_access_columns(): void

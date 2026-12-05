@@ -139,20 +139,28 @@ function homepage_load_learning_data(bool $preview): array
 
     $courses = db()->query(
         "SELECT c.id, c.title, c.description, c.cover_url, c.category, c.access_mode, c.allow_retake,
-                (SELECT COUNT(*)
-                 FROM curriculum_items ci
-                 INNER JOIN lessons l ON l.id = ci.lesson_id
-                 WHERE ci.course_id = c.id AND ci.item_type = 'lesson') AS lessons,
-                (SELECT COALESCE(SUM(l.video_duration_seconds), 0)
-                 FROM curriculum_items ci
-                 INNER JOIN lessons l ON l.id = ci.lesson_id
-                 WHERE ci.course_id = c.id AND ci.item_type = 'lesson') AS video_duration_seconds,
-                (SELECT COUNT(*)
-                 FROM curriculum_items ci
-                 INNER JOIN quiz_set_questions qsq ON qsq.quiz_set_id = ci.quiz_set_id
-                 INNER JOIN questions q ON q.id = qsq.question_id
-                 WHERE ci.course_id = c.id AND ci.item_type = 'quiz_set') AS questions
-         FROM courses c WHERE c.is_published = 1
+                COALESCE(lm.lessons, 0) AS lessons,
+                COALESCE(lm.video_duration_seconds, 0) AS video_duration_seconds,
+                COALESCE(qm.questions, 0) AS questions
+         FROM courses c
+         LEFT JOIN (
+             SELECT ci.course_id, COUNT(*) AS lessons, SUM(l.video_duration_seconds) AS video_duration_seconds
+             FROM curriculum_items ci
+             INNER JOIN courses published ON published.id = ci.course_id AND published.is_published = 1
+             INNER JOIN lessons l ON l.id = ci.lesson_id
+             WHERE ci.item_type = 'lesson'
+             GROUP BY ci.course_id
+         ) lm ON lm.course_id = c.id
+         LEFT JOIN (
+             SELECT ci.course_id, COUNT(*) AS questions
+             FROM curriculum_items ci
+             INNER JOIN courses published ON published.id = ci.course_id AND published.is_published = 1
+             INNER JOIN quiz_set_questions qsq ON qsq.quiz_set_id = ci.quiz_set_id
+             INNER JOIN questions q ON q.id = qsq.question_id
+             WHERE ci.item_type = 'quiz_set'
+             GROUP BY ci.course_id
+         ) qm ON qm.course_id = c.id
+         WHERE c.is_published = 1
          ORDER BY CASE c.title
              WHEN 'การพัฒนาที่ยั่งยืนในชีวิตประจำวัน' THEN 1
              WHEN 'ความปลอดภัยไซเบอร์สำหรับทุกคน' THEN 2
@@ -164,6 +172,11 @@ function homepage_load_learning_data(bool $preview): array
     $attempts = $user ? latest_user_attempts_by_course((int) $user['id']) : session_guest_attempts();
     $certificates = $user ? user_certificate_attempts_by_course((int) $user['id']) : session_guest_attempts(true);
     $certificates = array_filter($certificates, static fn (array $row): bool => $row['status'] === 'passed' && !empty($row['certificate_code']));
+    $activeAttempts = array_intersect_key(
+        array_filter($attempts, static fn (array $row): bool => $row['status'] !== 'passed'),
+        array_flip(array_column($courses, 'id'))
+    );
+    $progressCounts = curriculum_progress_counts(array_keys($activeAttempts), $activeAttempts);
     $categoryCounts = array_fill_keys(array_keys($categories), 0);
     $statusCounts = array_fill_keys(array_keys($statuses), 0);
     $tracked = [];
@@ -175,7 +188,9 @@ function homepage_load_learning_data(bool $preview): array
         $course['attempt'] = $attempts[$id] ?? null;
         $course['certificate'] = $certificates[$id] ?? null;
         $course['status'] = homepage_course_status($course['attempt']);
-        $course['percent'] = $course['attempt'] ? attempt_progress_percent($course['attempt']) : 0;
+        $course['percent'] = $course['attempt']
+            ? attempt_progress_percent($course['attempt'], $progressCounts[$id] ?? null)
+            : 0;
         $categoryCounts[$course['category']]++;
         $statusCounts[$course['status']]++;
         $percentSum += $course['percent'];

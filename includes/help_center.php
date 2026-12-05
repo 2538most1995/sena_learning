@@ -5,30 +5,25 @@ require_once __DIR__ . '/helpers.php';
 
 function ensure_help_center_tables(): void
 {
-    static $ready = false;
-    if ($ready) {
-        return;
-    }
-
-    $pdo = db();
-    $existing = $pdo->query(
-        "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
-         AND TABLE_NAME IN ('help_center_categories', 'help_center_entries', 'help_center_assets', 'help_center_revisions')"
-    )->fetchColumn();
-    if ((int) $existing !== 4) {
-        $migration = file_get_contents(__DIR__ . '/../sql/help_center.sql');
-        if ($migration === false) {
-            throw new RuntimeException('ระบบไม่พบไฟล์ติดตั้งศูนย์ช่วยเหลือ');
-        }
-        foreach (explode(';', $migration) as $statement) {
-            if (trim($statement) !== '') {
-                $pdo->exec($statement);
+    ensure_database_migration('help-center-v1', static function (PDO $pdo): void {
+        $existing = $pdo->query(
+            "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
+             AND TABLE_NAME IN ('help_center_categories', 'help_center_entries', 'help_center_assets', 'help_center_revisions')"
+        )->fetchColumn();
+        if ((int) $existing !== 4) {
+            $migration = file_get_contents(__DIR__ . '/../sql/help_center.sql');
+            if ($migration === false) {
+                throw new RuntimeException('ระบบไม่พบไฟล์ติดตั้งศูนย์ช่วยเหลือ');
+            }
+            foreach (explode(';', $migration) as $statement) {
+                if (trim($statement) !== '') {
+                    $pdo->exec($statement);
+                }
             }
         }
-    }
 
-    help_seed_defaults($pdo);
-    $ready = true;
+        help_seed_defaults($pdo);
+    });
 }
 
 function help_audiences(): array
@@ -78,7 +73,7 @@ function help_entry_scope(?array $user, bool $includeDrafts): array
     return ["$entryScope AND $categoryScope", array_merge($entryParams, $categoryParams)];
 }
 
-function help_entries(?array $user, string $search = '', int $categoryId = 0, string $kind = '', bool $includeDrafts = false): array
+function help_entry_page(?array $user, string $search, int $categoryId, string $kind, int $page, bool $includeDrafts = false): array
 {
     ensure_help_center_tables();
     [$scope, $params] = help_entry_scope($user, $includeDrafts);
@@ -98,14 +93,33 @@ function help_entries(?array $user, string $search = '', int $categoryId = 0, st
         array_push($params, $term, $term, $term, $term);
     }
 
+    $pageSize = $includeDrafts ? 24 : 32;
+    $offset = (max(1, min($page, intdiv(PHP_INT_MAX, $pageSize))) - 1) * $pageSize;
+    $faqBody = $includeDrafts ? '' : ", CASE WHEN he.kind = 'faq' THEN he.body_html END AS body_html";
     $stmt = db()->prepare(
-        "SELECT he.*, hc.slug AS category_slug, hc.title AS category_title
-         FROM help_center_entries he JOIN help_center_categories hc ON hc.id = he.category_id
-         WHERE $scope ORDER BY hc.sort_order, hc.id, he.sort_order, he.id"
+        "SELECT he.id, he.slug, he.kind, he.title, he.summary, he.status, he.sort_order, hc.title AS category_title$faqBody
+         FROM (
+             SELECT he.id, hc.id AS category_id, hc.sort_order AS category_order, he.sort_order
+             FROM help_center_entries he JOIN help_center_categories hc ON hc.id = he.category_id
+             WHERE $scope ORDER BY hc.sort_order, hc.id, he.sort_order, he.id LIMIT ? OFFSET ?
+         ) page_rows
+         JOIN help_center_entries he ON he.id = page_rows.id
+         JOIN help_center_categories hc ON hc.id = page_rows.category_id
+         ORDER BY page_rows.category_order, page_rows.category_id, page_rows.sort_order, page_rows.id"
     );
-    $stmt->execute($params);
+    array_push($params, $pageSize + 1, $offset);
+    foreach ($params as $index => $value) {
+        $stmt->bindValue($index + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+    }
+    $stmt->execute();
 
-    return $stmt->fetchAll();
+    $rows = $stmt->fetchAll();
+    $hasNext = count($rows) > $pageSize;
+    if ($hasNext) {
+        array_pop($rows);
+    }
+
+    return ['rows' => $rows, 'has_next' => $hasNext];
 }
 
 function help_entry(int $id, ?array $user, bool $includeDrafts = false): ?array
@@ -125,7 +139,9 @@ function help_find_entry(int|string $key, ?array $user, bool $includeDrafts): ?a
     $condition = is_int($key) ? 'he.id = ?' : 'he.slug = ?';
     $params[] = $key;
     $stmt = db()->prepare(
-        "SELECT he.*, hc.slug AS category_slug, hc.title AS category_title
+        "SELECT he.id, he.category_id, he.slug, he.kind, he.title, he.summary, he.body_html, he.video_url,
+                he.audience, he.status, he.sort_order, he.version, he.created_at, he.updated_at,
+                hc.slug AS category_slug, hc.title AS category_title
          FROM help_center_entries he JOIN help_center_categories hc ON hc.id = he.category_id
          WHERE $scope AND $condition"
     );
@@ -156,7 +172,7 @@ function help_asset(int $id, ?array $user, bool $includeDrafts = false): ?array
     [$scope, $params] = help_entry_scope($user, $includeDrafts);
     $params[] = $id;
     $stmt = db()->prepare(
-        "SELECT ha.* FROM help_center_assets ha
+        "SELECT ha.kind, ha.file_name, ha.mime, ha.data FROM help_center_assets ha
          JOIN help_center_entries he ON he.id = ha.entry_id
          JOIN help_center_categories hc ON hc.id = he.category_id
          WHERE $scope AND ha.id = ?"
@@ -633,12 +649,25 @@ function help_revisions(string $kind, int $id): array
         return [];
     }
     $stmt = db()->prepare(
-        'SELECT id, entity_kind, entity_id, version, action, actor_name, created_at, snapshot
+        'SELECT version, action, actor_name, created_at
          FROM help_center_revisions WHERE entity_kind = ? AND entity_id = ? ORDER BY version DESC LIMIT 50'
     );
     $stmt->execute([$kind, $id]);
 
     return $stmt->fetchAll();
+}
+
+function help_revision_snapshot(string $kind, int $id, int $version): array
+{
+    ensure_help_center_tables();
+    if (!current_admin() || !in_array($kind, ['entry', 'category'], true)) {
+        return [];
+    }
+    $stmt = db()->prepare('SELECT snapshot FROM help_center_revisions WHERE entity_kind = ? AND entity_id = ? AND version = ?');
+    $stmt->execute([$kind, $id, $version]);
+    $snapshot = json_decode((string) $stmt->fetchColumn(), true);
+
+    return is_array($snapshot) ? $snapshot : [];
 }
 
 function help_recent_revisions(int $limit = 20): array
@@ -648,8 +677,8 @@ function help_recent_revisions(int $limit = 20): array
         return [];
     }
     $stmt = db()->prepare(
-        'SELECT id, entity_kind, entity_id, version, action, actor_name, created_at, snapshot
-         FROM help_center_revisions ORDER BY id DESC LIMIT ?'
+        "SELECT entity_kind, entity_id, action, actor_name, created_at, JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.title')) AS title
+         FROM help_center_revisions ORDER BY id DESC LIMIT ?"
     );
     $stmt->bindValue(1, max(1, min($limit, 50)), PDO::PARAM_INT);
     $stmt->execute();

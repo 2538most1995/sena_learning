@@ -3,13 +3,12 @@ declare(strict_types=1);
 
 function ensure_tambon_admin_schema(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
-
     ensure_users_table();
-    $pdo = db();
+    ensure_database_migration('tambon-admin-v1', 'migrate_tambon_admin_storage');
+}
+
+function migrate_tambon_admin_storage(PDO $pdo): void
+{
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS tambon_areas (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -35,7 +34,6 @@ function ensure_tambon_admin_schema(): void
         }
     }
 
-    $checked = true;
 }
 
 function course_manager_dashboard(?array $user): ?string

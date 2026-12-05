@@ -135,28 +135,46 @@ if ($levelFilter !== '') {
     $params[] = $levelFilter;
 }
 
-$sql = 'SELECT u.*,
-            COUNT(DISTINCT a.course_id) AS learned_course_count,
+$learned = 'SELECT 1 FROM attempts p WHERE p.user_id = u.id';
+$passed = $learned . ' AND p.status = "passed"';
+$issued = $passed . ' AND p.certificate_code IS NOT NULL AND p.certificate_code <> ""';
+$progressCondition = match ($progressFilter) {
+    'started' => "EXISTS ($learned)",
+    'passed' => "EXISTS ($passed)",
+    'certificate' => "EXISTS ($issued)",
+    'not_started' => "NOT EXISTS ($learned)",
+    default => '',
+};
+if ($progressCondition !== '') {
+    $conditions[] = $progressCondition;
+}
+$where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
+$count = db()->prepare('SELECT COUNT(*) FROM users u' . $where);
+$count->execute($params);
+$userTotal = (int) $count->fetchColumn();
+$userPageSize = 50;
+$userPageCount = max(1, (int) ceil($userTotal / $userPageSize));
+$userPage = min(max(1, get_int('page', 1)), $userPageCount);
+$userOffset = ($userPage - 1) * $userPageSize;
+
+$stmt = db()->prepare(
+    'SELECT u.id, u.user_type, u.role, u.tambon_id, u.display_name, u.email, u.username,
+            u.google_id, u.student_id, u.skr_class_name, u.skr_level_name, page.learned_course_count,
             COUNT(DISTINCT CASE WHEN a.status = "passed" THEN a.course_id END) AS completed_course_count,
-            COUNT(DISTINCT CASE WHEN a.status = "passed" AND a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN a.course_id END) AS certificate_count,
-            MAX(a.updated_at) AS latest_learning_at
-        FROM users u
-        LEFT JOIN attempts a ON a.user_id = u.id';
-if ($conditions) {
-    $sql .= ' WHERE ' . implode(' AND ', $conditions);
-}
-$sql .= ' GROUP BY u.id';
-if ($progressFilter === 'started') {
-    $sql .= ' HAVING COUNT(DISTINCT a.course_id) > 0';
-} elseif ($progressFilter === 'passed') {
-    $sql .= ' HAVING COUNT(DISTINCT CASE WHEN a.status = "passed" THEN a.course_id END) > 0';
-} elseif ($progressFilter === 'certificate') {
-    $sql .= ' HAVING COUNT(DISTINCT CASE WHEN a.status = "passed" AND a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN a.course_id END) > 0';
-} elseif ($progressFilter === 'not_started') {
-    $sql .= ' HAVING COUNT(DISTINCT a.course_id) = 0';
-}
-$sql .= ' ORDER BY learned_course_count DESC, u.created_at DESC, u.id DESC';
-$stmt = db()->prepare($sql);
+            COUNT(DISTINCT CASE WHEN a.status = "passed" AND a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN a.course_id END) AS certificate_count
+     FROM (
+         SELECT u.id, u.created_at, COUNT(DISTINCT a.course_id) AS learned_course_count
+         FROM users u
+         LEFT JOIN attempts a ON a.user_id = u.id' . $where . '
+         GROUP BY u.id
+         ORDER BY learned_course_count DESC, u.created_at DESC, u.id DESC
+         LIMIT ' . $userPageSize . ' OFFSET ' . $userOffset . '
+     ) page
+     INNER JOIN users u ON u.id = page.id
+     LEFT JOIN attempts a ON a.user_id = u.id
+     GROUP BY page.id, page.created_at, page.learned_course_count, u.id
+     ORDER BY page.learned_course_count DESC, page.created_at DESC, page.id DESC'
+);
 $stmt->execute($params);
 $users = $stmt->fetchAll();
 
@@ -168,6 +186,7 @@ $activeFilters = [
     'progress' => $progressFilter,
 ];
 $hasActiveFilters = count(array_filter($activeFilters, static fn ($value): bool => (string) $value !== '')) > 0;
+$userListParams = $activeFilters + ($userPage > 1 ? ['page' => $userPage] : []);
 
 function admin_users_url(array $params = []): string
 {
@@ -233,7 +252,7 @@ $selectedUser = null;
 $selectedUserCourses = [];
 if ($viewUserId > 0) {
     $selectedUserStmt = db()->prepare(
-        'SELECT u.*,
+        'SELECT u.id, u.display_name, u.user_type, u.email, u.google_id, u.student_id, u.skr_class_name, u.skr_level_name,
                 COUNT(DISTINCT a.course_id) AS learned_course_count,
                 COUNT(DISTINCT CASE WHEN a.status = "passed" THEN a.course_id END) AS completed_course_count,
                 COUNT(DISTINCT CASE WHEN a.status = "passed" AND a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN a.course_id END) AS certificate_count
@@ -247,7 +266,8 @@ if ($viewUserId > 0) {
 
     if ($selectedUser) {
         $selectedCoursesStmt = db()->prepare(
-            'SELECT a.*, c.title AS course_title, c.category AS course_category
+            'SELECT a.course_id, a.certificate_code, a.status, a.post_score, a.post_total, a.updated_at,
+                    c.title AS course_title, c.category AS course_category
              FROM attempts a
              INNER JOIN courses c ON c.id = a.course_id
              WHERE a.user_id = ?
@@ -261,7 +281,7 @@ if ($viewUserId > 0) {
                 a.id DESC'
         );
         $selectedCoursesStmt->execute([$viewUserId]);
-        foreach ($selectedCoursesStmt->fetchAll() as $courseAttempt) {
+        while ($courseAttempt = $selectedCoursesStmt->fetch()) {
             $courseId = (int) $courseAttempt['course_id'];
             if (!isset($selectedUserCourses[$courseId])) {
                 $selectedUserCourses[$courseId] = $courseAttempt;
@@ -426,7 +446,10 @@ render_header('จัดการผู้ใช้', 'admin');
         </div>
     </form>
 
-    <p class="admin-user-result-summary" role="status">พบ <strong><?= count($users) ?></strong> คน<?= $hasActiveFilters ? ' ตามตัวกรองที่เลือก' : '' ?></p>
+    <p class="admin-user-result-summary" role="status">
+        พบ <strong><?= $userTotal ?></strong> คน<?= $hasActiveFilters ? ' ตามตัวกรองที่เลือก' : '' ?>
+        <?php if ($userPageCount > 1): ?> · แสดง <?= $userOffset + 1 ?>–<?= $userOffset + count($users) ?><?php endif; ?>
+    </p>
 
     <?php if ($selectedUser): ?>
         <section id="learner-detail" class="admin-user-detail-card" aria-labelledby="learner-detail-heading">
@@ -443,7 +466,7 @@ render_header('จัดการผู้ใช้', 'admin');
                         <p>กลุ่มเรียน <?= e((string) ($selectedUser['skr_class_name'] ?: '-')) ?> · ระดับ <?= e((string) ($selectedUser['skr_level_name'] ?: '-')) ?></p>
                     <?php endif; ?>
                 </div>
-                <a href="<?= e(admin_users_url($activeFilters)) ?>#learner-list">ปิดรายละเอียด</a>
+                <a href="<?= e(admin_users_url($userListParams)) ?>#learner-list">ปิดรายละเอียด</a>
             </div>
             <div class="admin-user-detail-metrics" aria-label="สรุปผลการเรียน">
                 <div><span>หลักสูตรที่เริ่ม</span><strong><?= (int) $selectedUser['learned_course_count'] ?></strong><small>หลักสูตรไม่ซ้ำ</small></div>
@@ -527,7 +550,7 @@ render_header('จัดการผู้ใช้', 'admin');
                                 <span><strong><?= (int) $user['completed_course_count'] ?></strong> จบและผ่าน</span>
                                 <span><strong><?= (int) $user['certificate_count'] ?></strong> เกียรติบัตร</span>
                             </div>
-                            <a class="admin-user-detail-link" href="<?= e(admin_users_url(array_merge($activeFilters, ['view_user' => (int) $user['id']]))) ?>#learner-detail">ดูประวัติรายคน</a>
+                            <a class="admin-user-detail-link" href="<?= e(admin_users_url($userListParams + ['view_user' => (int) $user['id']])) ?>#learner-detail">ดูประวัติรายคน</a>
                         </td>
                         <td>
                             <?php if ($user['role'] !== 'learner'): ?>
@@ -561,5 +584,16 @@ render_header('จัดการผู้ใช้', 'admin');
             </table>
         </div>
     </div>
+    <?php if ($userPageCount > 1): ?>
+        <nav class="mt-4 flex flex-wrap items-center gap-4 text-sm" aria-label="หน้าแสดงบัญชีผู้เรียน">
+            <?php if ($userPage > 1): ?>
+                <a class="font-bold text-sea" rel="prev" href="<?= e(admin_users_url($activeFilters + ['page' => $userPage - 1])) ?>#learner-list">← หน้าก่อนหน้า</a>
+            <?php endif; ?>
+            <span>หน้า <?= $userPage ?> / <?= $userPageCount ?></span>
+            <?php if ($userPage < $userPageCount): ?>
+                <a class="font-bold text-sea" rel="next" href="<?= e(admin_users_url($activeFilters + ['page' => $userPage + 1])) ?>#learner-list">หน้าถัดไป →</a>
+            <?php endif; ?>
+        </nav>
+    <?php endif; ?>
 </section>
 <?php render_footer(); ?>

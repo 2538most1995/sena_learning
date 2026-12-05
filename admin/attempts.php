@@ -143,36 +143,23 @@ if (!in_array($certificateFilter, ['', 'issued', 'none'], true)) {
     $certificateFilter = '';
 }
 
-$courseSummaryStmt = db()->query(
-    'SELECT c.id, c.title, c.description, c.category, c.is_published,
-            COUNT(a.id) AS attempt_count,
-            COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "") THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS general_count,
-            COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND u.google_id IS NOT NULL AND u.google_id <> "" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS google_count,
-            COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "student" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS student_count,
-            SUM(CASE WHEN a.status = "passed" THEN 1 ELSE 0 END) AS passed_count,
-            SUM(CASE WHEN a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN 1 ELSE 0 END) AS certificate_count,
-            MAX(a.created_at) AS latest_attempt_at
-     FROM courses c
-     LEFT JOIN attempts a ON a.course_id = c.id
-     LEFT JOIN users u ON u.id = a.user_id
-     GROUP BY c.id
-     ORDER BY latest_attempt_at DESC, c.created_at DESC, c.id DESC'
-);
-$courseSummaries = $courseSummaryStmt->fetchAll();
-
 $selectedCourse = null;
 $attempts = [];
+$attemptTotal = 0;
+$attemptPage = max(1, get_int('page', 1));
+$attemptPageSize = 50;
+$attemptPageCount = 1;
 $audienceCounts = ['general' => 0, 'google' => 0, 'student' => 0];
 $studentGroups = [];
 $groupOptions = [];
 $levelOptions = [];
 
 if ($courseId > 0) {
-    $courseStmt = db()->prepare('SELECT * FROM courses WHERE id = ?');
+    $courseStmt = db()->prepare('SELECT id, title FROM courses WHERE id = ?');
     $courseStmt->execute([$courseId]);
     $selectedCourse = $courseStmt->fetch() ?: null;
 
-    if ($selectedCourse) {
+    if ($selectedCourse && in_array($audience, ['all', 'student'], true)) {
         $studentOptionStmt = db()->prepare(
             'SELECT DISTINCT u.skr_class_name, u.skr_group_code, u.skr_level, u.skr_level_name
              FROM attempts a
@@ -204,11 +191,12 @@ if ($courseId > 0) {
         if (!isset($levelOptions[$levelFilter])) {
             $levelFilter = '';
         }
-        if ($audience === 'general' || $audience === 'google') {
-            $groupFilter = '';
-            $levelFilter = '';
-        }
+    } else {
+        $groupFilter = '';
+        $levelFilter = '';
+    }
 
+    if ($selectedCourse) {
         $countStmt = db()->prepare(
             'SELECT CASE
                         WHEN COALESCE(u.user_type, "general") = "student" THEN "student"
@@ -229,34 +217,28 @@ if ($courseId > 0) {
             }
         }
 
-        $where = [
-            'a.course_id = ?',
-            'NOT EXISTS (
-                SELECT 1
-                FROM attempts preferred_attempt
-                WHERE preferred_attempt.course_id = a.course_id
-                  AND (
-                    (a.user_id IS NOT NULL AND preferred_attempt.user_id = a.user_id)
-                    OR (
-                        a.user_id IS NULL AND preferred_attempt.user_id IS NULL
-                        AND TRIM(preferred_attempt.learner_name) = TRIM(a.learner_name)
-                    )
-                  )
-                  AND (
-                    (CASE WHEN preferred_attempt.status = "passed" AND preferred_attempt.certificate_code IS NOT NULL AND preferred_attempt.certificate_code <> "" THEN 1 ELSE 0 END)
-                        > (CASE WHEN a.status = "passed" AND a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN 1 ELSE 0 END)
-                    OR (
-                        (CASE WHEN preferred_attempt.status = "passed" AND preferred_attempt.certificate_code IS NOT NULL AND preferred_attempt.certificate_code <> "" THEN 1 ELSE 0 END)
-                            = (CASE WHEN a.status = "passed" AND a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN 1 ELSE 0 END)
-                        AND (
-                            preferred_attempt.created_at > a.created_at
-                            OR (preferred_attempt.created_at = a.created_at AND preferred_attempt.id > a.id)
-                        )
-                    )
-                  )
-            )',
-        ];
-        $params = [$courseId];
+        $certificatePriority = static fn (string $alias): string => "($alias.status = 'passed'
+            AND $alias.certificate_code IS NOT NULL AND $alias.certificate_code <> '')";
+        $storedPriority = $certificatePriority('p');
+        $currentPriority = $certificatePriority('a');
+        // Fixed-width keys compare by certificate, creation date, then UNSIGNED INT id.
+        // Legacy NULL dates could not be superseded by a date and retain that behavior.
+        $from = "FROM (
+                    SELECT p.user_id, IF(p.user_id IS NULL, TRIM(p.learner_name), NULL) AS guest_name,
+                           MAX($storedPriority) AS certificate_priority,
+                           MAX(CONCAT($storedPriority, DATE_FORMAT(p.created_at, '%Y%m%d%H%i%s'), LPAD(p.id, 10, '0'))) AS dated_priority
+                    FROM attempts p
+                    WHERE p.course_id = ?
+                    GROUP BY p.user_id, guest_name
+                 ) preferred
+                 INNER JOIN attempts a ON a.course_id = ?
+                    AND a.user_id <=> preferred.user_id
+                    AND IF(a.user_id IS NULL, TRIM(a.learner_name), NULL) <=> preferred.guest_name
+                    AND $currentPriority = preferred.certificate_priority
+                    AND (a.created_at IS NULL OR a.id = CAST(RIGHT(preferred.dated_priority, 10) AS UNSIGNED))
+                 LEFT JOIN users u ON u.id = a.user_id";
+        $where = [];
+        $params = [$courseId, $courseId];
         if ($audience === 'student') {
             $where[] = 'COALESCE(u.user_type, "general") = "student"';
         } elseif ($audience === 'google') {
@@ -289,22 +271,30 @@ if ($courseId > 0) {
             $where[] = '(a.status <> "passed" OR a.certificate_code IS NULL OR a.certificate_code = "")';
         }
 
+        $matching = $from . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
+        $attemptCount = db()->prepare('SELECT COUNT(*) ' . $matching);
+        $attemptCount->execute($params);
+        $attemptTotal = (int) $attemptCount->fetchColumn();
+        $attemptPageCount = max(1, (int) ceil($attemptTotal / $attemptPageSize));
+        $attemptPage = min($attemptPage, $attemptPageCount);
+        $attemptOffset = ($attemptPage - 1) * $attemptPageSize;
+
         $attemptStmt = db()->prepare(
-            'SELECT a.*,
+            'SELECT a.id, a.learner_name, a.pre_score, a.pre_total, a.post_score, a.post_total,
+                    a.status, a.certificate_code, a.created_at,
                     CASE
                         WHEN COALESCE(u.user_type, "general") = "student" THEN "student"
                         WHEN u.google_id IS NOT NULL AND u.google_id <> "" THEN "google"
                         ELSE "general"
                     END AS learner_category,
-                    COALESCE(u.user_type, "general") AS user_type, u.display_name, u.email, u.student_id, u.google_id,
+                    u.display_name, u.email, u.student_id,
                     u.skr_group_code, u.skr_class_name, u.skr_district_name, u.skr_level, u.skr_level_name
-             FROM attempts a
-             LEFT JOIN users u ON u.id = a.user_id
-             WHERE ' . implode(' AND ', $where) . '
+             ' . $matching . '
              ORDER BY
                 COALESCE(NULLIF(u.skr_class_name, ""), NULLIF(u.skr_group_code, ""), "ไม่ระบุกลุ่มเรียน") ASC,
                 COALESCE(NULLIF(u.display_name, ""), a.learner_name) ASC,
-                a.created_at DESC'
+                a.created_at DESC, a.id DESC
+             LIMIT ' . $attemptPageSize . ' OFFSET ' . $attemptOffset
         );
         $attemptStmt->execute($params);
         $attempts = $attemptStmt->fetchAll();
@@ -315,6 +305,22 @@ if ($courseId > 0) {
             }
         }
     }
+}
+
+if (!$selectedCourse) {
+    $courseSummaries = db()->query(
+        'SELECT c.id, c.title, c.description, c.category,
+                COUNT(a.id) AS attempt_count,
+                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "") THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS general_count,
+                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND u.google_id IS NOT NULL AND u.google_id <> "" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS google_count,
+                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "student" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS student_count,
+                SUM(CASE WHEN a.status = "passed" THEN 1 ELSE 0 END) AS passed_count
+         FROM courses c
+         LEFT JOIN attempts a ON a.course_id = c.id
+         LEFT JOIN users u ON u.id = a.user_id
+         GROUP BY c.id
+         ORDER BY MAX(a.created_at) DESC, c.created_at DESC, c.id DESC'
+    )->fetchAll();
 }
 
 $activeFilters = [
@@ -441,7 +447,8 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
         </form>
 
         <p class="attempt-result-summary" role="status">
-            พบ <strong><?= count($attempts) ?></strong> คน<?= $hasActiveFilters ? ' ตามตัวกรองที่เลือก' : '' ?>
+            พบ <strong><?= $attemptTotal ?></strong> คน<?= $hasActiveFilters ? ' ตามตัวกรองที่เลือก' : '' ?>
+            <?php if ($attemptPageCount > 1): ?> · แสดง <?= $attemptOffset + 1 ?>–<?= $attemptOffset + count($attempts) ?><?php endif; ?>
         </p>
 
         <?php if ($audience === 'student'): ?>
@@ -453,7 +460,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                                 <span>กลุ่มเรียน</span>
                                 <h2><?= e((string) $groupName) ?></h2>
                             </div>
-                            <strong><?= count($groupAttempts) ?> คน</strong>
+                            <strong><?= count($groupAttempts) ?> คน<?= $attemptPageCount > 1 ? ' ในหน้านี้' : '' ?></strong>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="attempt-table">
@@ -503,7 +510,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                         <span>ประเภทผู้เรียน</span>
                         <h2><?= $audience === 'google' ? 'ประชาชน (เข้าสู่ระบบด้วย Google)' : 'ประชาชนทั่วไป' ?></h2>
                     </div>
-                    <strong><?= count($attempts) ?> คน</strong>
+                    <strong><?= count($attempts) ?> คน<?= $attemptPageCount > 1 ? ' ในหน้านี้' : '' ?></strong>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="attempt-table">
@@ -544,7 +551,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                         <span>ผู้เรียนในหลักสูตร</span>
                         <h2>ทุกประเภทผู้เรียน</h2>
                     </div>
-                    <strong><?= count($attempts) ?> คน</strong>
+                    <strong><?= count($attempts) ?> คน<?= $attemptPageCount > 1 ? ' ในหน้านี้' : '' ?></strong>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="attempt-table attempt-table-all">
@@ -583,6 +590,17 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                     </table>
                 </div>
             </div>
+        <?php endif; ?>
+        <?php if ($attemptPageCount > 1): ?>
+            <nav class="mt-4 flex flex-wrap items-center gap-4 text-sm" aria-label="หน้าแสดงผู้เรียนในหลักสูตร">
+                <?php if ($attemptPage > 1): ?>
+                    <a class="font-bold text-sea" rel="prev" href="<?= e(admin_attempt_filter_url($courseId, $audience, $activeFilters + ['page' => $attemptPage - 1])) ?>">← หน้าก่อนหน้า</a>
+                <?php endif; ?>
+                <span>หน้า <?= $attemptPage ?> / <?= $attemptPageCount ?></span>
+                <?php if ($attemptPage < $attemptPageCount): ?>
+                    <a class="font-bold text-sea" rel="next" href="<?= e(admin_attempt_filter_url($courseId, $audience, $activeFilters + ['page' => $attemptPage + 1])) ?>">หน้าถัดไป →</a>
+                <?php endif; ?>
+            </nav>
         <?php endif; ?>
     <?php endif; ?>
 </section>

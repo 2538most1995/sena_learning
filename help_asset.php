@@ -4,6 +4,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/help_center.php';
 
 $user = current_user();
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $preview = ($user['role'] ?? '') === 'admin' && ($_GET['preview'] ?? '') === '1';
 header('Cache-Control: private, no-store');

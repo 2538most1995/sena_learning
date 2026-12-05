@@ -265,6 +265,7 @@ Treat uploaded files as user data. Test uploads must be removed after verificati
 - Certificate designer export libraries load from CDN.
 - New installations provision their first administrator from an existing account via the CLI.
 - Some migrations are applied lazily by `ensure_*()` helpers for compatibility with an existing local database.
+- Versioned migrations in `sena_schema_migrations` record completed schema updates. A named database lock serializes first runs with the same migration key. Curriculum maintenance checks only courses with missing sections or unlinked lessons after setup.
 - Browser automation may block local URLs. Use route-level HTTP checks when in-app visual QA is unavailable and report the limitation.
 
 ## SDL School student authentication

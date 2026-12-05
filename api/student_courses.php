@@ -160,20 +160,18 @@ $progressTotal = 0;
 $startedCount = 0;
 $passedCount = 0;
 $inProgressCount = 0;
+if ($passedOnly) {
+    $courses = array_filter($courses, static fn (array $course): bool => isset($certificateAttempts[(int) $course['id']]));
+}
+$progressCounts = curriculum_progress_counts(array_column($courses, 'id'), $latestAttempts);
 
 foreach ($courses as $course) {
     $courseId = (int) $course['id'];
     $attempt = $latestAttempts[$courseId] ?? null;
     $certificateAttempt = $certificateAttempts[$courseId] ?? null;
 
-    if ($passedOnly && !$certificateAttempt) {
-        continue;
-    }
-
-    $summary = $attempt
-        ? curriculum_summary($attempt)
-        : ['required' => count(curriculum_items($courseId, 0)), 'completed' => 0];
-    $progressPercent = $attempt ? attempt_progress_percent($attempt) : 0;
+    $summary = $progressCounts[$courseId];
+    $progressPercent = $attempt ? attempt_progress_percent($attempt, $summary) : 0;
     $certificate = api_certificate_payload($certificateAttempt);
     $isPassed = $certificate !== null;
     $status = api_attempt_status($attempt);

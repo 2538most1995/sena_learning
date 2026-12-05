@@ -81,15 +81,21 @@ $search = mb_substr(trim(help_cms_input($_GET, 'q')), 0, 150);
 $categoryId = max(0, (int) help_cms_input($_GET, 'category'));
 $kind = help_cms_input($_GET, 'kind');
 $kind = in_array($kind, ['article', 'faq'], true) ? $kind : '';
+$page = $tab === 'entries' ? (filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1) : 1;
 $categories = help_categories($admin, true);
 $categoriesById = array_column($categories, null, 'id');
 $audiences = help_audiences();
 $statuses = ['draft' => 'ฉบับร่าง', 'published' => 'เผยแพร่แล้ว'];
 $kinds = ['article' => 'บทความ', 'faq' => 'คำถามที่พบบ่อย'];
-$records = $tab === 'categories'
-    ? array_filter($categories, static fn (array $row): bool =>
-        $search === '' || mb_stripos($row['title'] . ' ' . ($row['description'] ?? ''), $search) !== false)
-    : help_entries($admin, $search, $categoryId, $kind, true);
+if ($tab === 'categories') {
+    $records = array_filter($categories, static fn (array $row): bool =>
+        $search === '' || mb_stripos($row['title'] . ' ' . ($row['description'] ?? ''), $search) !== false);
+    $hasNextPage = false;
+} else {
+    $entryPage = help_entry_page($admin, $search, $categoryId, $kind, $page, true);
+    $records = $entryPage['rows'];
+    $hasNextPage = $entryPage['has_next'];
+}
 $selected = $selectedId > 0
     ? ($tab === 'categories' ? ($categoriesById[$selectedId] ?? null) : help_entry($selectedId, $admin, true))
     : null;
@@ -118,13 +124,19 @@ if ($submitted !== null) {
 
 $editing = $creating || $selected !== null;
 $assets = $selected && $tab === 'entries' ? help_assets($selectedId, $admin, true) : [];
-$history = $selected ? help_revisions($tab === 'categories' ? 'category' : 'entry', $selectedId) : [];
+$entityKind = $tab === 'categories' ? 'category' : 'entry';
+$history = $selected ? help_revisions($entityKind, $selectedId) : [];
+$revisionVersion = filter_input(INPUT_GET, 'revision', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+$snapshot = in_array($revisionVersion, array_map('intval', array_column($history, 'version')), true)
+    ? help_revision_snapshot($entityKind, $selectedId, $revisionVersion)
+    : [];
 $recent = !$editing ? help_recent_revisions(12) : [];
 $historyActions = [
     'create' => 'สร้าง', 'update' => 'ปรับปรุง', 'publish' => 'เผยแพร่',
     'unpublish' => 'นำกลับเป็นฉบับร่าง', 'delete' => 'ลบ', 'seed' => 'เพิ่มคู่มือเริ่มต้น',
 ];
-$listQuery = ['tab' => $tab] + array_filter(['q' => $search, 'category' => $categoryId, 'kind' => $kind]);
+$filters = ['tab' => $tab] + array_filter(['q' => $search, 'category' => $categoryId, 'kind' => $kind], static fn (string|int $value): bool => $value !== '' && $value !== 0);
+$listQuery = $filters + ($page > 1 ? ['page' => $page] : []);
 $tabLabel = $tab === 'categories' ? 'หมวดหมู่' : 'บทความและ FAQ';
 $canCreate = $tab === 'categories' || $categories !== [];
 
@@ -186,7 +198,7 @@ render_header('จัดการศูนย์ช่วยเหลือ', 'a
                     </div>
                 <?php endif; ?>
                 <div class="help-cms-filter-summary">
-                    <span><?= count($records) ?> รายการ</span>
+                    <span><?= count($records) ?> รายการ<?= $tab === 'entries' ? ' ในหน้านี้' : '' ?></span>
                     <?php if (count($listQuery) > 1): ?>
                         <a href="<?= e(help_cms_url(['tab' => $tab])) ?>">ล้างตัวกรอง</a>
                     <?php endif; ?>
@@ -212,6 +224,17 @@ render_header('จัดการศูนย์ช่วยเหลือ', 'a
             <?php else: ?>
                 <p class="help-cms-empty-text"><?= $search !== '' || $categoryId || $kind !== '' ? 'ไม่พบรายการตามตัวกรอง' : 'ยังไม่มีรายการในส่วนนี้' ?></p>
             <?php endif; ?>
+            <?php if ($page > 1 || $hasNextPage): ?>
+                <nav class="help-cms-panel-head" aria-label="เปลี่ยนหน้ารายการเนื้อหา">
+                    <?php if ($page > 1): ?>
+                        <a class="help-cms-button is-outline" rel="prev" href="<?= e(help_cms_url($filters + ['page' => $page - 1])) ?>">ก่อนหน้า</a>
+                    <?php endif; ?>
+                    <span aria-current="page">หน้า <?= $page ?></span>
+                    <?php if ($hasNextPage): ?>
+                        <a class="help-cms-button is-outline" rel="next" href="<?= e(help_cms_url($filters + ['page' => $page + 1])) ?>">ถัดไป</a>
+                    <?php endif; ?>
+                </nav>
+            <?php endif; ?>
         </aside>
 
         <div class="help-cms-main" id="help-cms-editor">
@@ -229,8 +252,7 @@ render_header('จัดการศูนย์ช่วยเหลือ', 'a
                         <h2 id="help-cms-recent-title"><?= admin_workspace_icon('history') ?> การเปลี่ยนแปลงล่าสุด</h2>
                         <ol>
                             <?php foreach ($recent as $revision):
-                                $snapshot = json_decode((string) $revision['snapshot'], true);
-                                $label = help_cms_input(is_array($snapshot) ? $snapshot : [], 'title', 'รายการศูนย์ช่วยเหลือ');
+                                $label = help_cms_input($revision, 'title', 'รายการศูนย์ช่วยเหลือ');
                                 $revisionTab = $revision['entity_kind'] === 'category' ? 'categories' : 'entries';
                                 ?>
                                 <li class="help-cms-recent-row">
@@ -399,23 +421,27 @@ render_header('จัดการศูนย์ช่วยเหลือ', 'a
                         <?php if ($history): ?>
                             <ol>
                                 <?php foreach ($history as $revision):
-                                    $snapshot = json_decode((string) ($revision['snapshot'] ?? ''), true);
-                                    $snapshot = is_array($snapshot) ? $snapshot : [];
+                                    $version = (int) $revision['version'];
+                                    $opened = $version === $revisionVersion && $snapshot !== [];
                                     ?>
                                     <li>
-                                        <details>
+                                        <details<?= $opened ? ' open' : '' ?>>
                                             <summary>
-                                                <strong>ฉบับ <?= (int) $revision['version'] ?> · <?= e($historyActions[$revision['action']] ?? $revision['action']) ?></strong>
+                                                <strong>ฉบับ <?= $version ?> · <?= e($historyActions[$revision['action']] ?? $revision['action']) ?></strong>
                                                 <span><?= e((string) $revision['created_at']) ?> · <?= e($revision['actor_name'] ?: 'ระบบ') ?></span>
                                             </summary>
-                                            <dl>
-                                                <dt>ชื่อ</dt><dd><?= e(help_cms_input($snapshot, 'title', (string) $selected['title'])) ?></dd>
-                                                <dt>สถานะ</dt><dd><?= e($statuses[$snapshot['status'] ?? ''] ?? help_cms_input($snapshot, 'status', '—')) ?></dd>
-                                                <dt>กลุ่มผู้อ่าน</dt><dd><?= e($audiences[$snapshot['audience'] ?? ''] ?? '—') ?></dd>
-                                                <?php if (!empty($snapshot['body_html'])): ?>
-                                                    <dt>เนื้อหา</dt><dd><?= e(trim(strip_tags((string) $snapshot['body_html']))) ?></dd>
-                                                <?php endif; ?>
-                                            </dl>
+                                            <?php if ($opened): ?>
+                                                <dl>
+                                                    <dt>ชื่อ</dt><dd><?= e(help_cms_input($snapshot, 'title', (string) $selected['title'])) ?></dd>
+                                                    <dt>สถานะ</dt><dd><?= e($statuses[$snapshot['status'] ?? ''] ?? help_cms_input($snapshot, 'status', '—')) ?></dd>
+                                                    <dt>กลุ่มผู้อ่าน</dt><dd><?= e($audiences[$snapshot['audience'] ?? ''] ?? '—') ?></dd>
+                                                    <?php if (!empty($snapshot['body_html'])): ?>
+                                                        <dt>เนื้อหา</dt><dd><?= e(trim(strip_tags((string) $snapshot['body_html']))) ?></dd>
+                                                    <?php endif; ?>
+                                                </dl>
+                                            <?php else: ?>
+                                                <a class="help-cms-button is-outline" href="<?= e(help_cms_url($listQuery + ['id' => $selectedId, 'revision' => $version])) ?>#help-cms-history-title">อ่านรายละเอียดฉบับ <?= $version ?></a>
+                                            <?php endif; ?>
                                         </details>
                                     </li>
                                 <?php endforeach; ?>

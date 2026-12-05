@@ -18,6 +18,7 @@ $query = is_string($query) ? mb_substr(trim($query), 0, 150, 'UTF-8') : '';
 $categoryId = filter_input(INPUT_GET, 'category', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $kind = $_GET['type'] ?? '';
 $kind = in_array($kind, ['article', 'faq'], true) ? $kind : '';
+$page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
 $isAdmin = ($user['role'] ?? '') === 'admin';
 $preview = $isAdmin && ($_GET['preview'] ?? '') === '1';
 $entry = $article !== '' ? help_entry_by_slug($article, $user, $preview) : null;
@@ -34,10 +35,12 @@ if ($entry) {
     $updated = strtotime((string) $entry['updated_at']);
 } elseif (!$notFound) {
     $categories = help_categories($user);
-    $entries = help_entries($user, $query, $categoryId, $kind);
+    $entryPage = help_entry_page($user, $query, $categoryId, $kind, $page);
+    $entries = $entryPage['rows'];
+    $listQuery = array_filter(['q' => $query, 'category' => $categoryId, 'type' => $kind], static fn (string|int $value): bool => $value !== '' && $value !== 0);
     $articles = array_filter($entries, static fn (array $item): bool => $item['kind'] === 'article');
     $faqs = array_filter($entries, static fn (array $item): bool => $item['kind'] === 'faq');
-    $isOverview = $query === '' && $categoryId === 0 && $kind === '';
+    $isOverview = $listQuery === [] && $page === 1;
     $groupDefs = [
         'learner' => ['สำหรับผู้เรียน (นักศึกษา ศกร. และประชาชนทั่วไป)', 'ขั้นตอนการเข้าสู่ระบบ เลือกหลักสูตร ทำแบบทดสอบ และรับเกียรติบัตร', ['public', 'student', 'general']],
         'tambon_admin' => ['สำหรับครู / ผู้ดูแลระดับตำบล', 'คู่มือการเตรียมหลักสูตรฉบับร่างในพื้นที่ตำบลที่ได้รับมอบหมาย', ['tambon_admin']],
@@ -233,7 +236,7 @@ help_load_view_assets(true);
                     </nav>
                 <?php endif; ?>
             <?php else: ?>
-                <p class="hc-result-count">พบ <?= count($entries) ?> รายการ<?= $query !== '' ? ' สำหรับ “' . e($query) . '”' : '' ?> <a href="<?= e(help_url()) ?>">ล้างตัวกรอง</a></p>
+                <p class="hc-result-count">แสดง <?= count($entries) ?> รายการในหน้านี้<?= $query !== '' ? ' สำหรับ “' . e($query) . '”' : '' ?> <a href="<?= e(help_url()) ?>"><?= $listQuery ? 'ล้างตัวกรอง' : 'กลับไปหน้าแรกของคู่มือ' ?></a></p>
             <?php endif; ?>
 
             <?php if (!$entries): ?>
@@ -277,6 +280,17 @@ help_load_view_assets(true);
                         <?php endforeach; ?>
                     </div>
                 </section>
+            <?php endif; ?>
+            <?php if ($page > 1 || $entryPage['has_next']): ?>
+                <nav class="hc-hero-actions hc-section" aria-label="เปลี่ยนหน้ารายการคู่มือ">
+                    <?php if ($page > 1): ?>
+                        <a class="hc-button hc-button-outline" rel="prev" href="<?= e(help_url($listQuery + ['page' => $page - 1])) ?>">หน้าก่อนหน้า</a>
+                    <?php endif; ?>
+                    <span class="hc-button hc-button-plain" aria-current="page">หน้า <?= $page ?></span>
+                    <?php if ($entryPage['has_next']): ?>
+                        <a class="hc-button hc-button-outline" rel="next" href="<?= e(help_url($listQuery + ['page' => $page + 1])) ?>">หน้าถัดไป</a>
+                    <?php endif; ?>
+                </nav>
             <?php endif; ?>
             <?php render_help_tour(); ?>
         <?php endif; ?>
