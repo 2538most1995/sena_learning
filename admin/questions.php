@@ -6,6 +6,8 @@ require_admin();
 ensure_curriculum_tables();
 ensure_public_quiz_sharing_tables();
 
+const QUIZ_JSON_MAX_BYTES = 2 * 1024 * 1024;
+
 $courseId = get_int('course_id');
 $stmt = db()->prepare('SELECT * FROM courses WHERE id = ?');
 $stmt->execute([$courseId]);
@@ -13,6 +15,20 @@ $course = $stmt->fetch();
 if (!$course) {
     flash('ไม่พบหลักสูตร', 'error');
     redirect('index.php');
+}
+
+$exampleJson = json_encode([[
+    'type' => 'single_choice',
+    'prompt' => 'ข้อใดคือเป้าหมายของบทเรียนนี้',
+    'choices' => ['ทบทวนความเข้าใจ', 'ลบข้อมูล', 'ปิดหลักสูตร'],
+    'answers' => ['ทบทวนความเข้าใจ'],
+    'explanation' => 'ชุดข้อสอบใช้ทบทวนความเข้าใจของผู้เรียน',
+]], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+if (($_GET['download'] ?? '') === 'json_example') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Content-Disposition: attachment; filename="sena-question-example.json"');
+    echo $exampleJson;
+    exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -45,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$set) {
             throw new RuntimeException('ไม่พบชุดข้อสอบ');
         }
+        $ownerCourseId = (int) $set['course_id'];
 
         if ($action === 'save_share') {
             save_public_quiz_share($setId, [
@@ -70,17 +87,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('questions.php?course_id=' . $courseId);
         } elseif ($action === 'delete_question') {
             $questionId = (int) post('question_id');
-            $usageStmt = db()->prepare('SELECT COUNT(*) FROM quiz_set_questions WHERE question_id = ?');
-            $usageStmt->execute([$questionId]);
-            $usageCount = (int) $usageStmt->fetchColumn();
-            db()->prepare('DELETE FROM quiz_set_questions WHERE quiz_set_id = ? AND question_id = ?')
-                ->execute([$setId, $questionId]);
-            if ($usageCount <= 1) {
-                db()->prepare('DELETE FROM questions WHERE id = ?')->execute([$questionId]);
-                flash('ลบคำถามแล้ว');
-            } else {
-                flash('นำคำถามออกจากชุดแล้ว');
+            $unlink = db()->prepare('DELETE FROM quiz_set_questions WHERE quiz_set_id = ? AND question_id = ?');
+            $unlink->execute([$setId, $questionId]);
+            if ($unlink->rowCount() === 0) {
+                throw new RuntimeException('ไม่พบคำถามในชุดข้อสอบนี้');
             }
+            db()->prepare(
+                'DELETE FROM questions WHERE id = ?
+                 AND NOT EXISTS (SELECT 1 FROM quiz_set_questions WHERE question_id = ?)
+                 AND NOT EXISTS (SELECT 1 FROM question_progress WHERE question_id = ?)
+                 AND NOT EXISTS (SELECT 1 FROM public_quiz_answers WHERE question_id = ?)'
+            )->execute([$questionId, $questionId, $questionId, $questionId]);
+            flash('นำคำถามออกจากชุดแล้ว');
         } elseif ($action === 'import_excel') {
             if (empty($_FILES['excel_file']['tmp_name']) || !is_uploaded_file($_FILES['excel_file']['tmp_name'])) {
                 throw new RuntimeException('กรุณาเลือกไฟล์ Excel');
@@ -88,10 +106,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (strtolower(pathinfo($_FILES['excel_file']['name'], PATHINFO_EXTENSION)) !== 'xlsx') {
                 throw new RuntimeException('รองรับเฉพาะไฟล์ .xlsx เท่านั้น');
             }
-            $count = import_questions_from_excel($courseId, 'post', $_FILES['excel_file']['tmp_name'], $setId);
+            $count = import_questions_from_excel($ownerCourseId, 'post', $_FILES['excel_file']['tmp_name'], $setId);
             flash('นำเข้าคำถามจาก Excel จำนวน ' . $count . ' ข้อแล้ว');
-        } elseif ($action === 'import_json') {
-            $count = import_questions($courseId, 'post', (string) post('json_data'), $setId);
+        } elseif ($action === 'import_json' || $action === 'import_json_file') {
+            $json = $action === 'import_json_file' ? uploaded_quiz_json() : post('json_data');
+            if (!is_string($json) || strlen($json) > QUIZ_JSON_MAX_BYTES) {
+                throw new RuntimeException('ข้อมูล JSON ต้องมีขนาดไม่เกิน 2 MB');
+            }
+            $count = import_questions($ownerCourseId, 'post', $json, $setId);
             flash('นำเข้าคำถาม JSON จำนวน ' . $count . ' ข้อแล้ว');
         } elseif ($action === 'save_question') {
             $type = (string) post('question_type', 'single_choice');
@@ -108,7 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 "INSERT INTO questions (course_id, quiz_type, question_type, prompt, choices, correct_answers, explanation, sort_order)
                  VALUES (?, 'post', ?, ?, ?, ?, ?, 1)"
             )->execute([
-                $courseId,
+                $ownerCourseId,
                 $type,
                 trim((string) post('prompt')),
                 json_encode($choices, JSON_UNESCAPED_UNICODE),
@@ -123,6 +145,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash($e->getMessage(), 'error');
         redirect('questions.php?course_id=' . $courseId . ((int) post('set_id') > 0 ? '&set_id=' . (int) post('set_id') : ''));
     }
+}
+
+function uploaded_quiz_json(): string
+{
+    $file = $_FILES['json_file'] ?? [];
+    $error = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+        throw new RuntimeException('ไฟล์ JSON ต้องมีขนาดไม่เกิน 2 MB');
+    }
+    $path = $file['tmp_name'] ?? null;
+    $name = $file['name'] ?? null;
+    if ($error !== UPLOAD_ERR_OK || !is_string($path) || !is_uploaded_file($path) || !is_string($name)) {
+        throw new RuntimeException('กรุณาเลือกไฟล์ JSON แล้วลองใหม่');
+    }
+    if (filesize($path) > QUIZ_JSON_MAX_BYTES) {
+        throw new RuntimeException('ไฟล์ JSON ต้องมีขนาดไม่เกิน 2 MB');
+    }
+    if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'json'
+        || !in_array(mime_content_type($path), ['application/json', 'text/json', 'text/plain'], true)) {
+        throw new RuntimeException('กรุณาเลือกไฟล์ .json ที่บันทึกเป็นข้อความ UTF-8');
+    }
+    $contents = file_get_contents($path, false, null, 0, QUIZ_JSON_MAX_BYTES + 1);
+    if ($contents === false) {
+        throw new RuntimeException('อ่านไฟล์ JSON ไม่สำเร็จ กรุณาเลือกไฟล์ใหม่');
+    }
+    return $contents;
 }
 
 $sets = quiz_sets($courseId);
@@ -140,61 +188,190 @@ $shareUrl = $selectedShare ? public_quiz_share_url($selectedShare) : '';
 $currentCertificateMode = normalize_public_quiz_certificate_mode((string) ($selectedShare['certificate_mode'] ?? 'course'));
 $quizThemes = public_quiz_themes();
 $questionLabels = ['single_choice' => 'ปรนัย 1 คำตอบ', 'multiple_choice' => 'เลือกได้หลายคำตอบ', 'true_false' => 'ถูก / ผิด', 'short_answer' => 'คำตอบสั้น'];
-$exampleJson = json_encode([[
-    'type' => 'single_choice',
-    'prompt' => 'ข้อใดคือเป้าหมายของบทเรียนนี้',
-    'choices' => ['ทบทวนความเข้าใจ', 'ลบข้อมูล', 'ปิดหลักสูตร'],
-    'answers' => ['ทบทวนความเข้าใจ'],
-    'explanation' => 'ชุดข้อสอบใช้ทบทวนความเข้าใจของผู้เรียน',
-]], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+$search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 160) : '';
+$scope = ($_GET['scope'] ?? '') === 'current' ? 'current' : 'all';
+$visibleSets = array_filter($sets, static function (array $set) use ($courseId, $scope, $search): bool {
+    if ($scope === 'current' && (int) $set['course_id'] !== $courseId && empty($set['is_used_in_current_course'])) {
+        return false;
+    }
+    $searchText = implode(' ', [$set['title'], $set['course_title'] ?? '', $set['description'] ?? '']);
+    return $search === '' || mb_stripos($searchText, $search) !== false;
+});
+$libraryQuery = ['course_id' => $courseId, 'q' => $search, 'scope' => $scope];
 
 render_header('คลังชุดข้อสอบกลาง', 'admin');
 ?>
-<section class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-    <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+<section class="quiz-library mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <header class="quiz-library-header">
         <div>
-            <a href="lessons.php?course_id=<?= $courseId ?>" class="text-sm font-bold text-sea">← กลับไปจัดลำดับบทเรียน</a>
-            <h1 class="mt-3 text-3xl font-extrabold">คลังชุดข้อสอบกลาง</h1>
-            <p class="mt-2 text-slate-600"><?= e($course['title']) ?> · สร้างชุดข้อสอบครั้งเดียว แล้วเลือกใช้ซ้ำหรือใช้ร่วมกับคอร์สอื่นได้</p>
+            <a class="quiz-library-back" href="lessons.php?course_id=<?= $courseId ?>">← กลับไปจัดลำดับบทเรียน</a>
+            <h1>คลังชุดข้อสอบกลาง</h1>
+            <p><?= e($course['title']) ?> · มี <?= count($sets) ?> ชุดในคลัง</p>
         </div>
-        <a href="questions.php?course_id=<?= $courseId ?>&panel=new_set" class="rounded-lg bg-sea px-4 py-3 text-sm font-bold text-white">+ สร้างชุดข้อสอบ</a>
-    </div>
+        <a href="questions.php?course_id=<?= $courseId ?>&panel=new_set" class="quiz-library-button is-light"><?= admin_workspace_icon('plus') ?> สร้างชุดข้อสอบ</a>
+    </header>
 
-    <div class="grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <aside class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-            <div class="border-b border-slate-200 px-4 py-3 text-sm font-extrabold">ชุดข้อสอบทุกคอร์ส</div>
-            <div class="divide-y divide-slate-100">
-                <?php foreach ($sets as $set): ?>
-                    <a href="questions.php?course_id=<?= $courseId ?>&set_id=<?= (int) $set['id'] ?>" class="block px-4 py-4 <?= (int) $set['id'] === $selectedSetId ? 'bg-teal-50' : 'hover:bg-slate-50' ?>">
-                        <strong class="block text-sm text-slate-800"><?= e($set['title']) ?></strong>
-                        <span class="mt-1 block text-xs text-slate-500"><?= (int) $set['question_count'] ?> ข้อ<?= !empty($set['course_title']) ? ' · ' . e((string) $set['course_title']) : '' ?><?= (int) ($set['usage_count'] ?? 0) > 0 ? ' · ใช้แล้ว ' . (int) $set['usage_count'] . ' จุด' : ' · พร้อมเลือกใช้' ?></span>
-                    </a>
-                <?php endforeach; ?>
-                <?php if (!$sets): ?><p class="p-5 text-sm text-slate-500">ยังไม่มีชุดข้อสอบ</p><?php endif; ?>
+    <div class="quiz-library-layout">
+        <aside class="quiz-library-card quiz-library-sidebar" aria-labelledby="quiz-library-sets-heading">
+            <div class="quiz-library-filter">
+                <h2 id="quiz-library-sets-heading"><?= admin_workspace_icon('quiz') ?> เลือกชุดข้อสอบ</h2>
+                <form method="get" class="quiz-library-fields">
+                    <input type="hidden" name="course_id" value="<?= $courseId ?>">
+                    <?php if ($selectedSet): ?><input type="hidden" name="set_id" value="<?= $selectedSetId ?>"><?php endif; ?>
+                    <label for="quiz-library-search">ชื่อชุดหรือหลักสูตร</label>
+                    <input id="quiz-library-search" name="q" type="search" maxlength="160" value="<?= e($search) ?>" placeholder="ค้นหาชุดข้อสอบ">
+                    <label for="quiz-library-scope">แสดงชุดข้อสอบ</label>
+                    <div class="quiz-library-filter-row">
+                        <select id="quiz-library-scope" name="scope">
+                            <option value="all" <?= $scope === 'all' ? 'selected' : '' ?>>ทุกหลักสูตร</option>
+                            <option value="current" <?= $scope === 'current' ? 'selected' : '' ?>>หลักสูตรนี้</option>
+                        </select>
+                        <button class="quiz-library-button"><?= admin_workspace_icon('search') ?> ค้นหา</button>
+                    </div>
+                </form>
+                <div class="quiz-library-results">
+                    <span>พบ <?= count($visibleSets) ?> จาก <?= count($sets) ?> ชุด</span>
+                    <?php if ($search !== '' || $scope !== 'all'): ?>
+                        <a href="questions.php?course_id=<?= $courseId ?>&set_id=<?= $selectedSetId ?>">ล้างตัวกรอง</a>
+                    <?php endif; ?>
+                </div>
             </div>
+            <?php if ($visibleSets): ?>
+                <ul class="quiz-library-set-list" aria-label="ผลการค้นหาชุดข้อสอบ">
+                    <?php foreach ($visibleSets as $set): ?>
+                        <li>
+                            <a href="questions.php?<?= e(http_build_query($libraryQuery + ['set_id' => (int) $set['id']])) ?>#quiz-workspace" class="quiz-library-set"<?= (int) $set['id'] === $selectedSetId ? ' aria-current="true"' : '' ?>>
+                                <strong><?= e($set['title']) ?></strong>
+                                <?php if (!empty($set['course_title'])): ?><small><?= e($set['course_title']) ?></small><?php endif; ?>
+                                <span class="quiz-library-set-meta">
+                                    <span><?= (int) $set['question_count'] ?> ข้อ</span>
+                                    <span><?= (int) $set['usage_count'] > 0 ? 'ใช้แล้ว ' . (int) $set['usage_count'] . ' จุด' : 'ยังไม่จัดลงหลักสูตร' ?></span>
+                                </span>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php else: ?>
+                <p class="quiz-library-empty"><?= $sets ? 'ไม่พบชุดข้อสอบที่ตรงกับตัวกรอง' : 'ยังไม่มีชุดข้อสอบ' ?></p>
+            <?php endif; ?>
         </aside>
 
-        <div class="space-y-6">
+        <div id="quiz-workspace" class="quiz-library-workspace space-y-5">
             <?php if ($selectedSet): ?>
-                <div class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                    <form method="post" class="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <section class="quiz-library-card quiz-library-overview" aria-labelledby="quiz-library-set-title">
+                    <p class="quiz-library-set-owner"><?= admin_workspace_icon('book') ?> <?= e($selectedSet['course_title']) ?></p>
+                    <h2 id="quiz-library-set-title"><?= e($selectedSet['title']) ?></h2>
+                    <p class="quiz-library-overview-meta"><?= count($questions) ?> คำถาม · ใช้ในลำดับเรียน <?= (int) $selectedSet['usage_count'] ?> จุด</p>
+                    <nav class="quiz-library-shortcuts" aria-label="จัดการชุดข้อสอบที่เลือก">
+                        <a href="#quiz-add-question"><?= admin_workspace_icon('plus') ?> เพิ่มคำถาม</a>
+                        <a href="#quiz-import"><?= admin_workspace_icon('list') ?> นำเข้าไฟล์</a>
+                        <a href="#quiz-share-heading"><?= admin_workspace_icon('share') ?> แชร์แบบทดสอบ</a>
+                    </nav>
+                    <details class="quiz-library-settings">
+                        <summary><?= admin_workspace_icon('edit') ?> ตั้งค่าชุดข้อสอบ</summary>
+                        <form method="post" class="quiz-library-fields quiz-library-settings-form">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="save_set"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>">
+                            <label>ชื่อชุดข้อสอบ<input name="title" required maxlength="255" value="<?= e($selectedSet['title']) ?>"></label>
+                            <label>คำอธิบาย<input name="description" value="<?= e($selectedSet['description'] ?? '') ?>"></label>
+                            <div class="quiz-library-form-wide flex flex-wrap gap-3 text-sm text-slate-700">
+                                <label class="flex items-center gap-2"><input type="checkbox" name="shuffle_questions" value="1" <?= (int) ($selectedSet['shuffle_questions'] ?? 0) === 1 ? 'checked' : '' ?>> สลับโจทย์</label>
+                                <label class="flex items-center gap-2"><input type="checkbox" name="shuffle_choices" value="1" <?= (int) $selectedSet['shuffle_choices'] === 1 ? 'checked' : '' ?>> สลับตัวเลือก</label>
+                            </div>
+                            <button class="quiz-library-button quiz-library-form-wide"><?= admin_workspace_icon('save') ?> บันทึกข้อมูลชุดข้อสอบ</button>
+                        </form>
+                    </details>
+                </section>
+
+                <section class="quiz-library-card" aria-labelledby="quiz-question-list-heading">
+                    <div class="quiz-library-card-heading">
+                        <h2 id="quiz-question-list-heading"><?= admin_workspace_icon('list') ?> คำถามในชุด</h2>
+                        <span><?= count($questions) ?> ข้อ</span>
+                    </div>
+                    <?php if ($questions): ?>
+                        <ol class="quiz-library-question-list" tabindex="0" aria-labelledby="quiz-question-list-heading">
+                            <?php foreach ($questions as $index => $question): ?>
+                                <li class="quiz-library-question">
+                                    <span class="quiz-library-question-index" aria-hidden="true"><?= $index + 1 ?></span>
+                                    <div class="quiz-library-question-copy">
+                                        <strong><?= e($question['prompt']) ?></strong>
+                                        <small><?= e($questionLabels[$question['question_type']] ?? $question['question_type']) ?></small>
+                                    </div>
+                                    <form method="post" onsubmit="return confirm('นำคำถามนี้ออกจากชุด?')">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="delete_question">
+                                        <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
+                                        <input type="hidden" name="question_id" value="<?= (int) $question['id'] ?>">
+                                        <button class="quiz-library-danger" aria-label="นำคำถามข้อที่ <?= $index + 1 ?> ออกจากชุด">นำออก</button>
+                                    </form>
+                                </li>
+                            <?php endforeach; ?>
+                        </ol>
+                    <?php else: ?>
+                        <p class="quiz-library-empty">ชุดนี้ยังไม่มีคำถาม เพิ่มคำถามทีละข้อ หรือนำเข้าจากไฟล์ด้านล่างได้เลย</p>
+                    <?php endif; ?>
+                </section>
+
+                <div class="quiz-library-tools">
+                    <form method="post" id="quiz-add-question" class="quiz-library-card quiz-library-tool quiz-library-fields">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                        <input type="hidden" name="action" value="save_set"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>">
-                        <label class="text-sm font-bold text-slate-700">ชื่อชุดข้อสอบ<input name="title" required value="<?= e($selectedSet['title']) ?>" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm"></label>
-                        <label class="text-sm font-bold text-slate-700">คำอธิบาย<input name="description" value="<?= e($selectedSet['description'] ?? '') ?>" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm"></label>
-                        <div class="flex flex-wrap gap-3 pb-3 text-xs font-bold text-slate-600">
-                            <label class="flex items-center gap-2"><input type="checkbox" name="shuffle_questions" value="1" <?= (int) ($selectedSet['shuffle_questions'] ?? 0) === 1 ? 'checked' : '' ?>> สลับโจทย์</label>
-                            <label class="flex items-center gap-2"><input type="checkbox" name="shuffle_choices" value="1" <?= (int) $selectedSet['shuffle_choices'] === 1 ? 'checked' : '' ?>> สลับตัวเลือก</label>
-                        </div>
-                        <button class="rounded-lg bg-sea px-4 py-3 text-sm font-bold text-white sm:col-span-3">บันทึกข้อมูลชุดข้อสอบ</button>
+                        <input type="hidden" name="action" value="save_question">
+                        <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
+                        <h2><?= admin_workspace_icon('plus') ?> เพิ่มคำถาม</h2>
+                        <label>ชนิดข้อสอบ<select name="question_type"><?php foreach ($questionLabels as $value => $label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach; ?></select></label>
+                        <label>คำถาม<textarea name="prompt" rows="3" required></textarea></label>
+                        <label>ตัวเลือก<textarea name="choices" rows="4" placeholder="บรรทัดละ 1 ตัวเลือก"></textarea></label>
+                        <label>เฉลย<textarea name="answers" rows="3" required placeholder="บรรทัดละ 1 คำตอบ"></textarea></label>
+                        <label>คำอธิบายเฉลย (ถ้ามี)<input name="explanation"></label>
+                        <button class="quiz-library-button"><?= admin_workspace_icon('plus') ?> เพิ่มคำถาม</button>
                     </form>
+
+                    <section id="quiz-import" class="quiz-library-card quiz-library-tool" aria-labelledby="quiz-import-heading">
+                        <div class="quiz-library-import-heading">
+                            <h2 id="quiz-import-heading"><?= admin_workspace_icon('list') ?> นำเข้าคำถาม</h2>
+                            <p>เพิ่มต่อท้ายชุด <strong><?= e($selectedSet['title']) ?></strong></p>
+                        </div>
+                        <form method="post" enctype="multipart/form-data" class="quiz-library-fields quiz-library-import-form">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="import_json_file">
+                            <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
+                            <label for="quiz-json-file">ไฟล์ JSON</label>
+                            <p id="quiz-json-file-help" class="quiz-library-help">รองรับไฟล์ .json แบบ UTF-8 ขนาดไม่เกิน 2 MB</p>
+                            <input id="quiz-json-file" name="json_file" type="file" accept=".json,application/json" aria-describedby="quiz-json-file-help" required>
+                            <div class="quiz-library-action-row">
+                                <button class="quiz-library-button">นำเข้าไฟล์ JSON</button>
+                                <a class="quiz-library-button is-outline" href="questions.php?course_id=<?= $courseId ?>&amp;download=json_example">ดาวน์โหลดตัวอย่าง</a>
+                            </div>
+                        </form>
+                        <details class="quiz-library-settings quiz-library-json-paste">
+                            <summary>วางข้อความ JSON</summary>
+                            <form method="post" class="quiz-library-fields">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                <input type="hidden" name="action" value="import_json">
+                                <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
+                                <label for="quiz-json-text">ข้อความ JSON</label>
+                                <textarea id="quiz-json-text" name="json_data" rows="6" required spellcheck="false" placeholder='[{"type":"single_choice","prompt":"…","choices":["…"],"answers":["…"]}]'></textarea>
+                                <button class="quiz-library-button">นำเข้าข้อความ JSON</button>
+                            </form>
+                        </details>
+                        <form method="post" enctype="multipart/form-data" class="quiz-library-fields quiz-library-import-form">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="import_excel">
+                            <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
+                            <label for="quiz-excel-file">ไฟล์ Excel</label>
+                            <input id="quiz-excel-file" name="excel_file" type="file" accept=".xlsx" required>
+                            <div class="quiz-library-action-row">
+                                <button class="quiz-library-button">นำเข้า Excel</button>
+                                <a class="quiz-library-button is-outline" href="question_template.php">ดาวน์โหลดเทมเพลต</a>
+                            </div>
+                        </form>
+                    </section>
                 </div>
 
                 <section class="quiz-share-panel overflow-hidden rounded-2xl border border-cyan-200 bg-white shadow-sm" aria-labelledby="quiz-share-heading">
                     <div class="quiz-share-panel__header px-5 py-5 text-white sm:px-6">
                         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                             <div>
-                                <p class="text-xs font-extrabold uppercase tracking-[0.16em] text-cyan-100">Public quiz</p>
                                 <h2 id="quiz-share-heading" class="mt-1 text-2xl font-extrabold">แชร์แบบทดสอบให้ทำได้ทันที</h2>
                                 <p class="mt-2 max-w-2xl text-sm leading-6 text-cyan-50">ผู้รับลิงก์ไม่ต้องเข้าสู่ระบบ ลิงก์ไม่หมดอายุ และสามารถออกเกียรติบัตรเมื่อผ่านเกณฑ์</p>
                             </div>
@@ -295,55 +472,14 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
                     </form>
                 </section>
 
-                <div class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-                    <div class="flex items-center justify-between border-b border-slate-200 p-4"><strong>คำถามในชุด · <?= count($questions) ?> ข้อ</strong></div>
-                    <div class="divide-y divide-slate-100">
-                        <?php foreach ($questions as $index => $question): ?>
-                            <div class="flex gap-4 p-4">
-                                <span class="text-xs font-extrabold text-slate-400"><?= $index + 1 ?></span>
-                                <div class="min-w-0 flex-1"><strong class="block text-sm"><?= e($question['prompt']) ?></strong><span class="mt-1 block text-xs text-slate-500"><?= e($questionLabels[$question['question_type']] ?? $question['question_type']) ?></span></div>
-                                <form method="post" onsubmit="return confirm('นำคำถามนี้ออกจากชุด?')"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="delete_question"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>"><input type="hidden" name="question_id" value="<?= (int) $question['id'] ?>"><button class="text-xs font-bold text-red-600">นำออก</button></form>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
-                </div>
-
-                <div class="grid gap-6 xl:grid-cols-2">
-                    <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                        <input type="hidden" name="action" value="save_question"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>">
-                        <h2 class="text-lg font-extrabold">เพิ่มคำถามในชุด</h2>
-                        <div class="mt-4 space-y-3">
-                            <select name="question_type" class="w-full rounded-lg border border-slate-300 px-3 py-3 text-sm"><?php foreach ($questionLabels as $value => $label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach; ?></select>
-                            <textarea name="prompt" rows="3" required placeholder="คำถาม" class="w-full rounded-lg border border-slate-300 px-3 py-3 text-sm"></textarea>
-                            <textarea name="choices" rows="4" placeholder="ตัวเลือก บรรทัดละ 1 ตัวเลือก" class="w-full rounded-lg border border-slate-300 px-3 py-3 text-sm"></textarea>
-                            <textarea name="answers" rows="3" required placeholder="เฉลย บรรทัดละ 1 คำตอบ" class="w-full rounded-lg border border-slate-300 px-3 py-3 text-sm"></textarea>
-                            <input name="explanation" placeholder="คำอธิบายเฉลย" class="w-full rounded-lg border border-slate-300 px-3 py-3 text-sm">
-                        </div>
-                        <button class="mt-4 w-full rounded-lg bg-sea px-4 py-3 text-sm font-bold text-white">เพิ่มคำถาม</button>
-                    </form>
-
-                    <div class="space-y-6">
-                        <form method="post" enctype="multipart/form-data" class="rounded-lg border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="action" value="import_excel"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>">
-                            <h2 class="text-lg font-extrabold text-emerald-950">นำเข้า Excel เข้าชุดนี้</h2>
-                            <p class="mt-1 text-xs leading-5 text-emerald-800">ไม่มีคอลัมน์ก่อนเรียน/หลังเรียนแล้ว เลือกชุดปลายทางจากหน้านี้โดยตรง</p>
-                            <input name="excel_file" type="file" accept=".xlsx" required class="mt-4 w-full rounded-lg border border-emerald-300 bg-white px-3 py-3 text-sm">
-                            <div class="mt-3 flex gap-2"><button class="rounded-lg bg-sea px-4 py-3 text-sm font-bold text-white">นำเข้า Excel</button><a href="question_template.php" class="rounded-lg border border-emerald-300 bg-white px-4 py-3 text-sm font-bold text-emerald-800">ดาวน์โหลดเทมเพลต</a></div>
-                        </form>
-                        <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="action" value="import_json"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>">
-                            <h2 class="text-lg font-extrabold">นำเข้า JSON เข้าชุดนี้</h2>
-                            <textarea name="json_data" rows="8" required class="mt-3 w-full rounded-lg border border-slate-300 px-3 py-3 font-mono text-xs"><?= e($exampleJson) ?></textarea>
-                            <button class="mt-3 rounded-lg bg-ink px-4 py-3 text-sm font-bold text-white">นำเข้า JSON</button>
-                        </form>
-                        <form method="post" onsubmit="return confirm('ยืนยันการลบชุดข้อสอบนี้?')"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="delete_set"><input type="hidden" name="set_id" value="<?= (int) $selectedSet['id'] ?>"><button class="text-sm font-bold text-red-600">ลบชุดข้อสอบนี้</button></form>
-                    </div>
-                </div>
+                <form method="post" onsubmit="return confirm('ยืนยันการลบชุดข้อสอบนี้?')">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="delete_set">
+                    <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
+                    <button class="quiz-library-danger"><?= admin_workspace_icon('trash') ?> ลบชุดข้อสอบนี้</button>
+                </form>
             <?php else: ?>
-                <div class="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm"><h2 class="text-xl font-extrabold">เริ่มสร้างชุดข้อสอบกลาง</h2><p class="mt-2 text-sm text-slate-500">สร้างชุดก่อน แล้วเพิ่มคำถามหรือนำเข้า Excel ได้ทันที</p></div>
+                <div class="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm"><h2 class="text-xl font-extrabold">เริ่มสร้างชุดข้อสอบกลาง</h2><p class="mt-2 text-sm text-slate-500">สร้างชุดก่อน แล้วเพิ่มคำถามหรือนำเข้าไฟล์ JSON และ Excel ได้ทันที</p></div>
             <?php endif; ?>
         </div>
     </div>
@@ -351,8 +487,8 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
 <?php if (($_GET['panel'] ?? '') === 'new_set'): ?>
     <a class="curriculum-drawer-backdrop" href="questions.php?course_id=<?= $courseId ?>" aria-label="ปิด"></a>
     <aside class="curriculum-drawer">
-        <div class="curriculum-drawer-header"><div><span>คลังข้อสอบกลาง</span><h2>สร้างชุดข้อสอบ</h2></div><a href="questions.php?course_id=<?= $courseId ?>">×</a></div>
-        <form method="post" class="curriculum-drawer-form"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_set"><label>ชื่อชุดข้อสอบ<input name="title" required placeholder="เช่น แบบทดสอบท้ายส่วนที่ 1"></label><label>คำอธิบาย<textarea name="description" rows="4"></textarea></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_questions" value="1"><span><strong>สลับลำดับโจทย์</strong><small>สุ่มลำดับคำถามใหม่เมื่อผู้เรียนเปิดชุดข้อสอบ</small></span></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_choices" value="1"><span><strong>สลับลำดับตัวเลือก</strong><small>สุ่มตัวเลือกใหม่โดยไม่กระทบเฉลย</small></span></label><button class="curriculum-save-button">สร้างชุดข้อสอบ</button></form>
+        <div class="curriculum-drawer-header"><div><span>คลังข้อสอบกลาง</span><h2>สร้างชุดข้อสอบ</h2></div><a href="questions.php?course_id=<?= $courseId ?>" aria-label="ปิดหน้าสร้างชุดข้อสอบ">×</a></div>
+        <form method="post" class="curriculum-drawer-form"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_set"><label>ชื่อชุดข้อสอบ<input name="title" required maxlength="255" placeholder="เช่น แบบทดสอบท้ายส่วนที่ 1"></label><label>คำอธิบาย<textarea name="description" rows="4"></textarea></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_questions" value="1"><span><strong>สลับลำดับโจทย์</strong><small>สุ่มลำดับคำถามใหม่เมื่อผู้เรียนเปิดชุดข้อสอบ</small></span></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_choices" value="1"><span><strong>สลับลำดับตัวเลือก</strong><small>สุ่มตัวเลือกใหม่โดยไม่กระทบเฉลย</small></span></label><button class="curriculum-save-button">สร้างชุดข้อสอบ</button></form>
     </aside>
 <?php endif; ?>
 <?php if ($selectedShare): ?>

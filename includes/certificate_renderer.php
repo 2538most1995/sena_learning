@@ -104,22 +104,26 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
                     $backgroundUrl === '' ? 'display:none' : '',
                 ])) ?>"
             >
-                <img src="<?= e($backgroundUrl) ?>" alt="" draggable="false">
+                <?php if ($backgroundUrl !== ''): ?>
+                    <img src="<?= e($backgroundUrl) ?>" alt="" draggable="false">
+                <?php endif; ?>
                 <?php if ($interactive): ?>
                     <?php render_certificate_editor_handles(null, true); ?>
                 <?php endif; ?>
             </div>
         <?php endif; ?>
 
-        <?php if ($logoUrl !== '' || $showPlaceholders): ?>
+        <?php if ($logoUrl !== '' || $interactive || $showPlaceholders): ?>
             <div
                 class="<?= e($elementClasses) ?> cert-logo"
                 data-id="logo"
-                style="<?= e(certificate_renderer_element_style($positions['logo'])) ?>"
+                style="<?= e(certificate_renderer_element_style($positions['logo'], [
+                    $logoUrl === '' && !$showPlaceholders ? 'display:none' : '',
+                ])) ?>"
             >
                 <?php if ($logoUrl !== ''): ?>
                     <img src="<?= e($logoUrl) ?>" alt="โลโก้" draggable="false">
-                <?php else: ?>
+                <?php elseif ($showPlaceholders): ?>
                     <span>โลโก้</span>
                 <?php endif; ?>
                 <?php if ($interactive): ?>
@@ -178,15 +182,17 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
             <?php endif; ?>
         </div>
 
-        <?php if ($signatureUrl !== '' || $showPlaceholders): ?>
+        <?php if ($signatureUrl !== '' || $interactive || $showPlaceholders): ?>
             <div
                 class="<?= e($elementClasses) ?> cert-signature-image"
                 data-id="signature_image"
-                style="<?= e(certificate_renderer_element_style($positions['signature_image'])) ?>"
+                style="<?= e(certificate_renderer_element_style($positions['signature_image'], [
+                    $signatureUrl === '' && !$showPlaceholders ? 'display:none' : '',
+                ])) ?>"
             >
                 <?php if ($signatureUrl !== ''): ?>
                     <img src="<?= e($signatureUrl) ?>" alt="ลายเซ็น" draggable="false">
-                <?php else: ?>
+                <?php elseif ($showPlaceholders): ?>
                     <span>ลายเซ็น</span>
                 <?php endif; ?>
                 <?php if ($interactive): ?>

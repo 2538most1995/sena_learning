@@ -37,19 +37,20 @@ function admin_workspace_icon(string $icon): string
 function render_admin_header(string $base, array $adminUser): void
 {
     $page = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    $isTambonAdmin = $adminUser['role'] === 'tambon_admin';
     $coursesPages = ['index.php', 'course_form.php', 'lessons.php', 'questions.php', 'certificate_settings.php'];
-    $items = [
+    $items = $isTambonAdmin ? [['tambon_courses.php', 'หลักสูตรตำบล', 'book', true]] : [
         ['index.php#admin-courses', 'หลักสูตร', 'book', in_array($page, $coursesPages, true)],
         ['homepage.php', 'จัดการหน้าแรก', 'layout', $page === 'homepage.php'],
         ['attempts.php', 'ผลการเรียน', 'chart', in_array($page, ['attempts.php', 'attempt_review.php'], true)],
         ['users.php', 'บัญชีผู้ใช้', 'users', $page === 'users.php'],
     ];
     ?>
-    <header class="admin-shell-header">
+    <header class="admin-shell-header<?= $isTambonAdmin ? ' is-tambon-admin' : '' ?>">
         <div class="admin-shell-header-inner">
-            <a class="admin-shell-brand" href="<?= e($base) ?>/admin/index.php">
+            <a class="admin-shell-brand" href="<?= e($base . '/admin/' . course_manager_dashboard($adminUser)) ?>">
                 <img src="<?= e($base) ?>/assets/images/sena-learning-logo.png" width="40" height="40" alt="">
-                <span><strong><?= APP_NAME ?></strong><small>ระบบจัดการเว็บไซต์</small></span>
+                <span><strong><?= APP_NAME ?></strong><small><?= $isTambonAdmin ? 'ผู้ดูแลระดับตำบล' : 'ระบบจัดการเว็บไซต์' ?></small></span>
             </a>
             <nav class="admin-shell-nav" aria-label="เมนูหลังบ้าน">
                 <?php foreach ($items as [$href, $label, $icon, $selected]): ?>
@@ -89,9 +90,10 @@ function render_header(string $title, string $active = '', string $bodyClass = '
     $isAdminArea = $active === 'admin';
     global $senaLayoutIsAdminArea;
     $senaLayoutIsAdminArea = $isAdminArea;
-    $adminUser = $isAdminArea ? current_admin_user() : null;
-    $currentUser = $isAdminArea ? null : current_user();
-    $homeUrl = $isAdminArea && $adminUser ? $base . '/admin/index.php' : $base . '/index.php';
+    $currentUser = current_user();
+    $dashboard = course_manager_dashboard($currentUser);
+    $adminUser = $isAdminArea && $dashboard !== null ? $currentUser : null;
+    $homeUrl = $adminUser ? $base . '/admin/' . $dashboard : $base . '/index.php';
     $cssVersion = (string) filemtime(__DIR__ . '/../assets/css/app.css');
     ?>
     <!doctype html>
@@ -179,9 +181,9 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                                 โปรไฟล์ / เปลี่ยนรหัสผ่าน
                             </a>
                             <?php endif; ?>
-                            <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
-                            <a href="<?= e($base) ?>/admin/index.php" class="block border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                                จัดการเว็บไซต์
+                            <?php if ($dashboard !== null): ?>
+                            <a href="<?= e($base . '/admin/' . $dashboard) ?>" class="block border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                                <?= $currentUser['role'] === 'tambon_admin' ? 'จัดการหลักสูตรตำบล' : 'จัดการเว็บไซต์' ?>
                             </a>
                             <?php endif; ?>
                             <form method="post" action="<?= e($base) ?>/auth/logout.php">

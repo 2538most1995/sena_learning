@@ -83,17 +83,19 @@ if ($course) {
     $layoutCourses = $stmt->fetchAll();
 }
 
-// ค้นหาไฟล์รูปภาพทั้งหมดที่เคยอัปโหลดไว้แล้วในโฟลเดอร์สำหรับนำมาใช้ซ้ำ
-$existingImages = [];
+$assetFields = [
+    'background_image' => ['title' => 'ภาพพื้นหลัง', 'hint' => 'แนะนำสัดส่วน A4 แนวนอน 297 × 210 มม.'],
+    'logo_image' => ['title' => 'ตราสัญลักษณ์', 'hint' => 'แนะนำ PNG พื้นโปร่งใส คงสัดส่วนของตราเดิม'],
+    'signature_image' => ['title' => 'ลายเซ็นผู้ลงนาม', 'hint' => 'แนะนำ PNG พื้นโปร่งใส ตัดพื้นที่ว่างรอบลายเซ็น'],
+];
+$existingImages = array_fill_keys(array_keys($assetFields), []);
 $uploadDir = __DIR__ . '/../storage/uploads/certificates';
 if (is_dir($uploadDir)) {
-    $files = scandir($uploadDir);
-    foreach ($files as $file) {
-        if ($file !== '.' && $file !== '..' && is_file($uploadDir . '/' . $file)) {
-            $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-            if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp'])) {
-                $existingImages[] = 'storage/uploads/certificates/' . $file;
-            }
+    foreach (scandir($uploadDir, SCANDIR_SORT_DESCENDING) ?: [] as $file) {
+        $path = 'storage/uploads/certificates/' . $file;
+        $field = certificate_library_image_type($path);
+        if ($field !== null) {
+            $existingImages[$field][$path] = $file;
         }
     }
 }
@@ -288,6 +290,101 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         transition: all 0.2s;
     }
 
+    .certificate-asset-picker {
+        display: grid;
+        gap: 0.7rem;
+        min-width: 0;
+        padding: 0.8rem;
+        border: 1px solid #475569;
+        border-radius: 0.75rem;
+        background: #1e293b;
+    }
+    .certificate-asset-current {
+        display: grid;
+        grid-template-columns: 4.5rem minmax(0, 1fr);
+        gap: 0.65rem;
+        align-items: center;
+    }
+    .certificate-asset-thumb {
+        display: block;
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        object-fit: contain;
+        border: 1px solid #94a3b8;
+        border-radius: 0.45rem;
+        background: #f1f5f9;
+    }
+    .certificate-asset-thumb[hidden] {
+        display: none;
+    }
+    .certificate-asset-current:has(img[hidden]) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .certificate-asset-file {
+        min-height: 2.75rem;
+        min-width: 0;
+        width: 100%;
+    }
+    .certificate-asset-file::file-selector-button {
+        margin-inline-end: 0.4rem;
+        padding: 0.6rem 0.65rem;
+        border: 0;
+        border-radius: 0.45rem;
+        background: #0f766e;
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .certificate-asset-library summary {
+        min-height: 2.75rem;
+        padding: 0.65rem;
+        border: 1px solid #64748b;
+        border-radius: 0.5rem;
+        color: #ccfbf1;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+    .certificate-asset-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+        gap: 0.5rem;
+        max-height: 19rem;
+        overflow-y: auto;
+        margin-top: 0.5rem;
+        padding: 0.2rem;
+    }
+    .certificate-asset-choice {
+        display: grid;
+        gap: 0.35rem;
+        min-width: 0;
+        min-height: 2.75rem;
+        padding: 0.45rem;
+        border: 1px solid #64748b;
+        border-radius: 0.5rem;
+        background: #334155;
+        color: #f1f5f9;
+        cursor: pointer;
+    }
+    .certificate-asset-choice.is-empty {
+        grid-column: 1 / -1;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+    }
+    .certificate-asset-choice > input {
+        margin: 0;
+        accent-color: #0f766e;
+    }
+    .certificate-asset-choice:has(input:checked) {
+        border-color: #5eead4;
+        background: #164e47;
+    }
+    .certificate-asset-choice:focus-within,
+    .certificate-asset-picker :is(input, summary):focus-visible {
+        outline: 2px solid #5eead4;
+        outline-offset: 2px;
+    }
+
 </style>
 
 <div class="designer-workspace text-slate-100 flex flex-col xl:flex-row">
@@ -446,49 +543,54 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
                 </div>
             </div>
 
-            <!-- อัปโหลดภาพ (พื้นหลัง, โลโก้, ลายเซ็น) -->
             <div class="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
-                <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                    📁 ไฟล์รูปภาพหลัก
-                </h3>
-                <div class="space-y-3">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="background_image">ภาพพื้นหลังเกียรติบัตร (แนะนำสัดส่วน A4 แนวนอน)</label>
-                        <input id="background_image" name="background_image" type="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full text-xs text-slate-400 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-teal-600 file:text-white hover:file:bg-teal-700 cursor-pointer" onchange="previewUploadedImage(this,'background')">
-                        <?php if (!empty($existingImages)): ?>
-                            <select name="existing_background_image" id="existing_background_image" onchange="selectExistingImage(this, 'background')" class="mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-2.5 py-1.5 text-xs focus:border-teal-400 focus:outline-none">
-                                <option value="">-- ไม่ใช้ภาพพื้นหลัง (พื้นสีขาว) --</option>
-                                <?php foreach ($existingImages as $img): ?>
-                                    <option value="<?= e($img) ?>" <?= ($settings['background_image'] ?? '') === $img ? 'selected' : '' ?>><?= e(basename($img)) ?></option>
+                <h3 class="text-sm font-bold text-white">ไฟล์รูปภาพหลัก</h3>
+                <?php foreach ($assetFields as $field => $asset): ?>
+                    <?php
+                    $currentPath = (string) ($settings[$field] ?? '');
+                    $currentUrl = certificate_renderer_asset_url($currentPath);
+                    $choices = $existingImages[$field];
+                    if ($currentPath !== '' && !isset($choices[$currentPath])) {
+                        $choices = [$currentPath => 'ภาพที่บันทึกไว้'] + $choices;
+                    }
+                    $canvasId = match ($field) {
+                        'background_image' => 'background',
+                        'logo_image' => 'logo',
+                        default => 'signature_image',
+                    };
+                    ?>
+                    <fieldset class="certificate-asset-picker" data-asset-canvas-id="<?= e($canvasId) ?>">
+                        <legend class="px-1 text-xs font-extrabold text-white"><?= e($asset['title']) ?></legend>
+                        <div class="certificate-asset-current">
+                            <img class="certificate-asset-thumb" alt="" data-asset-preview <?= $currentUrl === '' ? 'hidden' : 'src="' . e($currentUrl) . '"' ?>>
+                            <p class="min-w-0 text-xs text-slate-200">
+                                <span class="block font-bold">ตัวอย่างภาพที่เลือก</span>
+                                <span class="block break-words" role="status" data-asset-status><?= e($choices[$currentPath] ?? 'ยังไม่ได้เลือกภาพ') ?></span>
+                            </p>
+                        </div>
+                        <label class="text-xs font-bold text-slate-100" for="<?= e($field) ?>">อัปโหลด<?= e($asset['title']) ?>ใหม่</label>
+                        <input id="<?= e($field) ?>" name="<?= e($field) ?>" type="file" accept="image/png,image/jpeg,image/webp" class="certificate-asset-file text-xs text-slate-200" aria-describedby="asset-hint-<?= e($field) ?>">
+                        <p id="asset-hint-<?= e($field) ?>" class="text-xs leading-5 text-slate-300">PNG, JPG หรือ WEBP · <?= e($asset['hint']) ?></p>
+                        <details class="certificate-asset-library">
+                            <summary class="text-xs font-bold">เลือกจากคลัง<?= e($asset['title']) ?> (<?= count($choices) ?>)</summary>
+                            <div class="certificate-asset-grid">
+                                <label class="certificate-asset-choice is-empty text-xs">
+                                    <input type="radio" name="existing_<?= e($field) ?>" value="" <?= $currentPath === '' ? 'checked' : '' ?>>
+                                    <span>ไม่ใช้ภาพ</span>
+                                </label>
+                                <?php foreach ($choices as $path => $name): ?>
+                                    <?php $choiceUrl = certificate_renderer_asset_url((string) $path); ?>
+                                    <label class="certificate-asset-choice text-xs">
+                                        <input type="radio" name="existing_<?= e($field) ?>" value="<?= e((string) $path) ?>" data-asset-url="<?= e($choiceUrl) ?>" data-asset-name="<?= e($name) ?>" <?= $currentPath === $path ? 'checked' : '' ?>>
+                                        <img class="certificate-asset-thumb" src="<?= e($choiceUrl) ?>" alt="" loading="lazy" decoding="async">
+                                        <span class="truncate" title="<?= e($name) ?>"><?= e($name) ?></span>
+                                    </label>
                                 <?php endforeach; ?>
-                            </select>
-                        <?php endif; ?>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="logo_image">ภาพตราสัญลักษณ์ (ตราโลโก้สถาบัน)</label>
-                        <input id="logo_image" name="logo_image" type="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full text-xs text-slate-400 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-teal-600 file:text-white hover:file:bg-teal-700 cursor-pointer" onchange="previewUploadedImage(this,'logo')">
-                        <?php if (!empty($existingImages)): ?>
-                            <select name="existing_logo_image" id="existing_logo_image" onchange="selectExistingImage(this, 'logo')" class="mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-2.5 py-1.5 text-xs focus:border-teal-400 focus:outline-none">
-                                <option value="">-- หรือเลือกภาพตราสัญลักษณ์เดิม --</option>
-                                <?php foreach ($existingImages as $img): ?>
-                                    <option value="<?= e($img) ?>" <?= ($settings['logo_image'] ?? '') === $img ? 'selected' : '' ?>><?= e(basename($img)) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        <?php endif; ?>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="signature_image">ภาพลายเซ็นผู้ลงนาม</label>
-                        <input id="signature_image" name="signature_image" type="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full text-xs text-slate-400 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-teal-600 file:text-white hover:file:bg-teal-700 cursor-pointer" onchange="previewUploadedImage(this,'signature')">
-                        <?php if (!empty($existingImages)): ?>
-                            <select name="existing_signature_image" id="existing_signature_image" onchange="selectExistingImage(this, 'signature')" class="mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-2.5 py-1.5 text-xs focus:border-teal-400 focus:outline-none">
-                                <option value="">-- หรือเลือกลายเซ็นผู้ลงนามเดิม --</option>
-                                <?php foreach ($existingImages as $img): ?>
-                                    <option value="<?= e($img) ?>" <?= ($settings['signature_image'] ?? '') === $img ? 'selected' : '' ?>><?= e(basename($img)) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        <?php endif; ?>
-                    </div>
-                </div>
+                            </div>
+                            <?php if (!$choices): ?><p class="mt-2 text-xs text-slate-300">ยังไม่มีรูปในคลังประเภทนี้</p><?php endif; ?>
+                        </details>
+                    </fieldset>
+                <?php endforeach; ?>
             </div>
 
             <!-- ข้อความรับรองและฟิลด์ซิงค์ฐานข้อมูลเริ่มต้น -->
@@ -556,7 +658,6 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             <?php render_certificate_canvas($settings, $sampleAttempt, [
                 'id' => 'certificate-preview',
                 'interactive' => true,
-                'show_placeholders' => true,
                 'canvas_classes' => 'a4-canvas shrink-0 select-none rounded-lg',
             ]); ?>
         </div>
@@ -1240,6 +1341,82 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         }
     };
 
+    document.querySelectorAll('[data-asset-canvas-id]').forEach(picker => {
+        const canvasId = picker.dataset.assetCanvasId;
+        const element = preview.querySelector(`[data-id="${canvasId}"]`);
+        const fileInput = picker.querySelector('input[type="file"]');
+        const thumbnail = picker.querySelector('[data-asset-preview]');
+        const status = picker.querySelector('[data-asset-status]');
+        let libraryChoice = picker.querySelector('input[type="radio"]:checked');
+        let uploadUrl = null;
+
+        const showAsset = (url, name) => {
+            thumbnail.hidden = !url;
+            if (url) {
+                thumbnail.src = url;
+            } else {
+                thumbnail.removeAttribute('src');
+            }
+            status.textContent = name || 'ยังไม่ได้เลือกภาพ';
+
+            element.querySelector('img')?.remove();
+            element.style.display = url ? '' : 'none';
+            if (!url) {
+                if (selectedElement === element) selectElement(null);
+                return;
+            }
+
+            const image = document.createElement('img');
+            image.alt = '';
+            image.draggable = false;
+            image.addEventListener('load', () => {
+                const position = positions[canvasId];
+                if (!element.contains(image) || canvasId === 'background' || !position?.w || !image.naturalWidth) return;
+                position.h = Math.round(position.w * image.naturalHeight / image.naturalWidth * 100) / 100;
+                element.style.height = `${position.h}px`;
+                saveAllPositions();
+                if (selectedElement === element) showInspector(element);
+            });
+            element.prepend(image);
+            image.src = url;
+        };
+
+        const releaseUpload = () => {
+            if (uploadUrl) URL.revokeObjectURL(uploadUrl);
+            uploadUrl = null;
+        };
+
+        const showLibraryChoice = () => {
+            releaseUpload();
+            libraryChoice.checked = true;
+            showAsset(libraryChoice.dataset.assetUrl, libraryChoice.dataset.assetName);
+        };
+
+        thumbnail.addEventListener('error', () => {
+            thumbnail.hidden = true;
+            status.textContent = 'เปิดตัวอย่างภาพไม่ได้';
+        });
+
+        fileInput.addEventListener('change', () => {
+            const file = fileInput.files[0];
+            if (!file) {
+                showLibraryChoice();
+                return;
+            }
+            releaseUpload();
+            libraryChoice.checked = false;
+            uploadUrl = URL.createObjectURL(file);
+            showAsset(uploadUrl, file.name);
+        });
+
+        picker.addEventListener('change', event => {
+            if (event.target.type !== 'radio') return;
+            libraryChoice = event.target;
+            fileInput.value = '';
+            showLibraryChoice();
+        });
+    });
+
     // -------------------------------------------------------------
     // ฟังก์ชันส่งออกเกียรติบัตรเป็นภาพ PNG (Export PNG)
     // -------------------------------------------------------------
@@ -1359,125 +1536,6 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             .catch(error => alert(error.message || 'สร้างไฟล์ PDF ไม่สำเร็จ'));
     };
 })();
-
-// -------------------------------------------------------------
-// ฟังก์ชัน Preview รูปภาพทันทีที่อัปโหลด (ก่อนกด Save)
-// -------------------------------------------------------------
-window.previewUploadedImage = (input, type) => {
-    const file = input.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        const src = e.target.result;
-        const preview = document.getElementById('certificate-preview');
-        if (type === 'background') {
-            const bgElem = preview.querySelector('[data-id="background"]');
-            if (bgElem) {
-                let img = bgElem.querySelector('img');
-                if (!img) {
-                    img = document.createElement('img');
-                    img.alt = 'background';
-                    img.className = 'w-full h-full object-fill pointer-events-none';
-                    bgElem.appendChild(img);
-                }
-                img.src = src;
-                bgElem.style.display = 'block';
-            }
-        } else if (type === 'logo') {
-            const logoElem = preview.querySelector('[data-id="logo"]');
-            if (logoElem) {
-                // เอา placeholder span ออกก่อนถ้ามี
-                const placeholder = logoElem.querySelector('span');
-                if (placeholder) placeholder.remove();
-                // อัปเดตหรือสร้าง img
-                let img = logoElem.querySelector('img');
-                if (!img) {
-                    img = document.createElement('img');
-                    img.alt = 'logo';
-                    img.className = 'w-full h-full object-contain pointer-events-none';
-                    logoElem.insertBefore(img, logoElem.firstChild);
-                }
-                img.src = src;
-            }
-        } else if (type === 'signature') {
-            const sigElem = preview.querySelector('[data-id="signature_image"]');
-            if (sigElem) {
-                const placeholder = sigElem.querySelector('span');
-                if (placeholder) placeholder.remove();
-                let img = sigElem.querySelector('img');
-                if (!img) {
-                    img = document.createElement('img');
-                    img.alt = 'signature';
-                    img.className = 'w-full h-full object-contain pointer-events-none';
-                    sigElem.insertBefore(img, sigElem.firstChild);
-                }
-                img.src = src;
-            }
-        }
-    };
-    reader.readAsDataURL(file);
-};
-
-// -------------------------------------------------------------
-// ฟังก์ชันเปลี่ยนมาใช้รูปภาพที่มีอยู่แล้วในระบบและอัปเดต Preview ทันที
-// -------------------------------------------------------------
-window.selectExistingImage = (select, type) => {
-    const src = select.value;
-    const preview = document.getElementById('certificate-preview');
-    if (!src) {
-        if (type === 'background') {
-            const bgElem = preview.querySelector('[data-id="background"]');
-            if (bgElem) bgElem.style.display = 'none';
-        }
-        return;
-    }
-
-    // แปลงเส้นทางให้เป็นพับลิก URL สำหรับแสดงผลบน Preview
-    const publicUrl = '<?= app_base_url() ?>/' + src;
-
-    if (type === 'background') {
-        const bgElem = preview.querySelector('[data-id="background"]');
-        if (bgElem) {
-            let img = bgElem.querySelector('img');
-            if (!img) {
-                img = document.createElement('img');
-                img.alt = 'background';
-                img.className = 'w-full h-full object-fill pointer-events-none';
-                bgElem.appendChild(img);
-            }
-            img.src = publicUrl;
-            bgElem.style.display = 'block';
-        }
-    } else if (type === 'logo') {
-        const logoElem = preview.querySelector('[data-id="logo"]');
-        if (logoElem) {
-            const placeholder = logoElem.querySelector('span');
-            if (placeholder) placeholder.remove();
-            let img = logoElem.querySelector('img');
-            if (!img) {
-                img = document.createElement('img');
-                img.alt = 'logo';
-                img.className = 'w-full h-full object-contain pointer-events-none';
-                logoElem.insertBefore(img, logoElem.firstChild);
-            }
-            img.src = publicUrl;
-        }
-    } else if (type === 'signature') {
-        const sigElem = preview.querySelector('[data-id="signature_image"]');
-        if (sigElem) {
-            const placeholder = sigElem.querySelector('span');
-            if (placeholder) placeholder.remove();
-            let img = sigElem.querySelector('img');
-            if (!img) {
-                img = document.createElement('img');
-                img.alt = 'signature';
-                img.className = 'w-full h-full object-contain pointer-events-none';
-                sigElem.insertBefore(img, sigElem.firstChild);
-            }
-            img.src = publicUrl;
-        }
-    }
-};
 
 // -------------------------------------------------------------
 // ฟังก์ชัน Sync ข้อความจากฟอร์มซ้ายไปยัง Canvas แบบ Real-time

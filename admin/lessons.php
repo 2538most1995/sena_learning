@@ -14,7 +14,14 @@ if (!$course) {
     redirect('index.php');
 }
 
-$allowedLessonTypes = ['html', 'video', 'embed', 'link'];
+$lessonLabels = [
+    'html' => 'บทเรียน HTML / ข้อความ',
+    'video' => 'วิดีโอ URL',
+    'embed' => 'Embed code',
+    'google_drive' => 'Google Drive (เปิดในหน้าเรียน)',
+    'link' => 'ลิงก์ภายนอก',
+];
+$driveLinkError = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -114,11 +121,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             flash('นำรายการออกจากลำดับแล้ว');
         } elseif ($action === 'save_lesson') {
+            require_valid_csrf_token();
             $title = trim((string) post('title'));
             $contentType = (string) post('content_type', 'html');
             $content = trim((string) post('content'));
             $sectionId = (int) post('section_id');
-            if ($title === '' || $content === '' || !in_array($contentType, $allowedLessonTypes, true)) {
+            $lessonId = (int) post('lesson_id');
+            if ($contentType === 'google_drive' && google_drive_preview_url($content) === null) {
+                $driveLinkError = 'กรุณาวางลิงก์แชร์ของไฟล์จาก Google Drive หรือ Google Docs, Sheets และ Slides';
+                throw new RuntimeException($driveLinkError);
+            }
+            if ($title === '' || $content === '' || !isset($lessonLabels[$contentType])) {
                 throw new RuntimeException('กรุณากรอกข้อมูลบทเรียนหรือสื่อให้ครบ');
             }
             $stmt = db()->prepare('SELECT COUNT(*) FROM curriculum_sections WHERE id = ? AND course_id = ?');
@@ -136,7 +149,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($videoDurationSeconds === 0) {
                 $videoDurationSeconds = null;
             }
-            $lessonId = (int) post('lesson_id');
+            if ($contentType === 'google_drive') {
+                ensure_lesson_google_drive_type();
+            }
             if ($lessonId > 0) {
                 db()->prepare('UPDATE lessons SET title = ?, content_type = ?, content = ?, allow_seek = ?, video_duration_seconds = ? WHERE id = ? AND course_id = ?')
                     ->execute([$title, $contentType, $content, $allowSeek, $videoDurationSeconds, $lessonId, $courseId]);
@@ -178,9 +193,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['ok' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
             exit;
         }
-        flash($e->getMessage(), 'error');
+        if ($driveLinkError === null) {
+            flash($e->getMessage(), 'error');
+        }
     }
-    redirect('lessons.php?course_id=' . $courseId);
+    if ($driveLinkError === null) {
+        redirect('lessons.php?course_id=' . $courseId);
+    }
+    http_response_code(422);
 }
 
 $sections = curriculum_sections($courseId);
@@ -193,7 +213,7 @@ $lessonCount = count(array_filter($items, fn ($item) => $item['item_type'] === '
 $quizSetCount = count($items) - $lessonCount;
 $allQuizSets = quiz_sets($courseId);
 $availableQuizSets = array_values(array_filter($allQuizSets, fn ($set) => (int) $set['question_count'] > 0));
-$panel = (string) ($_GET['panel'] ?? '');
+$panel = $driveLinkError !== null ? 'lesson' : (string) ($_GET['panel'] ?? '');
 $selectedSectionId = get_int('section_id', (int) ($sections[0]['id'] ?? 0));
 $editingLesson = null;
 $editingSection = null;
@@ -208,8 +228,19 @@ if ($panel === 'section' && get_int('edit') > 0) {
     $stmt->execute([get_int('edit'), $courseId]);
     $editingSection = $stmt->fetch() ?: null;
 }
+$lessonForm = $editingLesson ?? [];
+if ($driveLinkError !== null) {
+    $selectedSectionId = $sectionId;
+    $lessonForm = [
+        'id' => $lessonId,
+        'title' => $title,
+        'content_type' => $contentType,
+        'content' => $content,
+        'requires_previous' => isset($_POST['requires_previous']) ? 1 : 0,
+    ];
+}
+$isDriveLesson = ($lessonForm['content_type'] ?? 'html') === 'google_drive';
 
-$lessonLabels = ['html' => 'บทเรียน HTML / ข้อความ', 'video' => 'วิดีโอ URL', 'embed' => 'Embed code', 'link' => 'ลิงก์ภายนอก'];
 render_header('จัดลำดับบทเรียนและสื่อ', 'admin');
 ?>
 <section class="curriculum-admin">
@@ -307,27 +338,38 @@ render_header('จัดลำดับบทเรียนและสื่�
             <?php else: ?>
                 <form method="post" class="curriculum-drawer-form lesson-editor-form">
                     <input type="hidden" name="action" value="save_lesson">
-                    <input type="hidden" name="lesson_id" value="<?= (int) ($editingLesson['id'] ?? 0) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="lesson_id" value="<?= (int) ($lessonForm['id'] ?? 0) ?>">
                     <input type="hidden" name="section_id" value="<?= $selectedSectionId ?>">
-                    <label>ชื่อบทเรียนหรือสื่อ<input name="title" required value="<?= e($editingLesson['title'] ?? '') ?>"></label>
-                    <label>ชนิดสื่อ<select name="content_type"><?php foreach ($lessonLabels as $value => $label): ?><option value="<?= e($value) ?>" <?= ($editingLesson['content_type'] ?? 'html') === $value ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
-                    <label>เนื้อหา / URL / Embed code<textarea name="content" rows="11" required><?= e($editingLesson['content'] ?? '') ?></textarea></label>
+                    <label>ชื่อบทเรียนหรือสื่อ<input name="title" required value="<?= e($lessonForm['title'] ?? '') ?>"></label>
+                    <label>ชนิดสื่อ<select name="content_type"><?php foreach ($lessonLabels as $value => $label): ?><option value="<?= e($value) ?>" <?= ($lessonForm['content_type'] ?? 'html') === $value ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
+                    <label>
+                        <span data-lesson-content-label<?= $isDriveLesson ? ' hidden' : '' ?>>เนื้อหา / URL / Embed code</span>
+                        <span data-drive-link-label<?= $isDriveLesson ? '' : ' hidden' ?>>ลิงก์แชร์ Google Drive</span>
+                        <textarea name="content" rows="<?= $isDriveLesson ? 2 : 11 ?>" required<?= $isDriveLesson ? ' inputmode="url" spellcheck="false" aria-describedby="lesson-drive-hint' . ($driveLinkError !== null ? ' lesson-drive-error' : '') . '"' : '' ?><?= $driveLinkError !== null ? ' aria-invalid="true" autofocus' : '' ?>><?= e($lessonForm['content'] ?? '') ?></textarea>
+                    </label>
+                    <div data-drive-settings<?= $isDriveLesson ? '' : ' hidden' ?>>
+                        <?php if ($driveLinkError !== null): ?>
+                            <p id="lesson-drive-error" class="curriculum-drawer-hint" role="alert"><?= e($driveLinkError) ?></p>
+                        <?php endif; ?>
+                        <p id="lesson-drive-hint" class="curriculum-drawer-hint">คัดลอกลิงก์แชร์ของไฟล์ เช่น PDF, Google Docs, Sheets หรือ Slides ผู้เรียนต้องมีสิทธิ์ดูไฟล์ หากต้องการให้ทุกคนในหลักสูตรสาธารณะเปิดได้ ให้ตั้งค่าแชร์เป็น “ทุกคนที่มีลิงก์” และเลือกสิทธิ์ “ผู้มีสิทธิ์อ่าน”</p>
+                    </div>
                     <div class="curriculum-video-settings" data-video-settings hidden>
                         <div class="curriculum-video-settings-heading">
                             <strong>ตั้งค่าวิดีโอ</strong>
                             <span>วิดีโอ URL และ YouTube Embed ตรวจเวลาได้อัตโนมัติ ส่วน Embed อื่นกรอกเวลาเองได้</span>
                         </div>
                         <label class="curriculum-form-check">
-                            <input type="checkbox" name="allow_seek" value="1" <?= (int) ($editingLesson['allow_seek'] ?? 1) === 1 ? 'checked' : '' ?>>
+                            <input type="checkbox" name="allow_seek" value="1" <?= (int) ($lessonForm['allow_seek'] ?? 1) === 1 ? 'checked' : '' ?>>
                             <span><strong>อนุญาตให้กรอวิดีโอได้</strong><small>เมื่อปิด ผู้เรียนย้อนกลับได้ แต่จะลากข้ามไปยังช่วงที่ยังไม่ได้ดูไม่ได้ รองรับวิดีโอ URL และ YouTube Embed</small></span>
                         </label>
                         <label>ความยาววิดีโอ (วินาที)
-                            <input type="number" min="1" step="1" name="video_duration_seconds" value="<?= e((string) ($editingLesson['video_duration_seconds'] ?? '')) ?>" placeholder="กดตรวจเวลาจากวิดีโอ">
+                            <input type="number" min="1" step="1" name="video_duration_seconds" value="<?= e((string) ($lessonForm['video_duration_seconds'] ?? '')) ?>" placeholder="กดตรวจเวลาจากวิดีโอ">
                         </label>
                         <button type="button" class="curriculum-detect-duration" data-detect-video-duration>ตรวจเวลาจากวิดีโอ</button>
                         <p class="curriculum-video-duration-status" data-video-duration-status>ระบบจะแสดงเวลาเรียนรวมของหลักสูตรจากค่านี้</p>
                     </div>
-                    <label class="curriculum-form-check"><input type="checkbox" name="requires_previous" value="1" <?= (int) ($editingLesson['requires_previous'] ?? 1) === 1 ? 'checked' : '' ?>><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดรายการนี้ได้เมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label>
+                    <label class="curriculum-form-check"><input type="checkbox" name="requires_previous" value="1" <?= (int) ($lessonForm['requires_previous'] ?? 1) === 1 ? 'checked' : '' ?>><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดรายการนี้ได้เมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label>
                     <button class="curriculum-save-button">บันทึกบทเรียน / สื่อ</button>
                 </form>
             <?php endif; ?>
@@ -367,6 +409,10 @@ render_header('จัดลำดับบทเรียนและสื่�
     const contentInput = form.querySelector('[name="content"]');
     const durationInput = form.querySelector('[name="video_duration_seconds"]');
     const settings = form.querySelector('[data-video-settings]');
+    const driveSettings = form.querySelector('[data-drive-settings]');
+    const contentLabel = form.querySelector('[data-lesson-content-label]');
+    const driveLabel = form.querySelector('[data-drive-link-label]');
+    const driveError = form.querySelector('#lesson-drive-error');
     const detectButton = form.querySelector('[data-detect-video-duration]');
     const status = form.querySelector('[data-video-duration-status]');
     const initialContent = contentInput.value.trim();
@@ -384,6 +430,22 @@ render_header('จัดลำดับบทเรียนและสื่�
     };
     const updateVisibility = () => {
         settings.hidden = !['video', 'embed'].includes(typeInput.value);
+        const isDrive = typeInput.value === 'google_drive';
+        driveSettings.hidden = !isDrive;
+        contentLabel.hidden = isDrive;
+        driveLabel.hidden = !isDrive;
+        contentInput.rows = isDrive ? 2 : 11;
+        contentInput.inputMode = isDrive ? 'url' : '';
+        if (isDrive) {
+            contentInput.setAttribute('spellcheck', 'false');
+            const hasError = driveError && !driveError.hidden;
+            contentInput.setAttribute('aria-describedby', hasError ? 'lesson-drive-hint lesson-drive-error' : 'lesson-drive-hint');
+            if (hasError) contentInput.setAttribute('aria-invalid', 'true');
+        } else {
+            contentInput.removeAttribute('spellcheck');
+            contentInput.removeAttribute('aria-describedby');
+            contentInput.removeAttribute('aria-invalid');
+        }
     };
     const youtubeIdFromContent = (value) => {
         const match = value.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|shorts\/|live\/|watch\?(?:[^#]*&)?v=))([A-Za-z0-9_-]{6,})/i);
@@ -464,6 +526,11 @@ render_header('จัดลำดับบทเรียนและสื่�
         }
     });
     contentInput.addEventListener('input', () => {
+        if (driveError && !driveError.hidden) {
+            driveError.hidden = true;
+            contentInput.removeAttribute('aria-invalid');
+            if (typeInput.value === 'google_drive') contentInput.setAttribute('aria-describedby', 'lesson-drive-hint');
+        }
         if (contentInput.value.trim() !== initialContent) {
             durationInput.value = '';
             setStatus('เนื้อหาวิดีโอเปลี่ยนแล้ว กรุณาตรวจเวลาใหม่ก่อนบันทึก');

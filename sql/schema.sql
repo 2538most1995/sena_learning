@@ -1,6 +1,12 @@
 CREATE DATABASE IF NOT EXISTS sena_learning CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE sena_learning;
 
+CREATE TABLE IF NOT EXISTS tambon_areas (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    UNIQUE KEY tambon_areas_name_unique (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS courses (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(255) NOT NULL,
@@ -14,15 +20,17 @@ CREATE TABLE IF NOT EXISTS courses (
     certificate_title VARCHAR(255) NOT NULL DEFAULT 'เกียรติบัตรการผ่านหลักสูตร',
     access_mode VARCHAR(20) NOT NULL DEFAULT 'login_required',
     is_published TINYINT(1) NOT NULL DEFAULT 1,
+    tambon_id INT UNSIGNED NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT courses_tambon_fk FOREIGN KEY (tambon_id) REFERENCES tambon_areas(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS lessons (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     course_id INT UNSIGNED NOT NULL,
     title VARCHAR(255) NOT NULL,
-    content_type ENUM('html','video','embed','link') NOT NULL DEFAULT 'html',
+    content_type ENUM('html','video','embed','link','google_drive') NOT NULL DEFAULT 'html',
     content MEDIUMTEXT NOT NULL,
     allow_seek TINYINT(1) NOT NULL DEFAULT 1,
     video_duration_seconds INT UNSIGNED NULL,
@@ -50,7 +58,8 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE TABLE IF NOT EXISTS users (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_type ENUM('general','student') NOT NULL DEFAULT 'general',
-    role ENUM('learner','admin') NOT NULL DEFAULT 'learner',
+    role ENUM('learner','admin','tambon_admin') NOT NULL DEFAULT 'learner',
+    tambon_id INT UNSIGNED NULL,
     username VARCHAR(100) NULL,
     email VARCHAR(255) NULL,
     password_hash VARCHAR(255) NULL,
@@ -73,7 +82,8 @@ CREATE TABLE IF NOT EXISTS users (
     UNIQUE KEY users_email_unique (email),
     UNIQUE KEY users_google_id_unique (google_id),
     UNIQUE KEY users_line_id_unique (line_id),
-    UNIQUE KEY users_student_id_unique (student_id)
+    UNIQUE KEY users_student_id_unique (student_id),
+    CONSTRAINT users_tambon_fk FOREIGN KEY (tambon_id) REFERENCES tambon_areas(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS attempts (

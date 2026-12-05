@@ -2,8 +2,12 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/layout.php';
-require_admin();
+$manager = require_course_manager();
+$isTambonAdmin = $manager['role'] === 'tambon_admin';
+$managerTambonId = (int) ($manager['tambon_id'] ?? 0);
+$managerUrl = $isTambonAdmin ? 'tambon_courses.php' : 'index.php#admin-courses';
 ensure_learning_access_columns();
+$tambonAreas = tambon_areas();
 
 $id = get_int('id');
 $course = [
@@ -15,15 +19,25 @@ $course = [
     'allow_retake' => 0,
     'certificate_title' => 'เกียรติบัตรการผ่านหลักสูตร',
     'access_mode' => 'login_required',
-    'is_published' => 1,
+    'is_published' => $isTambonAdmin ? 0 : 1,
+    'tambon_id' => $isTambonAdmin ? $managerTambonId : null,
 ];
 $courseCategories = course_categories();
 
 if ($id > 0) {
-    $stmt = db()->prepare('SELECT * FROM courses WHERE id = ?');
-    $stmt->execute([$id]);
+    if ($isTambonAdmin) {
+        $stmt = db()->prepare('SELECT * FROM courses WHERE id = ? AND tambon_id = ? AND is_published = 0');
+        $stmt->execute([$id, $managerTambonId]);
+    } else {
+        $stmt = db()->prepare('SELECT * FROM courses WHERE id = ?');
+        $stmt->execute([$id]);
+    }
     $course = $stmt->fetch();
     if (!$course) {
+        if ($isTambonAdmin) {
+            http_response_code(403);
+            exit('แก้ไขได้เฉพาะหลักสูตรฉบับร่างในตำบลที่รับผิดชอบ');
+        }
         flash('ไม่พบหลักสูตรที่ต้องการแก้ไข', 'error');
         redirect('index.php');
     }
@@ -43,12 +57,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         require_valid_csrf_token();
         $checkedCsrf = true;
-        foreach (['title', 'description', 'category', 'cover_url', 'pass_percent', 'certificate_title', 'access_mode'] as $field) {
+        $editableFields = $isTambonAdmin
+            ? ['title', 'description', 'category']
+            : ['title', 'description', 'category', 'cover_url', 'pass_percent', 'certificate_title', 'access_mode'];
+        foreach ($editableFields as $field) {
             $value = post($field, (string) $course[$field]);
             $course[$field] = is_string($value) ? trim($value) : '';
         }
-        $course['allow_retake'] = isset($_POST['allow_retake']) ? 1 : 0;
-        $course['is_published'] = isset($_POST['is_published']) ? 1 : 0;
+        if ($course['title'] === '' || mb_strlen($course['title']) > 255 || $course['description'] === '') {
+            throw new RuntimeException('กรุณากรอกชื่อหลักสูตรไม่เกิน 255 ตัวอักษรและคำอธิบาย');
+        }
+        if (!$isTambonAdmin) {
+            $course['allow_retake'] = isset($_POST['allow_retake']) ? 1 : 0;
+            $course['is_published'] = isset($_POST['is_published']) ? 1 : 0;
+            $area = post('tambon_id', (string) ($course['tambon_id'] ?? ''));
+            if ($area !== '' && (!is_string($area) || !isset($tambonAreas[$area]))) {
+                throw new RuntimeException('ไม่พบตำบลที่เลือก');
+            }
+            $course['tambon_id'] = $area === '' ? null : (int) $area;
+        }
 
         $uploadError = (int) ($_FILES['cover_image']['error'] ?? UPLOAD_ERR_NO_FILE);
         if (!in_array($uploadError, [UPLOAD_ERR_OK, UPLOAD_ERR_NO_FILE], true)) {
@@ -61,28 +88,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $course['title'], $course['description'], normalize_course_category($course['category']),
             $course['cover_url'], (float) $course['pass_percent'], $course['allow_retake'],
             $course['certificate_title'], normalize_course_access_mode($course['access_mode']), $course['is_published'],
+            $course['tambon_id'],
         ];
 
         $pdo->beginTransaction();
+        if ($isTambonAdmin) {
+            $activeAssignment = $pdo->prepare("SELECT id FROM users WHERE id = ? AND role = 'tambon_admin' AND tambon_id = ? FOR UPDATE");
+            $activeAssignment->execute([(int) $manager['id'], $managerTambonId]);
+            if (!$activeAssignment->fetchColumn()) {
+                throw new RuntimeException('สิทธิ์ดูแลตำบลเปลี่ยนแปลง กรุณาเปิดหน้าจัดการหลักสูตรอีกครั้ง');
+            }
+        }
         if ($id > 0) {
-            $currentCourse = $pdo->prepare('SELECT id FROM courses WHERE id = ? FOR UPDATE');
+            $currentCourse = $pdo->prepare('SELECT cover_url, tambon_id, is_published FROM courses WHERE id = ? FOR UPDATE');
             $currentCourse->execute([$id]);
-            if (!$currentCourse->fetchColumn()) {
+            $storedCourse = $currentCourse->fetch();
+            if (!$storedCourse) {
                 throw new RuntimeException('ไม่พบหลักสูตรที่ต้องการแก้ไข');
             }
+            if ($isTambonAdmin && ((int) $storedCourse['tambon_id'] !== $managerTambonId || (int) $storedCourse['is_published'] !== 0)) {
+                throw new RuntimeException('แก้ไขได้เฉพาะหลักสูตรฉบับร่างในตำบลที่รับผิดชอบ');
+            }
             $uploadedCover = save_course_cover_upload($id);
-            $data[3] = $uploadedCover ?? $data[3];
-
-            $stmt = $pdo->prepare(
-                'UPDATE courses
-                 SET title = ?, description = ?, category = ?, cover_url = ?, pass_percent = ?, allow_retake = ?, certificate_title = ?, access_mode = ?, is_published = ?
-                 WHERE id = ?'
-            );
-            $stmt->execute([...$data, $id]);
+            if ($isTambonAdmin) {
+                $stmt = $pdo->prepare('UPDATE courses SET title = ?, description = ?, category = ?, cover_url = ? WHERE id = ?');
+                $stmt->execute([$data[0], $data[1], $data[2], $uploadedCover ?? $storedCourse['cover_url'], $id]);
+            } else {
+                $data[3] = $uploadedCover ?? $data[3];
+                $stmt = $pdo->prepare(
+                    'UPDATE courses
+                     SET title = ?, description = ?, category = ?, cover_url = ?, pass_percent = ?, allow_retake = ?, certificate_title = ?, access_mode = ?, is_published = ?, tambon_id = ?
+                     WHERE id = ?'
+                );
+                $stmt->execute([...$data, $id]);
+            }
         } else {
             $stmt = $pdo->prepare(
-                'INSERT INTO courses (title, description, category, cover_url, pass_percent, allow_retake, certificate_title, access_mode, is_published)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO courses (title, description, category, cover_url, pass_percent, allow_retake, certificate_title, access_mode, is_published, tambon_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute($data);
             $newId = (int) $pdo->lastInsertId();
@@ -94,7 +137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $pdo->commit();
         flash($id > 0 ? 'บันทึกหลักสูตรแล้ว' : 'เพิ่มหลักสูตรแล้ว');
-        redirect('index.php');
+        redirect($isTambonAdmin ? $managerUrl : 'index.php');
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -133,7 +176,7 @@ render_header($pageTitle, 'admin');
 <section class="course-editor" aria-labelledby="course-editor-title">
     <header class="course-editor-header">
         <div>
-            <a href="index.php#admin-courses" class="course-editor-back">← กลับหน้าจัดการหลักสูตร</a>
+            <a href="<?= e($managerUrl) ?>" class="course-editor-back">← กลับหน้าจัดการหลักสูตร</a>
             <h1 id="course-editor-title"><?= e($pageTitle) ?></h1>
             <a href="#course-cover" class="course-editor-cover-jump">ไปที่ภาพปก ↓</a>
         </div>
@@ -162,6 +205,19 @@ render_header($pageTitle, 'admin');
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php if ($isTambonAdmin): ?>
+                <p class="course-editor-hint">ตำบลที่รับผิดชอบ <strong><?= e($tambonAreas[$managerTambonId]) ?></strong> · ผู้ดูแลเว็บไซต์ตรวจและเผยแพร่ฉบับร่าง</p>
+            <?php else: ?>
+            <div class="course-editor-field">
+                <label for="tambon_id">ตำบลที่รับผิดชอบ</label>
+                <select id="tambon_id" name="tambon_id" aria-describedby="course-tambon-hint">
+                    <option value="">ส่วนกลาง</option>
+                    <?php foreach ($tambonAreas as $areaId => $areaName): ?>
+                        <option value="<?= (int) $areaId ?>" <?= (int) ($course['tambon_id'] ?? 0) === (int) $areaId ? 'selected' : '' ?>><?= e($areaName) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <p class="course-editor-hint" id="course-tambon-hint">ผู้ดูแลตำบลที่เลือกแก้ไขรายละเอียดหลักสูตรได้ระหว่างเป็นฉบับร่าง</p>
+            </div>
             <div class="course-editor-certificate">
                 <div class="course-editor-field">
                     <label for="certificate_title">ชื่อบนเกียรติบัตร</label>
@@ -172,6 +228,7 @@ render_header($pageTitle, 'admin');
                     <input id="pass_percent" name="pass_percent" type="number" min="0" max="100" step="0.01" value="<?= e((string) $course['pass_percent']) ?>">
                 </div>
             </div>
+            <?php endif; ?>
         </section>
 
         <section class="course-editor-panel course-editor-cover" id="course-cover" aria-labelledby="course-cover-title" data-cover-base="<?= e($base) ?>" data-saved-path="<?= e($storedCover) ?>">
@@ -187,11 +244,15 @@ render_header($pageTitle, 'admin');
                 <p>แนะนำภาพแนวนอน <strong>1200 × 675 พิกเซล</strong> (16:9)</p>
                 <p>ควรใช้อย่างน้อย 640 × 360 พิกเซลเพื่อให้ภาพคมชัด วางตัวแบบกลางภาพและเผื่อขอบรอบข้อความสำคัญ การ์ดแนวนอนและแบบย่ออาจใช้กรอบคนละสัดส่วน</p>
             </div>
+            <?php if ($isTambonAdmin): ?>
+                <input id="cover_url" type="hidden" value="<?= e($coverPath) ?>">
+            <?php else: ?>
             <div class="course-editor-field">
                 <label for="cover_url">URL ภาพปก</label>
                 <input id="cover_url" name="cover_url" type="text" inputmode="url" maxlength="500" value="<?= e($coverPath) ?>" placeholder="https://…" aria-describedby="course-cover-guide course-cover-url-hint">
                 <p class="course-editor-hint" id="course-cover-url-hint">ใช้ลิงก์ตรงของไฟล์ภาพ หรือเว้นว่างเพื่อใช้ภาพปกเริ่มต้น</p>
             </div>
+            <?php endif; ?>
             <div class="course-editor-field">
                 <label for="cover_image">อัปโหลดภาพปก</label>
                 <input id="cover_image" name="cover_image" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="course-cover-guide course-cover-upload-hint<?= $coverLimits ? ' course-cover-limits' : '' ?>">
@@ -203,6 +264,7 @@ render_header($pageTitle, 'admin');
             </div>
         </section>
 
+        <?php if (!$isTambonAdmin): ?>
         <section class="course-editor-panel course-editor-publishing" aria-labelledby="course-publishing-title">
             <h2 id="course-publishing-title">การเข้าเรียนและการเผยแพร่</h2>
             <fieldset class="course-editor-access">
@@ -228,10 +290,11 @@ render_header($pageTitle, 'admin');
                 <span><strong>อนุญาตให้เรียนซ้ำ</strong><small>ผู้เรียนที่ผ่านแล้วเริ่มใหม่ได้และใช้เกียรติบัตรใบเดิม</small></span>
             </label>
         </section>
+        <?php endif; ?>
 
         <div class="course-editor-actions">
-            <a href="index.php#admin-courses" class="course-editor-secondary">ยกเลิก</a>
-            <button type="submit" class="course-editor-primary">บันทึกหลักสูตร</button>
+            <a href="<?= e($managerUrl) ?>" class="course-editor-secondary">ยกเลิก</a>
+            <button type="submit" class="course-editor-primary"><?= $isTambonAdmin ? 'บันทึกฉบับร่าง' : 'บันทึกหลักสูตร' ?></button>
         </div>
     </form>
 </section>

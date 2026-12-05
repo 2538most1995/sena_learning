@@ -68,6 +68,7 @@ public certificate URL for passed courses.
 | `admin/attempts.php` | Review learners and scores |
 | `admin/attempt_review.php` | Admin-only per-question learner answers and correctness for one course attempt |
 | `admin/users.php` | Manage admin accounts, learner names, learner password resets, and learning totals |
+| `admin/tambon_courses.php` | Scoped course draft workspace for tambon administrators |
 | `admin/certificate_settings.php` | Design certificates and reuse layouts |
 
 ## Database Model
@@ -90,7 +91,7 @@ Stores course metadata:
 
 Stores ordered course content:
 
-- `content_type`: `html`, `video`, `embed`, or `link`
+- `content_type`: `html`, `video`, `embed`, `google_drive`, or `link`
 - `content`
 - `allow_seek`: allow learners to seek freely; when disabled, learners may rewind but cannot skip unwatched segments
 - `video_duration_seconds`: detected or manually entered video duration used for course learning-time summaries
@@ -127,6 +128,8 @@ registered -> pretest_done -> learning -> posttest_done
 
 `users.role` controls access to the admin area. Legacy administrator usernames and password hashes are migrated into `users`, and `admin_users.migrated_at` records the migration. The CLI at `scripts/admin-role.php` grants the role to an existing account or resets a migrated legacy credential.
 
+Website administrators can create named areas in `tambon_areas` and grant `tambon_admin` to an existing general user in `admin/users.php`. The assignment uses `users.tambon_id` and `courses.tambon_id`. Courses without an assignment are managed centrally. Tambon administrators use the shared login and can prepare titles, descriptions, categories, and cover uploads for drafts in their area. Website administrators assign or publish courses and manage curriculum, learners, scores, certificates, and site settings.
+
 ### `homepage_state` and `homepage_revisions`
 
 `homepage_state` points to the current draft and published revision. Revisions are immutable JSON settings snapshots with template, ordered section visibility, theme tokens, and card style. Publishing and rolling back create revisions transactionally. The public page renders the published revision using current course data. The editor's preview renders its chosen settings through the same components.
@@ -145,7 +148,7 @@ Stores the ordered learning path for a course:
 - `sort_order`
 - `requires_previous`: lock the item until all preceding items are complete
 
-Legacy lessons and contiguous pre/post question rows are backfilled into sections and reusable quiz sets by `ensure_curriculum_tables()`.
+`ensure_curriculum_tables()` initializes courses that have no curriculum section and migrates legacy questions into their learning path. After initialization, placing a quiz set in the learning path is an explicit admin action.
 
 ### `curriculum_sections`
 
@@ -187,6 +190,7 @@ Stores certificate assets, text, and JSON layout positions for each course.
 - Lessons, media, and reusable quiz sets share one ordered curriculum divided into editable sections.
 - Admins can drag curriculum items across sections and toggle whether preceding items are required.
 - Non-video lessons are completed when the learner clicks the completion button.
+- Google Drive lessons store a Google file share URL and render a read-only Google preview inline. Google handles file visibility and sharing permissions.
 - Quiz sets are completed inline in the learning path after the learner answers every question in the set.
 - Native video lessons are marked complete on the browser `ended` event.
 - YouTube embeds use the iframe API and are marked complete on `YT.PlayerState.ENDED`.

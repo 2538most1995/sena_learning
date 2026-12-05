@@ -68,6 +68,8 @@ if (!$selected && $items) {
 
 $progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed'] / $summary['required']) * 100) : 100;
 $selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
+$isDriveLesson = ($selected['content_type'] ?? '') === 'google_drive';
+$isReviewingDrive = $isDriveLesson && $requestedItemId === (int) $selected['id'];
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
     $videoWatchToken = start_video_watch_session(
@@ -124,6 +126,7 @@ render_header('บทเรียน', 'learn');
                                 : match ($item['content_type']) {
                                     'video' => ['video', 'วิดีโอ'],
                                     'embed' => ['video', 'สื่อการเรียนรู้'],
+                                    'google_drive' => ['book', 'Google Drive'],
                                     'link' => ['external', 'ลิงก์สื่อ'],
                                     default => ['book', 'บทเรียน'],
                                 };
@@ -165,7 +168,7 @@ render_header('บทเรียน', 'learn');
                 <h2>ยังไม่มีเนื้อหาในหลักสูตรนี้</h2>
                 <p>ผู้ดูแลระบบกำลังจัดเตรียมบทเรียน กรุณากลับมาใหม่อีกครั้ง</p>
             </div>
-        <?php elseif ($summary['ready']): ?>
+        <?php elseif ($summary['ready'] && !$isReviewingDrive): ?>
             <?php $final = finalize_curriculum_attempt((int) $attempt['id']); ?>
             <div class="learner-complete-card">
                 <span>เรียนครบทุกลำดับแล้ว</span>
@@ -282,6 +285,16 @@ render_header('บทเรียน', 'learn');
                             <button type="button" class="locked-youtube-fullscreen" data-youtube-fullscreen aria-label="ขยายวิดีโอเต็มจอ">เต็มจอ</button>
                         <?php endif; ?>
                         <?php if ($usesYoutubePlayer): ?></div><?php endif; ?>
+                    <?php elseif ($isDriveLesson): ?>
+                        <?php $drivePreviewUrl = google_drive_preview_url((string) $selected['content']); ?>
+                        <div class="learner-drive-media">
+                            <?php if ($drivePreviewUrl !== null): ?>
+                                <iframe src="<?= e($drivePreviewUrl) ?>" title="<?= e('สื่อจาก Google Drive · ' . $selected['title']) ?>" referrerpolicy="no-referrer" allowfullscreen></iframe>
+                                <p>หากเปิดไฟล์ไม่ได้ กรุณาติดต่อผู้สอนเพื่อตรวจสอบสิทธิ์แชร์ใน Google Drive</p>
+                            <?php else: ?>
+                                <p>ลิงก์สื่อนี้เปิดไม่ได้ กรุณาแจ้งผู้สอนให้ตรวจสอบลิงก์ไฟล์</p>
+                            <?php endif; ?>
+                        </div>
                     <?php elseif ($selected['content_type'] === 'link'): ?>
                         <div class="learner-link-card">
                             <p>เปิดสื่อการเรียนรู้ในแท็บใหม่ แล้วกลับมากดยืนยันเมื่อเรียนจบ</p>
@@ -305,6 +318,8 @@ render_header('บทเรียน', 'learn');
                             <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
                             <button>เรียนจบแล้ว ไปขั้นต่อไป</button>
                         </form>
+                    <?php elseif ($summary['ready']): ?>
+                        <a href="<?= e(attempt_url('lesson.php', $attempt)) ?>" class="learner-course-back">ดูสรุปผลการเรียน</a>
                     <?php endif; ?>
                 <?php endif; ?>
             </article>

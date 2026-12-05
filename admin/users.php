@@ -5,6 +5,7 @@ require_once __DIR__ . '/../includes/layout.php';
 require_admin();
 migrate_legacy_admin_accounts();
 $currentAdmin = current_admin_user();
+ensure_tambon_admin_schema();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -13,9 +14,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'grant_admin') {
             grant_admin_role((string) post('email'));
             flash('มอบสิทธิ์ผู้ดูแลแล้ว');
+        } elseif ($action === 'create_tambon') {
+            create_tambon_area((string) post('tambon_name'));
+            flash('เพิ่มตำบลแล้ว');
+        } elseif ($action === 'grant_tambon_admin') {
+            grant_tambon_admin_role((string) post('email'), (int) post('tambon_id'));
+            flash('มอบสิทธิ์ผู้ดูแลตำบลแล้ว');
+        } elseif ($action === 'revoke_tambon_admin') {
+            revoke_tambon_admin_role((int) post('admin_id'));
+            flash('ถอนสิทธิ์ผู้ดูแลตำบลแล้ว');
         } elseif ($action === 'reset_admin_password') {
             $adminId = (int) post('admin_id');
-            $stmt = db()->prepare("SELECT id FROM users WHERE id = ? AND role = 'admin'");
+            $stmt = db()->prepare("SELECT id FROM users WHERE id = ? AND role IN ('admin', 'tambon_admin')");
             $stmt->execute([$adminId]);
             if (!$stmt->fetchColumn()) {
                 throw new RuntimeException('ไม่พบบัญชีผู้ดูแลที่ต้องการแก้ไข');
@@ -44,8 +54,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $admins = db()->query(
-    "SELECT id, display_name, email, username, last_login_at FROM users WHERE role = 'admin' ORDER BY created_at, id"
+    "SELECT id, display_name, email, username, last_login_at, role, tambon_id
+     FROM users WHERE role IN ('admin', 'tambon_admin') ORDER BY role, created_at, id"
 )->fetchAll();
+$tambonAreas = tambon_areas();
 $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100, 'UTF-8');
 $type = (string) ($_GET['type'] ?? '');
 $groupFilter = trim((string) ($_GET['group'] ?? ''));
@@ -238,7 +250,7 @@ render_header('จัดการผู้ใช้', 'admin');
         <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="grant_admin">
-            <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแล</h2>
+            <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแลเว็บไซต์</h2>
             <p class="mt-1 text-sm text-slate-600">ใช้บัญชีประชาชนทั่วไปที่สมัครและเข้าสู่ระบบได้แล้ว</p>
             <label class="mt-4 block text-sm font-bold text-slate-700" for="admin_email">อีเมลบัญชีผู้ใช้</label>
             <input id="admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
@@ -247,7 +259,7 @@ render_header('จัดการผู้ใช้', 'admin');
 
         <div class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <div class="border-b border-slate-200 px-5 py-4">
-                <h2 class="text-xl font-extrabold">ผู้ดูแลเว็บไซต์</h2>
+                <h2 class="text-xl font-extrabold">รายชื่อผู้ดูแล</h2>
                 <p class="mt-1 text-xs text-slate-500">ผู้ดูแลใช้บัญชีเดียวกับหน้าเรียน</p>
             </div>
             <div class="overflow-x-auto">
@@ -257,9 +269,11 @@ render_header('จัดการผู้ใช้', 'admin');
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                     <?php foreach ($admins as $admin): ?>
+                        <?php $isTambonAdmin = $admin['role'] === 'tambon_admin'; ?>
                         <tr class="align-top">
                             <td class="px-4 py-4">
                                 <strong class="block"><?= e((string) $admin['display_name']) ?></strong>
+                                <span class="admin-user-account-line"><?= $isTambonAdmin ? e('ผู้ดูแลตำบล · ' . ($tambonAreas[(int) $admin['tambon_id']] ?? 'ยังไม่ระบุพื้นที่')) : 'ผู้ดูแลเว็บไซต์' ?></span>
                                 <span class="text-xs text-slate-500"><?= e((string) ($admin['email'] ?? $admin['username'])) ?></span>
                                 <?php if ((int) $admin['id'] === (int) ($currentAdmin['id'] ?? 0)): ?><span class="ml-1 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold text-teal-700">กำลังใช้งาน</span><?php endif; ?>
                             </td>
@@ -277,7 +291,7 @@ render_header('จัดการผู้ใช้', 'admin');
                                 <?php if ((int) $admin['id'] !== (int) ($currentAdmin['id'] ?? 0)): ?>
                                 <form method="post" onsubmit="return confirm('ถอนสิทธิ์ผู้ดูแลจากบัญชีนี้หรือไม่?')">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="action" value="revoke_admin">
+                                    <input type="hidden" name="action" value="<?= $isTambonAdmin ? 'revoke_tambon_admin' : 'revoke_admin' ?>">
                                     <input type="hidden" name="admin_id" value="<?= (int) $admin['id'] ?>">
                                     <button class="text-xs font-bold text-red-600 hover:underline">ถอนสิทธิ์</button>
                                 </form>
@@ -290,6 +304,41 @@ render_header('จัดการผู้ใช้', 'admin');
             </div>
         </div>
     </div>
+
+    <section class="mt-8 rounded-lg border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="tambon-admin-title">
+        <h2 id="tambon-admin-title" class="text-xl font-extrabold">ผู้ดูแลระดับตำบล</h2>
+        <p class="mt-1 text-sm text-slate-600">ผู้ดูแลตำบลใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย ผู้ดูแลเว็บไซต์ตรวจและเผยแพร่หลักสูตร</p>
+        <div class="mt-4 grid gap-5 lg:grid-cols-[360px_1fr]">
+            <form method="post" class="rounded-lg border border-slate-200 p-4">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="action" value="create_tambon">
+                <h3 class="font-extrabold">เพิ่มตำบล</h3>
+                <label class="mt-4 block text-sm font-bold text-slate-700" for="tambon_name">ชื่อตำบล</label>
+                <input id="tambon_name" name="tambon_name" required maxlength="120" aria-describedby="tambon-name-hint" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <p id="tambon-name-hint" class="mt-1 text-xs text-slate-600">ระบุอำเภอหรือจังหวัดต่อท้ายได้เมื่อชื่อตำบลซ้ำกัน</p>
+                <button type="submit" class="mt-4 rounded-lg border border-teal-600 px-4 py-2.5 text-sm font-bold text-sea">เพิ่มตำบล</button>
+            </form>
+            <?php if ($tambonAreas): ?>
+                <form method="post" class="rounded-lg border border-slate-200 p-4">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="grant_tambon_admin">
+                    <h3 class="font-extrabold">มอบสิทธิ์ผู้ดูแลตำบล</h3>
+                    <label class="mt-4 block text-sm font-bold text-slate-700" for="tambon_admin_email">อีเมลบัญชีผู้ใช้</label>
+                    <input id="tambon_admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <label class="mt-4 block text-sm font-bold text-slate-700" for="tambon_admin_area">ตำบลที่รับผิดชอบ</label>
+                    <select id="tambon_admin_area" name="tambon_id" required class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                        <option value="">เลือกตำบล</option>
+                        <?php foreach ($tambonAreas as $areaId => $areaName): ?>
+                            <option value="<?= (int) $areaId ?>"><?= e($areaName) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit" class="mt-4 rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">มอบสิทธิ์ผู้ดูแลตำบล</button>
+                </form>
+            <?php else: ?>
+                <p class="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">เพิ่มตำบลแรกเพื่อเลือกพื้นที่ให้ผู้ดูแลได้</p>
+            <?php endif; ?>
+        </div>
+    </section>
 
     <div id="learner-list" class="mb-4 mt-10">
         <h2 class="text-2xl font-extrabold">บัญชีผู้เรียน</h2>
@@ -427,6 +476,7 @@ render_header('จัดการผู้ใช้', 'admin');
                             <span class="rounded-full px-2.5 py-1 text-xs font-bold <?= $user['user_type'] === 'student' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700' ?>"><?= $user['user_type'] === 'student' ? 'นักศึกษา ศกร.' : 'ประชาชนทั่วไป' ?></span>
                             <?php if (!empty($user['email']) || !empty($user['username'])): ?><span class="admin-user-account-line"><?= e((string) ($user['email'] ?? $user['username'])) ?></span><?php endif; ?>
                             <?php if ($user['role'] === 'admin'): ?><span class="admin-user-account-line">ผู้ดูแลเว็บไซต์</span><?php endif; ?>
+                            <?php if ($user['role'] === 'tambon_admin'): ?><span class="admin-user-account-line"><?= e('ผู้ดูแลตำบล · ' . ($tambonAreas[(int) $user['tambon_id']] ?? 'ยังไม่ระบุพื้นที่')) ?></span><?php endif; ?>
                             <?php if (!empty($user['student_id'])): ?><span class="admin-user-account-line">รหัส <?= e((string) $user['student_id']) ?></span><?php endif; ?>
                         </td>
                         <td>
@@ -446,7 +496,7 @@ render_header('จัดการผู้ใช้', 'admin');
                             <a class="admin-user-detail-link" href="<?= e(admin_users_url(array_merge($activeFilters, ['view_user' => (int) $user['id']]))) ?>#learner-detail">ดูประวัติรายคน</a>
                         </td>
                         <td>
-                            <?php if ($user['role'] === 'admin'): ?>
+                            <?php if ($user['role'] !== 'learner'): ?>
                                 <span class="text-xs text-slate-600">จัดการจากรายการผู้ดูแล</span>
                             <?php elseif ($user['user_type'] === 'general'): ?>
                                 <form method="post" class="admin-user-password-form">

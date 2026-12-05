@@ -45,6 +45,7 @@ $courses = db()->query(
      FROM courses c
      ORDER BY c.created_at DESC, c.id DESC"
 )->fetchAll();
+$tambonAreas = array_filter(array_column($courses, 'tambon_id')) ? tambon_areas() : [];
 
 $publishedCourseCount = 0;
 $totalCurriculumCount = 0;
@@ -153,6 +154,9 @@ render_header('จัดการการเรียนรู้', 'admin');
                             <div class="workspace-course-name">
                                 <h3 id="workspace-course-<?= $id ?>"><a href="course_form.php?id=<?= $id ?>"><?= e($course['title']) ?></a></h3>
                                 <p><?= e(course_category_label($course['category'])) ?> · <?= e(course_access_label($course['access_mode'])) ?></p>
+                                <?php if (isset($tambonAreas[(int) ($course['tambon_id'] ?? 0)])): ?>
+                                    <p><?= e($tambonAreas[(int) $course['tambon_id']]) ?></p>
+                                <?php endif; ?>
                             </div>
                         </div>
 

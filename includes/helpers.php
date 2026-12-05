@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/xlsx.php';
 require_once __DIR__ . '/student_login_guard.php';
+require_once __DIR__ . '/tambon_admin.php';
 
 function e(?string $value): string
 {
@@ -61,7 +62,7 @@ function ensure_user_role_columns(): void
 {
     if (!database_column_exists('users', 'role')) {
         try {
-            db()->exec("ALTER TABLE users ADD role ENUM('learner','admin') NOT NULL DEFAULT 'learner'");
+            db()->exec("ALTER TABLE users ADD role ENUM('learner','admin','tambon_admin') NOT NULL DEFAULT 'learner'");
         } catch (PDOException $exception) {
             if ((int) ($exception->errorInfo[1] ?? 0) !== 1060) {
                 throw $exception;
@@ -456,8 +457,8 @@ function post_login_redirect_path(string $default = '../index.php'): string
     $adminRequested = !empty($_SESSION['login_admin_requested']);
     unset($_SESSION['login_course_id'], $_SESSION['login_admin_requested']);
 
-    if ($adminRequested && current_admin()) {
-        return '../admin/index.php';
+    if ($adminRequested && ($dashboard = course_manager_dashboard(current_user())) !== null) {
+        return '../admin/' . $dashboard;
     }
 
     return $courseId > 0
@@ -1055,13 +1056,44 @@ function save_certificate_upload(string $field, int $courseId): ?string
         mkdir($dir, 0775, true);
     }
 
-    $filename = 'course-' . $courseId . '-' . $field . '-' . time() . '.' . $allowed[$mime];
+    $filename = 'course-' . $courseId . '-' . $field . '-' . time() . '-' . generate_token(3) . '.' . $allowed[$mime];
     $target = $dir . '/' . $filename;
     if (!move_uploaded_file($_FILES[$field]['tmp_name'], $target)) {
         throw new RuntimeException('อัปโหลดไฟล์ไม่สำเร็จ');
     }
 
     return 'storage/uploads/certificates/' . $filename;
+}
+
+function certificate_library_image_type(string $path): ?string
+{
+    if (preg_match('~\Astorage/uploads/certificates/(?:course-\d+|quiz-share-\d+)-(background_image|logo_image|signature_image)-\d+(?:-[a-f0-9]+)?\.(?:png|jpe?g|webp)\z~i', $path, $matches) !== 1) {
+        return null;
+    }
+
+    $file = __DIR__ . '/../' . $path;
+    return is_file($file) && !is_link($file) ? strtolower($matches[1]) : null;
+}
+
+function selected_certificate_library_images(array $data, array $current): array
+{
+    $images = [];
+    foreach (['background_image', 'logo_image', 'signature_image'] as $field) {
+        $stored = $current[$field] ?? null;
+        $key = 'existing_' . $field;
+        if (!array_key_exists($key, $data)) {
+            $images[$field] = $stored;
+            continue;
+        }
+
+        $selection = $data[$key];
+        if (!is_string($selection) || ($selection !== '' && $selection !== $stored && certificate_library_image_type($selection) !== $field)) {
+            throw new RuntimeException('กรุณาเลือกรูปจากคลังภาพตามประเภทที่กำหนด');
+        }
+        $images[$field] = $selection === '' ? null : $selection;
+    }
+
+    return $images;
 }
 
 function clean_certificate_positions(string $json): array
@@ -1113,19 +1145,10 @@ function clean_certificate_dimension($value): ?float
 function save_certificate_settings(int $courseId, array $data): void
 {
     $current = get_certificate_settings($courseId);
-    $uploads = [];
+    $uploads = selected_certificate_library_images($data, $current);
 
-    foreach (['background_image', 'logo_image', 'signature_image'] as $field) {
-        $uploaded = save_certificate_upload($field, $courseId);
-        if ($uploaded !== null) {
-            $uploads[$field] = $uploaded;
-        } elseif ($field === 'background_image' && array_key_exists('existing_background_image', $data)) {
-            $uploads[$field] = trim((string) $data['existing_background_image']) ?: null;
-        } else {
-            $uploads[$field] = !empty($data['existing_' . $field])
-                ? $data['existing_' . $field]
-                : ($current[$field] ?? null);
-        }
+    foreach ($uploads as $field => $selected) {
+        $uploads[$field] = save_certificate_upload($field, $courseId) ?? $selected;
     }
 
     $positions = clean_certificate_positions((string) ($data['positions'] ?? ''));
@@ -1242,18 +1265,9 @@ function save_public_quiz_certificate_settings(int $shareId, array $data): void
         throw new RuntimeException('ไม่พบลิงก์แบบทดสอบที่ต้องการออกแบบเกียรติบัตร');
     }
     $current = get_public_quiz_certificate_settings($shareId);
-    $uploads = [];
-    foreach (['background_image', 'logo_image', 'signature_image'] as $field) {
-        $uploaded = save_public_quiz_certificate_upload($field, $shareId);
-        if ($uploaded !== null) {
-            $uploads[$field] = $uploaded;
-        } elseif ($field === 'background_image' && array_key_exists('existing_background_image', $data)) {
-            $uploads[$field] = trim((string) $data['existing_background_image']) ?: null;
-        } else {
-            $uploads[$field] = !empty($data['existing_' . $field])
-                ? trim((string) $data['existing_' . $field])
-                : ($current[$field] ?? null);
-        }
+    $uploads = selected_certificate_library_images($data, $current);
+    foreach ($uploads as $field => $selected) {
+        $uploads[$field] = save_public_quiz_certificate_upload($field, $shareId) ?? $selected;
     }
 
     $positions = clean_certificate_positions((string) ($data['positions'] ?? ''));
@@ -1366,6 +1380,21 @@ function ensure_lesson_video_settings_columns(): void
     }
     if (!database_column_exists('lessons', 'video_duration_seconds')) {
         db()->exec('ALTER TABLE lessons ADD video_duration_seconds INT UNSIGNED NULL AFTER allow_seek');
+    }
+
+    $checked = true;
+}
+
+function ensure_lesson_google_drive_type(): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+
+    $column = db()->query("SHOW COLUMNS FROM lessons WHERE Field = 'content_type'")->fetch();
+    if (!str_contains((string) $column['Type'], "'google_drive'")) {
+        db()->exec("ALTER TABLE lessons MODIFY content_type ENUM('html','video','embed','link','google_drive') NOT NULL DEFAULT 'html'");
     }
 
     $checked = true;
@@ -1578,16 +1607,20 @@ function ensure_curriculum_tables(): void
     }
     db()->exec("ALTER TABLE curriculum_items MODIFY item_type ENUM('lesson','question','quiz_set') NOT NULL");
 
-    $courses = db()->query('SELECT id FROM courses ORDER BY id')->fetchAll();
+    $courses = db()->query(
+        'SELECT c.id, EXISTS (SELECT 1 FROM curriculum_sections cs WHERE cs.course_id = c.id) AS has_section
+         FROM courses c ORDER BY c.id'
+    )->fetchAll();
     foreach ($courses as $course) {
         $courseId = (int) $course['id'];
+        if ((int) $course['has_section'] === 0) {
+            initialize_course_curriculum($courseId);
+        }
         $sectionId = default_curriculum_section_id($courseId);
         db()->prepare('UPDATE curriculum_items SET section_id = ? WHERE course_id = ? AND section_id IS NULL')
             ->execute([$sectionId, $courseId]);
         migrate_legacy_curriculum_questions($courseId, $sectionId);
-        seed_empty_curriculum($courseId, $sectionId);
         sync_missing_curriculum_items($courseId);
-        sync_unassigned_questions_to_bank($courseId);
     }
 
     $checked = true;
@@ -1631,6 +1664,31 @@ function default_curriculum_section_id(int $courseId): int
     $stmt = db()->prepare('INSERT INTO curriculum_sections (course_id, title, sort_order) VALUES (?, ?, 10)');
     $stmt->execute([$courseId, 'ส่วนที่ 1 เนื้อหาหลัก']);
     return (int) db()->lastInsertId();
+}
+
+function initialize_course_curriculum(int $courseId): void
+{
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $course = $pdo->prepare('SELECT id FROM courses WHERE id = ? FOR UPDATE');
+        $course->execute([$courseId]);
+        if ($course->fetchColumn()) {
+            // The first section records initialization, even when the learning path is empty.
+            $section = $pdo->prepare('SELECT id FROM curriculum_sections WHERE course_id = ? LIMIT 1');
+            $section->execute([$courseId]);
+            if (!$section->fetchColumn()) {
+                $sectionId = default_curriculum_section_id($courseId);
+                migrate_legacy_curriculum_questions($courseId, $sectionId);
+                seed_empty_curriculum($courseId, $sectionId);
+                sync_unassigned_questions_to_bank($courseId);
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        $pdo->rollBack();
+        throw $exception;
+    }
 }
 
 function curriculum_sections(int $courseId): array
@@ -1720,7 +1778,12 @@ function seed_empty_curriculum(int $courseId, int $sectionId): void
                 insert_curriculum_item($courseId, $sectionId, 'lesson', (int) $lesson['id'], $order);
             }
         }
-        $questions = db()->prepare('SELECT id FROM questions WHERE course_id = ? AND quiz_type = ? ORDER BY sort_order, id');
+        $questions = db()->prepare(
+            'SELECT q.id FROM questions q
+             WHERE q.course_id = ? AND q.quiz_type = ?
+               AND NOT EXISTS (SELECT 1 FROM quiz_set_questions qsq WHERE qsq.question_id = q.id)
+             ORDER BY q.sort_order, q.id'
+        );
         $questions->execute([$courseId, $legacyType]);
         $quizSetId = create_quiz_set_from_questions($courseId, $title, array_column($questions->fetchAll(), 'id'));
         if ($quizSetId > 0) {
@@ -2450,6 +2513,76 @@ function finalize_curriculum_attempt(int $attemptId): array
     return $summary;
 }
 
+function google_drive_preview_url(string $content): ?string
+{
+    $url = trim($content);
+    if (strlen($url) > 4096 || filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return null;
+    }
+
+    $parts = parse_url($url);
+    if (strtolower($parts['scheme'] ?? '') !== 'https' || isset($parts['user']) || isset($parts['pass'])
+        || ($parts['port'] ?? 443) !== 443) {
+        return null;
+    }
+
+    $host = strtolower($parts['host'] ?? '');
+    $path = rtrim($parts['path'] ?? '', '/');
+    parse_str($parts['query'] ?? '', $query);
+    $idPattern = '[A-Za-z0-9_-]{1,256}';
+    $previewQuery = [];
+    if (isset($query['resourcekey'])) {
+        if (!is_string($query['resourcekey']) || preg_match("~\A$idPattern\z~", $query['resourcekey']) !== 1) {
+            return null;
+        }
+        $previewQuery['resourcekey'] = $query['resourcekey'];
+    }
+
+    if ($host === 'drive.google.com') {
+        if (preg_match("~\A/file/(?:u/\d+/)?d/($idPattern)(?:/(?:view|preview))?\z~", $path, $matches) === 1) {
+            $fileId = $matches[1];
+        } elseif (in_array($path, ['/open', '/uc'], true) && is_string($query['id'] ?? null)
+            && preg_match("~\A$idPattern\z~", $query['id']) === 1) {
+            $fileId = $query['id'];
+        } else {
+            return null;
+        }
+
+        $previewPath = '/file/d/' . $fileId . '/preview';
+    } elseif ($host === 'docs.google.com') {
+        $editorPattern = '/(document|spreadsheets|presentation)/(?:u/\d+/)?d/';
+        if (preg_match("~\A$editorPattern(e/)?($idPattern)/(?:pub|pubhtml|embed)\z~", $path, $matches) === 1) {
+            $editor = $matches[1];
+            $publishedPath = match ($editor) {
+                'document' => 'pub',
+                'spreadsheets' => 'pubhtml',
+                'presentation' => 'embed',
+            };
+            $previewPath = '/' . $editor . '/d/' . $matches[2] . $matches[3] . '/' . $publishedPath;
+            if ($editor === 'document') {
+                $previewQuery['embedded'] = 'true';
+            }
+        } elseif (preg_match("~\A$editorPattern($idPattern)(?:/(?:edit|view|preview|htmlview))?\z~", $path, $matches) === 1) {
+            $editor = $matches[1];
+            $previewPath = '/' . $editor . '/d/' . $matches[2] . '/preview';
+        } else {
+            return null;
+        }
+
+        if ($editor === 'spreadsheets') {
+            parse_str($parts['fragment'] ?? '', $fragment);
+            $sheetId = $query['gid'] ?? $fragment['gid'] ?? '';
+            if (is_string($sheetId) && preg_match('/\A[0-9]{1,20}\z/', $sheetId) === 1) {
+                $previewQuery['gid'] = $sheetId;
+            }
+        }
+    } else {
+        return null;
+    }
+
+    return 'https://' . $host . $previewPath . ($previewQuery ? '?' . http_build_query($previewQuery) : '');
+}
+
 function is_youtube_content(?string $content): bool
 {
     return preg_match('~(?:youtube(?:-nocookie)?\.com|youtu\.be)~i', (string) $content) === 1;
@@ -2557,9 +2690,62 @@ function post_test_unlocked(array $attempt): bool
 
 function import_questions(int $courseId, string $quizType, string $json, ?int $quizSetId = null): int
 {
-    $items = json_decode($json, true);
-    if (!is_array($items)) {
-        throw new RuntimeException('รูปแบบ JSON ไม่ถูกต้อง');
+    if (str_starts_with($json, "\xEF\xBB\xBF")) {
+        $json = substr($json, 3);
+    }
+    $items = json_decode($json);
+    if (!is_array($items) || !$items) {
+        throw new RuntimeException('JSON ต้องเป็นรายการคำถามแบบ [ … ] และมีคำถามอย่างน้อย 1 ข้อ');
+    }
+
+    $allowed = ['single_choice', 'multiple_choice', 'true_false', 'short_answer'];
+    $isAnswerText = static fn (mixed $value): bool =>
+        (is_string($value) || is_int($value) || is_float($value)) && trim((string) $value) !== '';
+    $rows = [];
+    foreach ($items as $index => $item) {
+        $questionLabel = 'คำถามข้อที่ ' . ($index + 1);
+        if (!is_object($item) || !is_string($item->prompt ?? null) || trim($item->prompt) === '') {
+            throw new RuntimeException($questionLabel . ' ต้องมีข้อความ prompt');
+        }
+
+        $type = $item->type ?? 'single_choice';
+        if (!in_array($type, $allowed, true)) {
+            throw new RuntimeException($questionLabel . ' ใช้ชนิดข้อสอบที่ไม่รองรับ');
+        }
+
+        $choices = $item->choices ?? [];
+        if ($type === 'true_false' && $choices === []) {
+            $choices = ['ถูก', 'ผิด'];
+        }
+        if (!is_array($choices) || ($type !== 'short_answer' && !$choices) || array_filter($choices, $isAnswerText) !== $choices) {
+            throw new RuntimeException($questionLabel . ' ต้องมีตัวเลือกใน choices เป็นรายการข้อความหรือตัวเลข');
+        }
+        $answers = $item->answers ?? [];
+        if (!is_array($answers)) {
+            $answers = [$answers];
+        }
+        if (!$answers || array_filter($answers, $isAnswerText) !== $answers) {
+            throw new RuntimeException($questionLabel . ' ต้องมีเฉลยใน answers');
+        }
+
+        $explanation = $item->explanation ?? '';
+        $sortOrder = filter_var($item->sort_order ?? $index + 1, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => -2147483648, 'max_range' => 2147483647],
+        ]);
+        if (!is_string($explanation) || $sortOrder === false) {
+            throw new RuntimeException($questionLabel . ' มีคำอธิบายหรือลำดับไม่ถูกต้อง');
+        }
+
+        $rows[] = [
+            $courseId,
+            $quizType,
+            $type,
+            $item->prompt,
+            json_encode(array_map('strval', $choices), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            json_encode(array_map('strval', $answers), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            $explanation,
+            $sortOrder,
+        ];
     }
 
     $pdo = db();
@@ -2568,37 +2754,31 @@ function import_questions(int $courseId, string $quizType, string $json, ?int $q
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
-    $count = 0;
-    foreach ($items as $index => $item) {
-        $type = $item['type'] ?? 'single_choice';
-        $allowed = ['single_choice', 'multiple_choice', 'true_false', 'short_answer'];
-        if (!in_array($type, $allowed, true)) {
-            throw new RuntimeException('พบชนิดข้อสอบที่ไม่รองรับ: ' . $type);
-        }
-
-        $choices = $item['choices'] ?? [];
-        $answers = $item['answers'] ?? [];
-        if (!is_array($answers)) {
-            $answers = [$answers];
-        }
-
-        $insert->execute([
-            $courseId,
-            $quizType,
-            $type,
-            (string) ($item['prompt'] ?? ''),
-            json_encode($choices, JSON_UNESCAPED_UNICODE),
-            json_encode($answers, JSON_UNESCAPED_UNICODE),
-            (string) ($item['explanation'] ?? ''),
-            (int) ($item['sort_order'] ?? $index + 1),
-        ]);
+    $pdo->beginTransaction();
+    try {
         if ($quizSetId) {
-            add_question_to_quiz_set($quizSetId, (int) db()->lastInsertId());
+            $lock = $pdo->prepare('SELECT id FROM quiz_sets WHERE id = ? AND course_id = ? FOR UPDATE');
+            $lock->execute([$quizSetId, $courseId]);
+            if (!$lock->fetchColumn()) {
+                throw new RuntimeException('ไม่พบชุดข้อสอบปลายทาง');
+            }
         }
-        $count++;
+
+        foreach ($rows as $row) {
+            $insert->execute($row);
+            if ($quizSetId) {
+                add_question_to_quiz_set($quizSetId, (int) $pdo->lastInsertId());
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
     }
 
-    return $count;
+    return count($rows);
 }
 
 function import_questions_from_excel(int $courseId, string $defaultQuizType, string $path, ?int $quizSetId = null): int
@@ -2737,7 +2917,7 @@ function ensure_users_table(): void
         "CREATE TABLE IF NOT EXISTS users (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             user_type ENUM('general','student') NOT NULL DEFAULT 'general',
-            role ENUM('learner','admin') NOT NULL DEFAULT 'learner',
+            role ENUM('learner','admin','tambon_admin') NOT NULL DEFAULT 'learner',
             username VARCHAR(100) NULL,
             email VARCHAR(255) NULL,
             password_hash VARCHAR(255) NULL,

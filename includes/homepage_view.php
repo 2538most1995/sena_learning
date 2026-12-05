@@ -273,8 +273,8 @@ function homepage_render_account(?array $user, bool $preview, string $base): voi
                     <span><?= e($user['email']) ?></span>
                 <?php endif; ?>
             </div>
-            <?php if (($user['role'] ?? null) === 'admin'): ?>
-            <?php homepage_action('จัดการเว็บไซต์', $base . '/admin/index.php', 'ghost', $preview, 'grid'); ?>
+            <?php if (($dashboard = course_manager_dashboard($user)) !== null): ?>
+            <?php homepage_action($user['role'] === 'tambon_admin' ? 'จัดการหลักสูตรตำบล' : 'จัดการเว็บไซต์', $base . '/admin/' . $dashboard, 'ghost', $preview, 'grid'); ?>
             <?php endif; ?>
             <?php if ($user['user_type'] === 'general'): ?>
             <?php homepage_action('โปรไฟล์ / เปลี่ยนรหัสผ่าน', $base . '/auth/profile.php', 'ghost', $preview, 'user'); ?>

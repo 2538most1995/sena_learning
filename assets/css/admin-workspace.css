@@ -313,6 +313,7 @@ body.admin-area {
 .workspace-action.is-award { --action-ink: #75440b; --action-tint: #fff0db; }
 .workspace-action.is-share { --action-ink: #11576b; --action-tint: #e6f4f6; }
 .workspace-action.is-danger { --action-ink: #9b312a; --action-tint: #fff2f0; }
+.tambon-workspace .workspace-action { min-height: 44px; }
 .workspace-more { position: relative; }
 .workspace-more > form { position: absolute; z-index: 2; inset-inline-end: 0; padding: 4px; min-width: max-content; border-radius: 8px; border: 1px solid var(--aw-line); background: #fff; box-shadow: 0 8px 25px #17353114; }
 
@@ -346,6 +347,10 @@ body.admin-area {
     .workspace-more[open] { grid-column: 1 / -1; }
     .workspace-more[open] summary { width: auto; padding-inline: 9px; }
     .workspace-more > form { position: static; width: max-content; margin-block-start: 4px; }
+
+    .admin-shell-header.is-tambon-admin .admin-shell-nav { display: flex; justify-content: flex-start; }
+    .admin-shell-header.is-tambon-admin .admin-shell-nav a { flex-direction: row; min-height: 44px; padding: 4px 12px; }
+    .tambon-workspace .workspace-course-actions { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 460px) {

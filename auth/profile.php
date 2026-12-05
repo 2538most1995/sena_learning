@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $hasPassword = !empty($user['password_hash']);
-$minPasswordLength = $user['role'] === 'admin' ? 8 : 6;
+$minPasswordLength = $user['role'] === 'learner' ? 6 : 8;
 render_header('โปรไฟล์ผู้ใช้', 'learn');
 ?>
 <section class="mx-auto max-w-2xl px-4 py-10 sm:px-6 lg:px-8">
