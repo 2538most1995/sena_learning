@@ -69,7 +69,7 @@ if (!$selected && $items) {
 $progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed'] / $summary['required']) * 100) : 100;
 $selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
 $isDriveLesson = $selected ? lesson_is_google_drive($selected) : false;
-$isReviewingDrive = ($selected['content_type'] ?? '') === 'google_drive' && $requestedItemId === (int) $selected['id'];
+$isReviewingItem = $requestedItemId > 0 && $selected && (int) $selected['id'] === $requestedItemId;
 $videoWatchState = null;
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
@@ -182,7 +182,7 @@ render_header('บทเรียน', 'learn');
                             $isLocked = (int) $item['is_locked'] === 1;
                             $isCompleted = (int) $item['is_completed'] === 1;
                             [$itemIcon, $itemType] = $item['item_type'] === 'quiz_set'
-                                ? ['quiz', 'ชุดข้อสอบ · ' . (int) $item['quiz_question_total'] . ' ข้อ']
+                                ? ['quiz', (($item['effective_quiz_role'] ?? 'post') === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน') . ' · ' . (int) $item['quiz_question_total'] . ' ข้อ']
                                 : match ($item['content_type']) {
                                     'video' => ['video', 'วิดีโอ'],
                                     'embed' => ['video', 'สื่อการเรียนรู้'],
@@ -227,7 +227,7 @@ render_header('บทเรียน', 'learn');
                                 $isLocked = (int) $item['is_locked'] === 1;
                                 $isCompleted = (int) $item['is_completed'] === 1;
                                 [$itemIcon, $itemType] = $item['item_type'] === 'quiz_set'
-                                    ? ['quiz', 'ชุดข้อสอบ · ' . (int) $item['quiz_question_total'] . ' ข้อ']
+                                    ? ['quiz', (($item['effective_quiz_role'] ?? 'post') === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน') . ' · ' . (int) $item['quiz_question_total'] . ' ข้อ']
                                     : match ($item['content_type']) {
                                         'video' => ['video', 'วิดีโอ'],
                                         'embed' => ['video', 'สื่อการเรียนรู้'],
@@ -269,17 +269,23 @@ render_header('บทเรียน', 'learn');
                 <h2>ยังไม่มีเนื้อหาในหลักสูตรนี้</h2>
                 <p>ผู้ดูแลระบบกำลังจัดเตรียมบทเรียน กรุณากลับมาใหม่อีกครั้ง</p>
             </div>
-        <?php elseif ($summary['ready'] && !$isReviewingDrive): ?>
+        <?php elseif ($summary['ready'] && !$isReviewingItem): ?>
             <?php $final = finalize_curriculum_attempt((int) $attempt['id']); ?>
             <div class="learner-complete-card">
                 <span>เรียนครบทุกลำดับแล้ว</span>
                 <h2><?= !empty($final['passed']) ? 'ยอดเยี่ยม คุณผ่านหลักสูตรนี้' : 'เรียนครบแล้ว ลองทบทวนข้อสอบอีกครั้ง' ?></h2>
-                <p>คะแนนข้อสอบรวม <?= (int) $summary['question_correct'] ?>/<?= (int) $summary['question_total'] ?> ข้อ</p>
+                <?php if ((int) ($final['post_question_total'] ?? 0) > 0): ?>
+                    <p>คะแนนแบบทดสอบหลังเรียน <?= (int) $final['post_question_correct'] ?>/<?= (int) $final['post_question_total'] ?> ข้อ (<?= e((string) ($final['percent'] ?? 0)) ?>%)</p>
+                <?php endif; ?>
+                <?php if ((int) ($final['pre_question_total'] ?? 0) > 0): ?>
+                    <p class="learner-complete-sub">คะแนนแบบทดสอบก่อนเรียน <?= (int) $final['pre_question_correct'] ?>/<?= (int) $final['pre_question_total'] ?> ข้อ (ไม่นำมาคิดเกณฑ์เกียรติบัตร)</p>
+                <?php endif; ?>
                 <a href="<?= e(attempt_url('result.php', $attempt)) ?>">ดูสรุปผลการเรียน</a>
             </div>
             <?php foreach ($items as $reviewItem): ?>
                 <?php if ($reviewItem['item_type'] === 'quiz_set'): ?>
-                    <?php render_quiz_review(curriculum_quiz_review($attempt, $reviewItem), 'เฉลย · ' . $reviewItem['title']); ?>
+                    <?php $reviewPrefix = ($reviewItem['effective_quiz_role'] ?? 'post') === 'pre' ? 'เฉลยก่อนเรียน · ' : 'เฉลยหลังเรียน · '; ?>
+                    <?php render_quiz_review(curriculum_quiz_review($attempt, $reviewItem), $reviewPrefix . $reviewItem['title']); ?>
                 <?php endif; ?>
             <?php endforeach; ?>
         <?php elseif ($selected): ?>
@@ -288,7 +294,10 @@ render_header('บทเรียน', 'learn');
                     <span>รายการที่ <?= $selectedPosition ?> จาก <?= count($items) ?></span>
                     <h2><?= e($selected['title']) ?></h2>
                 </div>
-                <?php if ((int) $selected['is_completed'] === 1): ?><strong><?= lesson_icon('done') ?> เรียนจบแล้ว</strong><?php endif; ?>
+                <div class="learner-content-heading-actions">
+                    <?php if ((int) $selected['is_completed'] === 1): ?><strong><?= lesson_icon('done') ?> เรียนจบแล้ว</strong><?php endif; ?>
+                    <?php if ($summary['ready']): ?><a href="<?= e(attempt_url('result.php', $attempt)) ?>" class="learner-heading-result-link">ดูสรุปผลการเรียน</a><?php endif; ?>
+                </div>
             </div>
 
             <article class="lesson-content learner-content-card">
@@ -298,14 +307,19 @@ render_header('บทเรียน', 'learn');
                         'course:' . $attempt['id'] . ':' . $selected['id'],
                         !empty($selected['shuffle_questions']), !empty($selected['shuffle_choices']));
                     $missing = $quizError ? quiz_form_missing($quizQuestions, $submittedAnswers) : [];
+                    $isPreQuiz = ($selected['effective_quiz_role'] ?? 'post') === 'pre';
                     ?>
-                    <div class="learner-question-type"><?= lesson_icon('quiz') ?> ชุดข้อสอบ · <?= count($quizQuestions) ?> ข้อ</div>
+                    <div class="learner-question-type">
+                        <?= lesson_icon('quiz') ?>
+                        <?= $isPreQuiz ? 'แบบทดสอบก่อนเรียน' : 'แบบทดสอบหลังเรียน' ?> · <?= count($quizQuestions) ?> ข้อ
+                        <span class="learner-quiz-role-note <?= $isPreQuiz ? 'is-pre' : 'is-post' ?>"><?= $isPreQuiz ? 'ไม่นำมาคิดเกณฑ์เกียรติบัตร' : 'ใช้คิดคะแนนเกียรติบัตร' ?></span>
+                    </div>
                     <?php if (!empty($selected['quiz_set_description'])): ?><p class="learner-quiz-description"><?= e($selected['quiz_set_description']) ?></p><?php endif; ?>
                     <?php if ((int) $selected['is_completed'] === 1): ?>
                         <div class="learner-answer-state is-correct">
                             ทำชุดข้อสอบนี้แล้ว ได้คะแนน <?= (int) $selected['quiz_question_correct'] ?>/<?= (int) $selected['quiz_question_total'] ?> ข้อ
                         </div>
-                        <?php render_quiz_review(curriculum_quiz_review($attempt, $selected), 'เฉลยแบบทดสอบ'); ?>
+                        <?php render_quiz_review(curriculum_quiz_review($attempt, $selected), 'เฉลย · ' . $selected['title']); ?>
                     <?php endif; ?>
                     <form method="post" class="learner-inline-quiz" data-quiz-form novalidate>
                         <?php render_quiz_form_notice($missing); ?>

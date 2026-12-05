@@ -1719,6 +1719,7 @@ function ensure_curriculum_tables(): void
             quiz_set_id INT UNSIGNED NULL,
             sort_order INT NOT NULL DEFAULT 10,
             requires_previous TINYINT(1) NOT NULL DEFAULT 1,
+            quiz_role ENUM('auto','pre','post') NOT NULL DEFAULT 'auto',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY curriculum_lesson_unique (lesson_id),
@@ -1755,6 +1756,9 @@ function ensure_curriculum_tables(): void
     }
     if (!database_column_exists('curriculum_items', 'quiz_set_id')) {
         db()->exec('ALTER TABLE curriculum_items ADD quiz_set_id INT UNSIGNED NULL AFTER lesson_id');
+    }
+    if (!database_column_exists('curriculum_items', 'quiz_role')) {
+        db()->exec("ALTER TABLE curriculum_items ADD quiz_role ENUM('auto','pre','post') NOT NULL DEFAULT 'auto' AFTER requires_previous");
     }
     if (!database_column_exists('quiz_sets', 'shuffle_questions')) {
         db()->exec('ALTER TABLE quiz_sets ADD shuffle_questions TINYINT(1) NOT NULL DEFAULT 0 AFTER description');
@@ -2443,6 +2447,106 @@ function submit_public_quiz_attempt(array $attempt, array $share, array $submitt
     return $saved;
 }
 
+function normalize_curriculum_quiz_role(?string $role): string
+{
+    $value = strtolower(trim((string) $role));
+    return in_array($value, ['pre', 'post'], true) ? $value : 'auto';
+}
+
+function curriculum_text_has_quiz_marker(string $text, string $role): bool
+{
+    $normalized = mb_strtolower(trim($text), 'UTF-8');
+    if ($normalized === '') {
+        return false;
+    }
+
+    if ($role === 'pre') {
+        return preg_match('/(ก่อนเรียน|pre[\s\-_]*test|ชุดข้อสอบเริ่มต้น|ทดสอบก่อน|วัดความรู้ก่อน|ประเมินก่อน)/u', $normalized) === 1;
+    }
+
+    return preg_match('/(หลังเรียน|post[\s\-_]*test|ชุดข้อสอบทบทวน|ทดสอบหลัง|สอบวัดผล|ประเมินหลัง|ประเมินผลหลัง)/u', $normalized) === 1;
+}
+
+function resolve_curriculum_quiz_roles(array $items): array
+{
+    $quizIndexes = [];
+    $firstLessonIndex = null;
+    foreach ($items as $index => $item) {
+        if (($item['item_type'] ?? '') === 'lesson' && $firstLessonIndex === null) {
+            $firstLessonIndex = $index;
+        }
+        if (($item['item_type'] ?? '') === 'quiz_set') {
+            $quizIndexes[] = $index;
+        }
+    }
+
+    $hasQuizAfterLesson = false;
+    if ($firstLessonIndex !== null) {
+        foreach ($quizIndexes as $quizIndex) {
+            if ($quizIndex > $firstLessonIndex) {
+                $hasQuizAfterLesson = true;
+                break;
+            }
+        }
+    }
+
+    $quizCount = count($quizIndexes);
+    $autoQuizIndexes = [];
+    $postCount = 0;
+
+    foreach ($items as $index => &$item) {
+        if (($item['item_type'] ?? '') !== 'quiz_set') {
+            $item['quiz_role'] = 'auto';
+            $item['effective_quiz_role'] = '';
+            continue;
+        }
+
+        $configured = normalize_curriculum_quiz_role(isset($item['quiz_role']) ? (string) $item['quiz_role'] : 'auto');
+        $item['quiz_role'] = $configured;
+
+        if ($configured === 'pre' || $configured === 'post') {
+            $effective = $configured;
+        } elseif ($quizCount <= 1) {
+            $effective = 'post';
+        } else {
+            $autoQuizIndexes[] = $index;
+            $title = (string) ($item['title'] ?? $item['quiz_set_title'] ?? '');
+            $sectionTitle = (string) ($item['section_title'] ?? '');
+            $titlePre = curriculum_text_has_quiz_marker($title, 'pre');
+            $titlePost = curriculum_text_has_quiz_marker($title, 'post');
+            $sectionPre = curriculum_text_has_quiz_marker($sectionTitle, 'pre');
+            $sectionPost = curriculum_text_has_quiz_marker($sectionTitle, 'post');
+
+            if ($titlePre && !$titlePost) {
+                $effective = 'pre';
+            } elseif ($titlePost && !$titlePre) {
+                $effective = 'post';
+            } elseif ($sectionPre && !$sectionPost) {
+                $effective = 'pre';
+            } elseif ($sectionPost && !$sectionPre) {
+                $effective = 'post';
+            } elseif ($firstLessonIndex !== null && $hasQuizAfterLesson) {
+                $effective = $index < $firstLessonIndex ? 'pre' : 'post';
+            } else {
+                $effective = 'post';
+            }
+        }
+
+        $item['effective_quiz_role'] = $effective;
+        if ($effective === 'post') {
+            $postCount++;
+        }
+    }
+    unset($item);
+
+    if ($postCount === 0 && $autoQuizIndexes) {
+        $lastAutoIndex = $autoQuizIndexes[count($autoQuizIndexes) - 1];
+        $items[$lastAutoIndex]['effective_quiz_role'] = 'post';
+    }
+
+    return $items;
+}
+
 function curriculum_items(int $courseId, ?int $attemptId = null): array
 {
     ensure_curriculum_tables();
@@ -2483,7 +2587,7 @@ function curriculum_items(int $courseId, ?int $attemptId = null): array
     }
     unset($item);
 
-    return $items;
+    return resolve_curriculum_quiz_roles($items);
 }
 
 function curriculum_item_for_attempt(array $attempt, int $itemId): ?array
@@ -2501,16 +2605,63 @@ function curriculum_summary(array $attempt): array
 {
     $items = curriculum_items((int) $attempt['course_id'], (int) $attempt['id']);
     $completed = array_filter($items, fn ($item) => (int) $item['is_completed'] === 1);
-    $questionTotal = array_sum(array_map(fn ($item) => (int) ($item['quiz_question_total'] ?? 0), $items));
-    $questionCorrect = array_sum(array_map(fn ($item) => (int) ($item['quiz_question_correct'] ?? 0), $items));
+    $preQuestionTotal = 0;
+    $preQuestionCorrect = 0;
+    $preQuizCount = 0;
+    $preQuizCompletedCount = 0;
+    $postQuestionTotal = 0;
+    $postQuestionCorrect = 0;
+    $postQuizCount = 0;
+    $allQuestionTotal = 0;
+    $allQuestionCorrect = 0;
+
+    foreach ($items as $item) {
+        if (($item['item_type'] ?? '') !== 'quiz_set') {
+            continue;
+        }
+        $total = (int) ($item['quiz_question_total'] ?? 0);
+        $correct = (int) ($item['quiz_question_correct'] ?? 0);
+        $allQuestionTotal += $total;
+        $allQuestionCorrect += $correct;
+        if (($item['effective_quiz_role'] ?? 'post') === 'pre') {
+            $preQuizCount++;
+            if ((int) ($item['is_completed'] ?? 0) === 1) {
+                $preQuizCompletedCount++;
+            }
+            $preQuestionTotal += $total;
+            $preQuestionCorrect += $correct;
+        } else {
+            $postQuizCount++;
+            $postQuestionTotal += $total;
+            $postQuestionCorrect += $correct;
+        }
+    }
+
+    $percent = $postQuestionTotal > 0
+        ? round(($postQuestionCorrect / $postQuestionTotal) * 100, 2)
+        : 100.0;
+    $prePercent = $preQuestionTotal > 0
+        ? round(($preQuestionCorrect / $preQuestionTotal) * 100, 2)
+        : null;
 
     return [
         'items' => $items,
         'required' => count($items),
         'completed' => count($completed),
         'ready' => count($items) === count($completed),
-        'question_total' => $questionTotal,
-        'question_correct' => $questionCorrect,
+        'question_total' => $postQuestionTotal,
+        'question_correct' => $postQuestionCorrect,
+        'post_question_total' => $postQuestionTotal,
+        'post_question_correct' => $postQuestionCorrect,
+        'post_quiz_count' => $postQuizCount,
+        'pre_question_total' => $preQuestionTotal,
+        'pre_question_correct' => $preQuestionCorrect,
+        'pre_quiz_count' => $preQuizCount,
+        'pre_completed' => $preQuizCount > 0 && $preQuizCompletedCount === $preQuizCount,
+        'pre_percent' => $prePercent,
+        'all_question_total' => $allQuestionTotal,
+        'all_question_correct' => $allQuestionCorrect,
+        'percent' => $percent,
     ];
 }
 
@@ -2660,31 +2811,55 @@ function finalize_curriculum_attempt(int $attemptId): array
     }
 
     $summary = curriculum_summary($attempt);
+    $preScore = !empty($summary['pre_completed']) && (int) $summary['pre_question_total'] > 0
+        ? (int) $summary['pre_question_correct']
+        : null;
+    $preTotal = !empty($summary['pre_completed']) && (int) $summary['pre_question_total'] > 0
+        ? (int) $summary['pre_question_total']
+        : null;
+
     if (!$summary['ready']) {
-        db()->prepare("UPDATE attempts SET status = 'learning', updated_at = NOW() WHERE id = ? AND status != 'passed'")
-            ->execute([$attemptId]);
+        if ($preTotal !== null) {
+            db()->prepare("UPDATE attempts SET pre_score = ?, pre_total = ?, status = CASE WHEN status = 'passed' THEN 'passed' ELSE 'learning' END, updated_at = NOW() WHERE id = ?")
+                ->execute([$preScore, $preTotal, $attemptId]);
+        } else {
+            db()->prepare("UPDATE attempts SET status = 'learning', updated_at = NOW() WHERE id = ? AND status != 'passed'")
+                ->execute([$attemptId]);
+        }
         return $summary;
     }
 
-    $percent = $summary['question_total'] > 0
-        ? round(($summary['question_correct'] / $summary['question_total']) * 100, 2)
-        : 100;
+    $postTotal = (int) $summary['post_question_total'];
+    $postCorrect = (int) $summary['post_question_correct'];
+    $percent = $postTotal > 0
+        ? round(($postCorrect / $postTotal) * 100, 2)
+        : 100.0;
     $passed = $percent >= (float) $attempt['pass_percent'];
-    $certCode = $passed ? certificate_code_for_attempt($attempt) : null;
+    $alreadyIssuedCertificate = (string) ($attempt['status'] ?? '') === 'passed' && !empty($attempt['certificate_code']);
+    $finalPassed = $passed || $alreadyIssuedCertificate;
+    $certCode = $finalPassed ? certificate_code_for_attempt($attempt) : null;
     $stmt = db()->prepare(
         'UPDATE attempts
-         SET post_score = ?, post_total = ?, status = ?, certificate_code = COALESCE(certificate_code, ?), updated_at = NOW()
+         SET pre_score = COALESCE(?, pre_score),
+             pre_total = COALESCE(?, pre_total),
+             post_score = ?,
+             post_total = ?,
+             status = ?,
+             certificate_code = COALESCE(certificate_code, ?),
+             updated_at = NOW()
          WHERE id = ?'
     );
     $stmt->execute([
-        $summary['question_correct'],
-        $summary['question_total'],
-        $passed ? 'passed' : 'posttest_done',
+        $preScore,
+        $preTotal,
+        $postCorrect,
+        $postTotal,
+        $finalPassed ? 'passed' : 'posttest_done',
         $certCode,
         $attemptId,
     ]);
     $summary['percent'] = $percent;
-    $summary['passed'] = $passed;
+    $summary['passed'] = $finalPassed;
 
     return $summary;
 }

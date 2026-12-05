@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS curriculum_items (
     quiz_set_id INT UNSIGNED NULL,
     sort_order INT NOT NULL DEFAULT 10,
     requires_previous TINYINT(1) NOT NULL DEFAULT 1,
+    quiz_role ENUM('auto','pre','post') NOT NULL DEFAULT 'auto',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY curriculum_lesson_unique (lesson_id),

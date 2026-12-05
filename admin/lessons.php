@@ -107,6 +107,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->prepare('UPDATE curriculum_items SET requires_previous = ? WHERE id = ? AND course_id = ?')
                 ->execute([isset($_POST['requires_previous']) ? 1 : 0, (int) post('item_id'), $courseId]);
             flash('อัปเดตเงื่อนไขการเรียนแล้ว');
+        } elseif ($action === 'set_quiz_role') {
+            $quizRole = normalize_curriculum_quiz_role((string) post('quiz_role', 'auto'));
+            db()->prepare("UPDATE curriculum_items SET quiz_role = ? WHERE id = ? AND course_id = ? AND item_type = 'quiz_set'")
+                ->execute([$quizRole, (int) post('item_id'), $courseId]);
+            flash('อัปเดตประเภทชุดข้อสอบแล้ว');
         } elseif ($action === 'delete_item') {
             $stmt = db()->prepare('SELECT item_type, lesson_id FROM curriculum_items WHERE id = ? AND course_id = ?');
             $stmt->execute([(int) post('item_id'), $courseId]);
@@ -182,8 +187,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('กรุณาเลือกชุดข้อสอบที่มีคำถามแล้ว');
             }
             $itemId = sync_curriculum_item($courseId, 'quiz_set', $quizSetId, $sectionId);
-            db()->prepare('UPDATE curriculum_items SET section_id = ?, requires_previous = ? WHERE id = ? AND course_id = ?')
-                ->execute([$sectionId, isset($_POST['requires_previous']) ? 1 : 0, $itemId, $courseId]);
+            $quizRole = normalize_curriculum_quiz_role((string) post('quiz_role', 'auto'));
+            db()->prepare('UPDATE curriculum_items SET section_id = ?, requires_previous = ?, quiz_role = ? WHERE id = ? AND course_id = ?')
+                ->execute([$sectionId, isset($_POST['requires_previous']) ? 1 : 0, $quizRole, $itemId, $courseId]);
             flash('เพิ่มชุดข้อสอบลงในลำดับแล้ว');
         }
     } catch (Throwable $e) {
@@ -282,8 +288,10 @@ render_header('จัดลำดับบทเรียนและสื่�
                     <?php foreach ($sectionItems as $index => $item): ?>
                         <?php $isQuizSet = $item['item_type'] === 'quiz_set'; ?>
                         <?php
+                        $effectiveQuizRole = (string) ($item['effective_quiz_role'] ?? 'post');
+                        $configuredQuizRole = normalize_curriculum_quiz_role((string) ($item['quiz_role'] ?? 'auto'));
                         $rowDescription = $isQuizSet
-                            ? (int) $item['quiz_question_total'] . ' ข้อ · ชุดข้อสอบกลาง'
+                            ? (int) $item['quiz_question_total'] . ' ข้อ · ' . ($effectiveQuizRole === 'pre' ? 'ก่อนเรียน (ไม่คิดเกณฑ์เกียรติบัตร)' : 'หลังเรียน (คิดคะแนนเกียรติบัตร)')
                             : ($lessonLabels[$item['content_type']] ?? $item['content_type']);
                         if (!$isQuizSet && !empty($item['video_duration_seconds'])) {
                             $durationLabel = format_learning_duration((int) ($item['video_duration_seconds'] ?? 0));
@@ -307,6 +315,17 @@ render_header('จัดลำดับบทเรียนและสื่�
                                 <span><?= e($rowDescription) ?></span>
                             </div>
                             <div class="curriculum-row-controls">
+                                <?php if ($isQuizSet): ?>
+                                    <form method="post" class="curriculum-role-form">
+                                        <input type="hidden" name="action" value="set_quiz_role">
+                                        <input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>">
+                                        <select name="quiz_role" class="curriculum-role-select <?= $effectiveQuizRole === 'pre' ? 'is-pre' : 'is-post' ?>" aria-label="ประเภทชุดข้อสอบ" onchange="this.form.submit()">
+                                            <option value="auto" <?= $configuredQuizRole === 'auto' ? 'selected' : '' ?>>อัตโนมัติ (<?= $effectiveQuizRole === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน' ?>)</option>
+                                            <option value="pre" <?= $configuredQuizRole === 'pre' ? 'selected' : '' ?>>ก่อนเรียน (ไม่คิดเกียรติบัตร)</option>
+                                            <option value="post" <?= $configuredQuizRole === 'post' ? 'selected' : '' ?>>หลังเรียน (คิดเกียรติบัตร)</option>
+                                        </select>
+                                    </form>
+                                <?php endif; ?>
                                 <form method="post" class="curriculum-switch-form"><input type="hidden" name="action" value="toggle_requirement"><input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>"><label class="curriculum-switch"><span>ต้องเรียนก่อน</span><input type="checkbox" name="requires_previous" value="1" <?= (int) $item['requires_previous'] === 1 ? 'checked' : '' ?> onchange="this.form.submit()"><i></i></label></form>
                                 <?php if ($isQuizSet): ?>
                                     <a class="curriculum-icon-button" href="questions.php?course_id=<?= $courseId ?>&set_id=<?= (int) $item['quiz_set_id'] ?>" title="จัดการชุดข้อสอบ"><svg viewBox="0 0 24 24"><path d="m14.5 5.5 4 4M5 19l3.7-.8L19 7.9a1.4 1.4 0 0 0 0-2l-.9-.9a1.4 1.4 0 0 0-2 0L5.8 15.3 5 19Z"/></svg></a>
@@ -403,6 +422,14 @@ render_header('จัดลำดับบทเรียนและสื่�
                     </div>
                 <?php endif; ?>
                 <footer class="quiz-picker-footer">
+                    <div class="quiz-picker-role-row">
+                        <span class="quiz-picker-role-label">ประเภทข้อสอบ</span>
+                        <div class="quiz-picker-role-options" role="radiogroup" aria-label="ประเภทข้อสอบ">
+                            <label><input type="radio" name="quiz_role" value="auto" checked><span>อัตโนมัติ</span></label>
+                            <label><input type="radio" name="quiz_role" value="pre"><span>ก่อนเรียน (ไม่คิดเกียรติบัตร)</span></label>
+                            <label><input type="radio" name="quiz_role" value="post"><span>หลังเรียน (คิดเกียรติบัตร)</span></label>
+                        </div>
+                    </div>
                     <label class="quiz-picker-check"><input type="checkbox" name="requires_previous" value="1" checked><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดชุดข้อสอบเมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label>
                     <div class="quiz-picker-actions">
                         <a class="quiz-picker-link" href="questions.php?course_id=<?= $courseId ?>">+ สร้างชุดข้อสอบใหม่ในคลัง</a>
