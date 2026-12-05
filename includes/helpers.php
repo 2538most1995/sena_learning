@@ -3477,7 +3477,7 @@ function lookup_skr_student(string $studentId): ?array
 function lookup_skr_student_by_citizen_id(string $citizenId): ?array
 {
     $citizenId = normalize_skr_citizen_id($citizenId);
-    if (!preg_match('/^\d{13}$/', $citizenId)) {
+    if (!is_valid_skr_citizen_id($citizenId)) {
         return null;
     }
     $url = SDL_STUDENT_AUTH_URL;
@@ -3531,6 +3531,11 @@ function normalize_skr_citizen_id(string $citizenId): string
 {
     $citizenId = strtoupper(trim($citizenId));
     return preg_replace('/[^A-Z0-9]/', '', $citizenId) ?? '';
+}
+
+function is_valid_skr_citizen_id(string $citizenId): bool
+{
+    return preg_match('/^(?:\d{13}|G\d{12})$/', $citizenId) === 1;
 }
 
 function student_api_source_urls(): array

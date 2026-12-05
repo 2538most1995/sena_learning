@@ -130,14 +130,14 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
             <form id="student-login-form" method="post" action="skr_login.php" class="sign-in-fields">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5" for="citizen_id">เลขบัตรประชาชน 13 หลัก</label>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5" for="citizen_id">เลขบัตรประชาชน / รหัส G (13 หลัก)</label>
                     <input id="citizen_id" name="citizen_id" type="text" required
-                           class="input-field" placeholder="เช่น 1234567890123"
-                           autocomplete="username" inputmode="numeric"
+                           class="input-field" placeholder="เช่น 1234567890123 หรือ G123456789012"
+                           autocomplete="username" autocapitalize="characters" spellcheck="false"
                            maxlength="13" minlength="13"
-                           pattern="[0-9]{13}" aria-describedby="citizen-id-help student-login-status"
-                           oninput="this.value=this.value.replace(/\D/g,'').slice(0,13)">
-                    <p id="citizen-id-help" class="mt-1 text-xs text-slate-500">กรอกตัวเลข 13 หลัก โดยไม่ต้องใส่ขีด</p>
+                           pattern="([0-9]{13}|[Gg][0-9]{12})" aria-describedby="citizen-id-help student-login-status"
+                           oninput="var v=this.value.toUpperCase().replace(/[^0-9G]/g,'');this.value=(v.startsWith('G')?'G'+v.slice(1).replace(/\D/g,''):v.replace(/\D/g,'')).slice(0,13)">
+                    <p id="citizen-id-help" class="mt-1 text-xs text-slate-500">กรอกตัวเลข 13 หลัก หรือรหัสขึ้นต้นด้วย G ตามด้วยตัวเลข 12 หลัก โดยไม่ต้องใส่ขีด</p>
                 </div>
                 <button type="submit" class="sign-in-submit">เข้าสู่ระบบ</button>
                 <p id="student-login-status" role="status" aria-live="polite" tabindex="-1" class="text-sm text-slate-700"></p>

@@ -31,8 +31,8 @@ try {
 
 $citizenId = normalize_skr_citizen_id((string) post('citizen_id'));
 
-if (!preg_match('/^\d{13}$/', $citizenId)) {
-    student_login_failure('กรุณากรอกเลขบัตรประชาชน 13 หลักให้ถูกต้อง', 422);
+if (!is_valid_skr_citizen_id($citizenId)) {
+    student_login_failure('กรุณากรอกเลขบัตรประชาชน 13 หลัก หรือรหัส G ตามด้วยตัวเลข 12 หลักให้ถูกต้อง', 422);
 }
 
 // เรียก API
