@@ -7793,3 +7793,481 @@ body.has-quiz-picker {
         text-align: center;
     }
 }
+
+/* ---------- Centered curriculum modals (section & lesson) ---------- */
+.curriculum-drawer.curriculum-modal.is-compact {
+    width: min(600px, calc(100vw - 32px));
+}
+
+.curriculum-drawer.curriculum-modal.is-editor {
+    width: min(780px, calc(100vw - 32px));
+}
+
+.curriculum-modal-body {
+    align-content: start;
+    background: #f8fafc;
+    display: grid;
+    flex: 1;
+    gap: 18px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 22px 24px;
+}
+
+.curriculum-modal-field {
+    border: 0;
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+    padding: 0;
+}
+
+.curriculum-modal-label {
+    align-items: baseline;
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    padding: 0;
+    width: 100%;
+}
+
+.curriculum-modal-label label,
+.curriculum-modal-label > span:first-child {
+    color: #0f172a;
+    font-size: 0.86rem;
+    font-weight: 800;
+}
+
+.curriculum-modal-label b {
+    color: #e11d48;
+    font-weight: 800;
+}
+
+.curriculum-modal-label i {
+    background: #e2e8f0;
+    border-radius: 999px;
+    color: #64748b;
+    font-size: 0.68rem;
+    font-style: normal;
+    font-weight: 700;
+    margin-left: 6px;
+    padding: 2px 8px;
+    vertical-align: middle;
+}
+
+.curriculum-modal-label [data-char-count] {
+    color: #94a3b8;
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+}
+
+.curriculum-modal-field input:not([type="radio"]):not([type="checkbox"]),
+.curriculum-modal-field textarea,
+.curriculum-video-duration-row input {
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 14px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    color: #0f172a;
+    display: block;
+    font-size: 0.92rem;
+    font-weight: 500;
+    line-height: 1.55;
+    padding: 12px 14px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+    width: 100%;
+}
+
+.curriculum-modal-field textarea {
+    resize: vertical;
+}
+
+.curriculum-modal-field input:not([type="radio"]):not([type="checkbox"])::placeholder,
+.curriculum-modal-field textarea::placeholder,
+.curriculum-video-duration-row input::placeholder {
+    color: #94a3b8;
+    font-weight: 400;
+}
+
+.curriculum-modal-field input:not([type="radio"]):not([type="checkbox"]):focus,
+.curriculum-modal-field textarea:focus,
+.curriculum-video-duration-row input:focus {
+    border-color: #14b8a6;
+    box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.16), 0 4px 12px rgba(15, 118, 110, 0.08);
+    outline: 0;
+}
+
+.curriculum-modal-field textarea[aria-invalid="true"] {
+    border-color: #e11d48;
+    box-shadow: 0 0 0 4px rgba(225, 29, 72, 0.12);
+}
+
+.curriculum-modal-hint {
+    color: #64748b;
+    font-size: 0.76rem;
+    line-height: 1.5;
+    margin: 0;
+}
+
+.curriculum-modal-hint[hidden] {
+    display: none;
+}
+
+.curriculum-modal-chips {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.curriculum-modal-chips > span {
+    color: #64748b;
+    font-size: 0.74rem;
+    font-weight: 700;
+    margin-right: 2px;
+}
+
+.curriculum-modal-chips button {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    color: #475569;
+    cursor: pointer;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 5px 11px;
+    transition: all 140ms ease;
+}
+
+.curriculum-modal-chips button:hover {
+    border-color: #5eead4;
+    color: #0f766e;
+}
+
+.curriculum-modal-chips button.is-active {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #ffffff;
+}
+
+.curriculum-modal-preview {
+    background: #ffffff;
+    border: 1px dashed #99f6e4;
+    border-radius: 16px;
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+}
+
+.curriculum-modal-preview-label {
+    color: #0f766e;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.curriculum-modal-preview-card {
+    align-items: center;
+    background: linear-gradient(120deg, #06344b, #0f766e);
+    border-radius: 14px;
+    color: #ffffff;
+    display: flex;
+    gap: 14px;
+    padding: 14px 16px;
+}
+
+.curriculum-modal-preview-number {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 12px;
+    color: #ffffff;
+    display: inline-flex;
+    flex-shrink: 0;
+    font-size: 1rem;
+    font-weight: 900;
+    height: 40px;
+    justify-content: center;
+    width: 40px;
+}
+
+.curriculum-modal-preview-card > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.curriculum-modal-preview-card strong {
+    color: #ffffff;
+    font-size: 0.96rem;
+    font-weight: 800;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.curriculum-modal-preview-card small {
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+.curriculum-modal-preview-card .is-placeholder {
+    font-style: italic;
+    opacity: 0.58;
+}
+
+.lesson-type-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.lesson-type-option {
+    align-items: center;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 16px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 8px;
+    position: relative;
+    text-align: center;
+    transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease, background 140ms ease;
+}
+
+.lesson-type-option input {
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    position: absolute;
+    width: 1px;
+}
+
+.lesson-type-option:hover {
+    border-color: #5eead4;
+    box-shadow: 0 8px 20px rgba(15, 118, 110, 0.09);
+    transform: translateY(-1px);
+}
+
+.lesson-type-option:has(input:focus-visible) {
+    outline: 3px solid rgba(20, 184, 166, 0.45);
+    outline-offset: 2px;
+}
+
+.lesson-type-option.is-selected,
+.lesson-type-option:has(input:checked) {
+    background: linear-gradient(160deg, #f0fdfa, #ecfdf5);
+    border-color: #14b8a6;
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18), 0 10px 22px rgba(15, 118, 110, 0.12);
+}
+
+.lesson-type-icon {
+    align-items: center;
+    background: linear-gradient(135deg, #ccfbf1, #d1fae5);
+    border-radius: 12px;
+    color: #0f766e;
+    display: inline-flex;
+    height: 40px;
+    justify-content: center;
+    transition: background 140ms ease, color 140ms ease;
+    width: 40px;
+}
+
+.lesson-type-icon svg {
+    fill: none;
+    height: 20px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    width: 20px;
+}
+
+.lesson-type-option.is-selected .lesson-type-icon,
+.lesson-type-option:has(input:checked) .lesson-type-icon {
+    background: linear-gradient(135deg, #0f766e, #10b981);
+    color: #ffffff;
+}
+
+.lesson-type-option strong {
+    color: #0f172a;
+    font-size: 0.78rem;
+    font-weight: 800;
+    line-height: 1.3;
+}
+
+.lesson-type-option small {
+    color: #64748b;
+    font-size: 0.68rem;
+    line-height: 1.35;
+}
+
+.curriculum-modal .curriculum-video-settings {
+    background: #f0fdfa;
+    border: 1.5px solid #99f6e4;
+    border-radius: 16px;
+    gap: 14px;
+    padding: 16px;
+}
+
+.curriculum-video-duration-row {
+    display: grid;
+    gap: 6px;
+}
+
+.curriculum-video-duration-row label {
+    color: #115e59;
+    font-size: 0.8rem;
+    font-weight: 800;
+}
+
+.curriculum-video-duration-row > div {
+    display: flex;
+    gap: 10px;
+}
+
+.curriculum-video-duration-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+}
+
+.curriculum-modal .curriculum-detect-duration {
+    border-radius: 14px;
+    flex-shrink: 0;
+    padding: 10px 16px;
+    transition: background 140ms ease, transform 140ms ease;
+    white-space: nowrap;
+}
+
+.curriculum-modal .curriculum-detect-duration:hover:not(:disabled) {
+    background: #99f6e4;
+    transform: translateY(-1px);
+}
+
+.curriculum-modal .curriculum-drawer-hint {
+    border-radius: 14px;
+    font-size: 0.8rem;
+    margin: 0;
+    padding: 12px 14px;
+}
+
+.curriculum-modal .curriculum-drawer-hint + .curriculum-drawer-hint {
+    margin-top: 8px;
+}
+
+.curriculum-drawer-hint.is-error {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+    font-weight: 700;
+}
+
+.quiz-picker-link.is-muted {
+    border-radius: 12px;
+    color: #64748b;
+    padding: 10px 14px;
+    transition: background 140ms ease, color 140ms ease;
+}
+
+.quiz-picker-link.is-muted:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+    text-decoration: none;
+}
+
+.curriculum-modal-delete {
+    align-items: center;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 12px;
+    color: #dc2626;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 0.82rem;
+    font-weight: 800;
+    gap: 6px;
+    padding: 10px 14px;
+    transition: background 140ms ease, border-color 140ms ease;
+}
+
+.curriculum-modal-delete svg {
+    fill: none;
+    height: 16px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.9;
+    width: 16px;
+}
+
+.curriculum-modal-delete:hover:not(:disabled) {
+    background: #fee2e2;
+    border-color: #fca5a5;
+}
+
+.curriculum-modal-delete:disabled {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.curriculum-modal-note {
+    color: #94a3b8;
+    font-size: 0.74rem;
+    margin: 0;
+}
+
+.curriculum-modal .quiz-picker-submit {
+    max-width: none;
+    min-width: 168px;
+}
+
+@media (max-width: 640px) {
+    .curriculum-drawer.curriculum-modal.is-compact,
+    .curriculum-drawer.curriculum-modal.is-editor {
+        width: 100%;
+    }
+
+    .curriculum-modal-body {
+        padding: 16px;
+    }
+
+    .lesson-type-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .curriculum-modal .quiz-picker-header-copy p {
+        white-space: normal;
+    }
+
+    .lesson-type-option:last-child:nth-child(odd) {
+        gap: 12px;
+        grid-column: 1 / -1;
+        flex-direction: row;
+        justify-content: flex-start;
+        padding: 10px 14px;
+        text-align: left;
+    }
+
+    .curriculum-video-duration-row > div {
+        flex-direction: column;
+    }
+
+    .curriculum-modal-delete {
+        justify-content: center;
+        width: 100%;
+    }
+
+    .curriculum-modal-note {
+        text-align: center;
+    }
+}

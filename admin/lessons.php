@@ -412,47 +412,167 @@ render_header('จัดลำดับบทเรียนและสื่�
             </form>
         </aside>
         <?php else: ?>
-        <aside class="curriculum-drawer">
-            <div class="curriculum-drawer-header"><div><span><?= $panel === 'section' ? 'ส่วนของหลักสูตร' : 'บทเรียน / สื่อ' ?></span><h2><?= ($editingLesson || $editingSection) ? 'แก้ไขรายการ' : 'เพิ่มรายการใหม่' ?></h2></div><a href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด">×</a></div>
+        <?php
+        $modalSectionTitle = '';
+        $modalSectionNumber = count($sections) + 1;
+        foreach ($sections as $sectionIndex => $sectionOption) {
+            if ((int) $sectionOption['id'] === $selectedSectionId) {
+                $modalSectionTitle = (string) $sectionOption['title'];
+            }
+            if ($editingSection && (int) $sectionOption['id'] === (int) $editingSection['id']) {
+                $modalSectionNumber = $sectionIndex + 1;
+            }
+        }
+        $editingSectionItemTotal = $editingSection ? count($itemsBySection[(int) $editingSection['id']] ?? []) : 0;
+        $currentLessonType = (string) ($lessonForm['content_type'] ?? 'html');
+        if (!isset($lessonLabels[$currentLessonType])) {
+            $currentLessonType = 'html';
+        }
+        $lessonTypeMeta = [
+            'html' => ['desc' => 'ข้อความหรือโค้ด HTML', 'icon' => '<path d="M7 4.75h7l4 4V19.25H7z"/><path d="M14 4.75v4h4M9.5 12.5h6M9.5 15.5h4"/>'],
+            'video' => ['desc' => 'ติดตามการดูจนจบ', 'icon' => '<rect x="3.75" y="5.25" width="16.5" height="13.5" rx="2.5"/><path d="m10 9 5 3-5 3V9Z"/>'],
+            'embed' => ['desc' => 'iframe จาก YouTube, Canva', 'icon' => '<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.25 6.5l-2.5 11"/>'],
+            'google_drive' => ['desc' => 'PDF, Docs, Slides', 'icon' => '<path d="M9 4.75h6l5.25 9-3 5.5H6.75l-3-5.5L9 4.75Z"/><path d="M9 4.75 14.25 14h6M15 4.75 9.75 14l-3 5.25M3.75 13.75h10.5"/>'],
+            'link' => ['desc' => 'เปิดเว็บไซต์ภายนอก', 'icon' => '<path d="M10 14a4 4 0 0 0 5.66 0l2.83-2.83a4 4 0 0 0-5.66-5.66l-1.06 1.06"/><path d="M14 10a4 4 0 0 0-5.66 0l-2.83 2.83a4 4 0 0 0 5.66 5.66l1.06-1.06"/>'],
+        ];
+        ?>
+        <aside class="curriculum-drawer quiz-picker curriculum-modal <?= $panel === 'section' ? 'is-compact' : 'is-editor' ?>" role="dialog" aria-modal="true" aria-labelledby="curriculum-modal-title" data-curriculum-modal data-close-href="lessons.php?course_id=<?= $courseId ?>">
+            <header class="quiz-picker-header">
+                <?php if ($panel === 'section'): ?>
+                    <span class="quiz-picker-header-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 4 8.25 4.25L12 12.5 3.75 8.25 12 4Z"/><path d="m3.75 12 8.25 4.25L20.25 12M3.75 15.75 12 20l8.25-4.25"/></svg></span>
+                    <div class="quiz-picker-header-copy">
+                        <span>ส่วนของหลักสูตร</span>
+                        <h2 id="curriculum-modal-title"><?= $editingSection ? 'แก้ไขส่วน' : 'เพิ่มส่วนใหม่' ?></h2>
+                        <p><?= $editingSection ? 'ส่วนที่ ' . $modalSectionNumber . ' · มี ' . $editingSectionItemTotal . ' รายการ' : 'จัดกลุ่มบทเรียนและชุดข้อสอบให้ผู้เรียนเห็นเป็นลำดับชัดเจน' ?></p>
+                    </div>
+                <?php else: ?>
+                    <span class="quiz-picker-header-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.75" y="5.25" width="16.5" height="13.5" rx="2.5"/><path d="m10 9 5 3-5 3V9Z"/></svg></span>
+                    <div class="quiz-picker-header-copy">
+                        <span>บทเรียน / สื่อ</span>
+                        <h2 id="curriculum-modal-title"><?= $editingLesson ? 'แก้ไขบทเรียน / สื่อ' : 'เพิ่มบทเรียน / สื่อ' ?></h2>
+                        <?php if ($modalSectionTitle !== ''): ?><p><?= $editingLesson ? 'อยู่ใน' : 'เพิ่มลงใน' ?> <strong><?= e($modalSectionTitle) ?></strong></p><?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <a class="quiz-picker-close" href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></a>
+            </header>
             <?php if ($panel === 'section'): ?>
-                <form method="post" class="curriculum-drawer-form"><input type="hidden" name="action" value="save_section"><input type="hidden" name="section_id" value="<?= (int) ($editingSection['id'] ?? 0) ?>"><label>ชื่อส่วน<input name="title" required value="<?= e($editingSection['title'] ?? '') ?>" placeholder="เช่น ส่วนที่ 1 พื้นฐานสำคัญ"></label><label>คำอธิบาย<textarea name="description" rows="4"><?= e($editingSection['description'] ?? '') ?></textarea></label><button class="curriculum-save-button">บันทึกส่วน</button></form>
-                <?php if ($editingSection): ?><form method="post" class="curriculum-delete-section" onsubmit="return confirm('ยืนยันการลบส่วนนี้?')"><input type="hidden" name="action" value="delete_section"><input type="hidden" name="section_id" value="<?= (int) $editingSection['id'] ?>"><button>ลบส่วนนี้</button></form><?php endif; ?>
+                <?php if ($editingSection): ?><form method="post" id="section-delete-form" hidden onsubmit="return confirm('ยืนยันการลบส่วนนี้?')"><input type="hidden" name="action" value="delete_section"><input type="hidden" name="section_id" value="<?= (int) $editingSection['id'] ?>"></form><?php endif; ?>
+                <form method="post" class="quiz-picker-form curriculum-modal-form" data-section-form>
+                    <input type="hidden" name="action" value="save_section">
+                    <input type="hidden" name="section_id" value="<?= (int) ($editingSection['id'] ?? 0) ?>">
+                    <div class="curriculum-modal-body">
+                        <div class="curriculum-modal-field">
+                            <div class="curriculum-modal-label"><label for="section-title">ชื่อส่วน <b aria-hidden="true">*</b></label><span data-char-count="section-title">0/255</span></div>
+                            <input id="section-title" name="title" required maxlength="255" autocomplete="off" autofocus value="<?= e($editingSection['title'] ?? '') ?>" placeholder="เช่น ส่วนที่ <?= $modalSectionNumber ?> พื้นฐานสำคัญ" data-section-title>
+                            <?php if (!$editingSection): ?>
+                                <div class="curriculum-modal-chips" aria-label="ชื่อที่ใช้บ่อย">
+                                    <span>ใช้บ่อย:</span>
+                                    <?php foreach (['บทนำ', 'แบบทดสอบก่อนเรียน', 'เนื้อหาหลัก', 'กิจกรรมฝึกปฏิบัติ', 'แบบทดสอบหลังเรียน', 'สรุปบทเรียน'] as $suggestion): ?>
+                                        <button type="button" data-section-suggestion="<?= e($suggestion) ?>"><?= e($suggestion) ?></button>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="curriculum-modal-field">
+                            <div class="curriculum-modal-label"><label for="section-description">คำอธิบาย <i>ไม่บังคับ</i></label></div>
+                            <textarea id="section-description" name="description" rows="4" placeholder="อธิบายสั้น ๆ ว่าผู้เรียนจะได้เรียนรู้อะไรในส่วนนี้" data-section-description><?= e($editingSection['description'] ?? '') ?></textarea>
+                        </div>
+                        <div class="curriculum-modal-preview" aria-live="polite">
+                            <span class="curriculum-modal-preview-label">ตัวอย่างที่ผู้เรียนจะเห็น</span>
+                            <div class="curriculum-modal-preview-card">
+                                <span class="curriculum-modal-preview-number"><?= $modalSectionNumber ?></span>
+                                <div>
+                                    <strong data-section-preview-title><?= e(($editingSection['title'] ?? '') !== '' ? $editingSection['title'] : 'ชื่อส่วนจะแสดงที่นี่') ?></strong>
+                                    <small data-section-preview-description><?= e(($editingSection['description'] ?? '') !== '' ? $editingSection['description'] : 'คำอธิบายของส่วน') ?></small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <footer class="quiz-picker-footer">
+                        <div class="quiz-picker-actions">
+                            <?php if ($editingSection): ?>
+                                <?php
+                                $canDeleteSection = $editingSectionItemTotal === 0 && count($sections) > 1;
+                                $deleteSectionReason = $editingSectionItemTotal > 0
+                                    ? 'ลบได้เมื่อย้ายหรือลบรายการภายในส่วนนี้ออกหมดแล้ว'
+                                    : (count($sections) <= 1 ? 'หลักสูตรต้องมีอย่างน้อย 1 ส่วน' : '');
+                                ?>
+                                <button type="submit" form="section-delete-form" class="curriculum-modal-delete"<?= !$canDeleteSection ? ' disabled title="' . e($deleteSectionReason) . '"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.75 7.25h14.5M9 7.25v-2h6v2m-8.5 0 .75 12h9.5l.75-12"/></svg>ลบส่วนนี้</button>
+                            <?php else: ?>
+                                <a class="quiz-picker-link is-muted" href="lessons.php?course_id=<?= $courseId ?>">ยกเลิก</a>
+                            <?php endif; ?>
+                            <button type="submit" class="quiz-picker-submit" data-modal-submit><span><?= $editingSection ? 'บันทึกการแก้ไข' : 'สร้างส่วนใหม่' ?></span></button>
+                        </div>
+                        <?php if ($editingSection && !$canDeleteSection): ?><p class="curriculum-modal-note"><?= e($deleteSectionReason) ?></p><?php endif; ?>
+                    </footer>
+                </form>
             <?php else: ?>
-                <form method="post" class="curriculum-drawer-form lesson-editor-form">
+                <form method="post" class="quiz-picker-form curriculum-modal-form lesson-editor-form">
                     <input type="hidden" name="action" value="save_lesson">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="lesson_id" value="<?= (int) ($lessonForm['id'] ?? 0) ?>">
                     <input type="hidden" name="section_id" value="<?= $selectedSectionId ?>">
-                    <label>ชื่อบทเรียนหรือสื่อ<input name="title" required value="<?= e($lessonForm['title'] ?? '') ?>"></label>
-                    <label>ชนิดสื่อ<select name="content_type"><?php foreach ($lessonLabels as $value => $label): ?><option value="<?= e($value) ?>" <?= ($lessonForm['content_type'] ?? 'html') === $value ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
-                    <label>
-                        <span data-lesson-content-label<?= $isDriveLesson ? ' hidden' : '' ?>>เนื้อหา / URL / Embed code</span>
-                        <span data-drive-link-label<?= $isDriveLesson ? '' : ' hidden' ?>>ลิงก์แชร์ Google Drive</span>
-                        <textarea name="content" rows="<?= $isDriveLesson ? 2 : 11 ?>" required<?= $isDriveLesson ? ' inputmode="url" spellcheck="false" aria-describedby="lesson-drive-hint' . ($driveLinkError !== null ? ' lesson-drive-error' : '') . '"' : '' ?><?= $driveLinkError !== null ? ' aria-invalid="true" autofocus' : '' ?>><?= e($lessonForm['content'] ?? '') ?></textarea>
-                    </label>
-                    <div data-drive-settings<?= $isDriveLesson ? '' : ' hidden' ?>>
-                        <?php if ($driveLinkError !== null): ?>
-                            <p id="lesson-drive-error" class="curriculum-drawer-hint" role="alert"><?= e($driveLinkError) ?></p>
-                        <?php endif; ?>
-                        <p id="lesson-drive-hint" class="curriculum-drawer-hint">คัดลอกลิงก์แชร์ของไฟล์ เช่น PDF, Google Docs, Sheets หรือ Slides ผู้เรียนต้องมีสิทธิ์ดูไฟล์ หากต้องการให้ทุกคนในหลักสูตรสาธารณะเปิดได้ ให้ตั้งค่าแชร์เป็น “ทุกคนที่มีลิงก์” และเลือกสิทธิ์ “ผู้มีสิทธิ์อ่าน”</p>
-                    </div>
-                    <div class="curriculum-video-settings" data-video-settings hidden>
-                        <div class="curriculum-video-settings-heading">
-                            <strong>ตั้งค่าวิดีโอ<?php render_help_tooltip('การติดตามวิดีโอและป้องกันการข้าม', 'วิดีโอ URL และ YouTube Embed จะบันทึกเรียนจบอัตโนมัติเมื่อเล่นจนจบ หากปิดการกรอ ผู้เรียนย้อนดูได้แต่ข้ามช่วงที่ยังไม่ดูไม่ได้', 'admin-curriculum'); ?></strong>
-                            <span>วิดีโอ URL และ YouTube Embed ตรวจเวลาได้อัตโนมัติ ส่วน Embed อื่นกรอกเวลาเองได้</span>
+                    <div class="curriculum-modal-body">
+                        <div class="curriculum-modal-field">
+                            <div class="curriculum-modal-label"><label for="lesson-title">ชื่อบทเรียนหรือสื่อ <b aria-hidden="true">*</b></label></div>
+                            <input id="lesson-title" name="title" required autocomplete="off"<?= $driveLinkError === null ? ' autofocus' : '' ?> value="<?= e($lessonForm['title'] ?? '') ?>" placeholder="เช่น ความรู้เบื้องต้นเกี่ยวกับพลเมืองดิจิทัล">
                         </div>
-                        <label class="curriculum-form-check">
-                            <input type="checkbox" name="allow_seek" value="1" <?= (int) ($lessonForm['allow_seek'] ?? 1) === 1 ? 'checked' : '' ?>>
-                            <span><strong>อนุญาตให้กรอวิดีโอได้</strong><small>เมื่อปิด ผู้เรียนย้อนกลับได้ แต่จะลากข้ามไปยังช่วงที่ยังไม่ได้ดูไม่ได้ รองรับวิดีโอ URL และ YouTube Embed</small></span>
-                        </label>
-                        <label>ความยาววิดีโอ (วินาที)
-                            <input type="number" min="1" step="1" name="video_duration_seconds" value="<?= e((string) ($lessonForm['video_duration_seconds'] ?? '')) ?>" placeholder="กดตรวจเวลาจากวิดีโอ">
-                        </label>
-                        <button type="button" class="curriculum-detect-duration" data-detect-video-duration>ตรวจเวลาจากวิดีโอ</button>
-                        <p class="curriculum-video-duration-status" data-video-duration-status>ระบบจะแสดงเวลาเรียนรวมของหลักสูตรจากค่านี้</p>
+                        <fieldset class="curriculum-modal-field">
+                            <legend class="curriculum-modal-label"><span>ชนิดสื่อ</span></legend>
+                            <div class="lesson-type-grid">
+                                <?php foreach ($lessonLabels as $value => $label): ?>
+                                    <label class="lesson-type-option">
+                                        <input type="radio" name="content_type" value="<?= e($value) ?>" <?= $currentLessonType === $value ? 'checked' : '' ?>>
+                                        <span class="lesson-type-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><?= $lessonTypeMeta[$value]['icon'] ?? '' ?></svg></span>
+                                        <strong><?= e(preg_replace('/\s*\(.*\)$/u', '', $label)) ?></strong>
+                                        <small><?= e($lessonTypeMeta[$value]['desc'] ?? '') ?></small>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                        <div class="curriculum-modal-field">
+                            <div class="curriculum-modal-label">
+                                <label for="lesson-content">
+                                    <span data-lesson-content-label<?= $isDriveLesson ? ' hidden' : '' ?>>เนื้อหา / URL / Embed code</span>
+                                    <span data-drive-link-label<?= $isDriveLesson ? '' : ' hidden' ?>>ลิงก์แชร์ Google Drive</span>
+                                    <b aria-hidden="true">*</b>
+                                </label>
+                            </div>
+                            <textarea id="lesson-content" name="content" rows="<?= $isDriveLesson ? 2 : 7 ?>" required<?= $isDriveLesson ? ' inputmode="url" spellcheck="false" aria-describedby="lesson-drive-hint' . ($driveLinkError !== null ? ' lesson-drive-error' : '') . '"' : '' ?><?= $driveLinkError !== null ? ' aria-invalid="true" autofocus' : '' ?>><?= e($lessonForm['content'] ?? '') ?></textarea>
+                            <p class="curriculum-modal-hint" data-lesson-type-hint></p>
+                        </div>
+                        <div data-drive-settings<?= $isDriveLesson ? '' : ' hidden' ?>>
+                            <?php if ($driveLinkError !== null): ?>
+                                <p id="lesson-drive-error" class="curriculum-drawer-hint is-error" role="alert"><?= e($driveLinkError) ?></p>
+                            <?php endif; ?>
+                            <p id="lesson-drive-hint" class="curriculum-drawer-hint">คัดลอกลิงก์แชร์ของไฟล์ เช่น PDF, Google Docs, Sheets หรือ Slides ผู้เรียนต้องมีสิทธิ์ดูไฟล์ หากต้องการให้ทุกคนในหลักสูตรสาธารณะเปิดได้ ให้ตั้งค่าแชร์เป็น “ทุกคนที่มีลิงก์” และเลือกสิทธิ์ “ผู้มีสิทธิ์อ่าน”</p>
+                        </div>
+                        <div class="curriculum-video-settings" data-video-settings hidden>
+                            <div class="curriculum-video-settings-heading">
+                                <strong>ตั้งค่าวิดีโอ<?php render_help_tooltip('การติดตามวิดีโอและป้องกันการข้าม', 'วิดีโอ URL และ YouTube Embed จะบันทึกเรียนจบอัตโนมัติเมื่อเล่นจนจบ หากปิดการกรอ ผู้เรียนย้อนดูได้แต่ข้ามช่วงที่ยังไม่ดูไม่ได้', 'admin-curriculum'); ?></strong>
+                                <span>วิดีโอ URL และ YouTube Embed ตรวจเวลาได้อัตโนมัติ ส่วน Embed อื่นกรอกเวลาเองได้</span>
+                            </div>
+                            <label class="quiz-picker-check">
+                                <input type="checkbox" name="allow_seek" value="1" <?= (int) ($lessonForm['allow_seek'] ?? 1) === 1 ? 'checked' : '' ?>>
+                                <span><strong>อนุญาตให้กรอวิดีโอได้</strong><small>เมื่อปิด ผู้เรียนย้อนกลับได้ แต่จะลากข้ามไปยังช่วงที่ยังไม่ได้ดูไม่ได้ รองรับวิดีโอ URL และ YouTube Embed</small></span>
+                            </label>
+                            <div class="curriculum-video-duration-row">
+                                <label for="lesson-duration">ความยาววิดีโอ (วินาที)</label>
+                                <div>
+                                    <input id="lesson-duration" type="number" min="1" step="1" name="video_duration_seconds" value="<?= e((string) ($lessonForm['video_duration_seconds'] ?? '')) ?>" placeholder="กดตรวจเวลาจากวิดีโอ">
+                                    <button type="button" class="curriculum-detect-duration" data-detect-video-duration>ตรวจเวลาจากวิดีโอ</button>
+                                </div>
+                            </div>
+                            <p class="curriculum-video-duration-status" data-video-duration-status>ระบบจะแสดงเวลาเรียนรวมของหลักสูตรจากค่านี้</p>
+                        </div>
                     </div>
-                    <label class="curriculum-form-check"><input type="checkbox" name="requires_previous" value="1" <?= (int) ($lessonForm['requires_previous'] ?? 1) === 1 ? 'checked' : '' ?>><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดรายการนี้ได้เมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label>
-                    <button class="curriculum-save-button">บันทึกบทเรียน / สื่อ</button>
+                    <footer class="quiz-picker-footer">
+                        <label class="quiz-picker-check"><input type="checkbox" name="requires_previous" value="1" <?= (int) ($lessonForm['requires_previous'] ?? 1) === 1 ? 'checked' : '' ?>><span><strong>ต้องเรียนรายการก่อนหน้าให้ครบ</strong><small>ผู้เรียนจะเปิดรายการนี้ได้เมื่อผ่านลำดับก่อนหน้าแล้ว</small></span></label>
+                        <div class="quiz-picker-actions">
+                            <a class="quiz-picker-link is-muted" href="lessons.php?course_id=<?= $courseId ?>">ยกเลิก</a>
+                            <button type="submit" class="quiz-picker-submit" data-modal-submit><span><?= $editingLesson ? 'บันทึกการแก้ไข' : 'เพิ่มบทเรียน / สื่อ' ?></span></button>
+                        </div>
+                    </footer>
                 </form>
             <?php endif; ?>
         </aside>
@@ -616,9 +736,76 @@ render_header('จัดลำดับบทเรียนและสื่�
 })();
 
 (() => {
+    const modal = document.querySelector('[data-curriculum-modal]');
+    if (!modal) return;
+    document.body.classList.add('has-quiz-picker');
+    let dirty = false;
+    let submitting = false;
+    modal.addEventListener('input', () => { dirty = true; });
+    modal.addEventListener('change', () => { dirty = true; });
+    modal.querySelectorAll('form').forEach((form) => form.addEventListener('submit', (event) => {
+        if (event.defaultPrevented) return;
+        submitting = true;
+        const button = form.querySelector('[data-modal-submit]');
+        if (button) {
+            button.disabled = true;
+            button.querySelector('span').textContent = 'กำลังบันทึก...';
+        }
+    }));
+    const close = () => {
+        if (dirty && !submitting && !confirm('ยังไม่ได้บันทึกการเปลี่ยนแปลง ต้องการปิดหรือไม่?')) return;
+        window.location.href = modal.dataset.closeHref;
+    };
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') close();
+    });
+    document.querySelectorAll('.quiz-picker-close, .curriculum-drawer-backdrop, .curriculum-modal .quiz-picker-link.is-muted').forEach((link) => link.addEventListener('click', (event) => {
+        if (!dirty) return;
+        event.preventDefault();
+        close();
+    }));
+
+    const sectionForm = modal.querySelector('[data-section-form]');
+    if (!sectionForm) return;
+    const title = sectionForm.querySelector('[data-section-title]');
+    const description = sectionForm.querySelector('[data-section-description]');
+    const counter = sectionForm.querySelector('[data-char-count]');
+    const previewTitle = sectionForm.querySelector('[data-section-preview-title]');
+    const previewDescription = sectionForm.querySelector('[data-section-preview-description]');
+    const sync = () => {
+        const value = title.value.trim();
+        counter.textContent = `${title.value.length}/255`;
+        previewTitle.textContent = value || 'ชื่อส่วนจะแสดงที่นี่';
+        previewTitle.classList.toggle('is-placeholder', value === '');
+        const text = description.value.trim();
+        previewDescription.textContent = text || 'คำอธิบายของส่วน';
+        previewDescription.classList.toggle('is-placeholder', text === '');
+        sectionForm.querySelectorAll('[data-section-suggestion]').forEach((chip) => chip.classList.toggle('is-active', chip.dataset.sectionSuggestion === value));
+    };
+    sectionForm.querySelectorAll('[data-section-suggestion]').forEach((chip) => chip.addEventListener('click', () => {
+        title.value = chip.dataset.sectionSuggestion;
+        dirty = true;
+        sync();
+        title.focus();
+    }));
+    title.addEventListener('input', sync);
+    description.addEventListener('input', sync);
+    sync();
+})();
+
+(() => {
     const form = document.querySelector('.lesson-editor-form');
     if (!form) return;
-    const typeInput = form.querySelector('[name="content_type"]');
+    const typeInputs = [...form.querySelectorAll('[name="content_type"]')];
+    const typeInput = { get value() { return (typeInputs.find((input) => input.checked) || typeInputs[0]).value; } };
+    const typeHint = form.querySelector('[data-lesson-type-hint]');
+    const typeConfig = {
+        html: { label: 'เนื้อหาบทเรียน', placeholder: 'พิมพ์เนื้อหา หรือวางโค้ด HTML ของบทเรียน', hint: 'รองรับข้อความธรรมดาและ HTML เช่น หัวข้อ รูปภาพ ตาราง', rows: 7 },
+        video: { label: 'URL วิดีโอ', placeholder: 'https://www.youtube.com/watch?v=... หรือ https://.../video.mp4', hint: 'ระบบจะบันทึกว่าเรียนจบเมื่อผู้เรียนดูวิดีโอจนจบ', rows: 3 },
+        embed: { label: 'Embed code', placeholder: '<iframe src="https://..."></iframe>', hint: 'คัดลอกโค้ดฝังจาก YouTube, Canva, Google Slides หรือเว็บอื่น', rows: 5 },
+        google_drive: { label: 'ลิงก์แชร์ Google Drive', placeholder: 'https://drive.google.com/file/d/.../view', hint: '', rows: 2 },
+        link: { label: 'URL ลิงก์ภายนอก', placeholder: 'https://...', hint: 'ผู้เรียนจะเห็นปุ่มเปิดลิงก์นี้ในหน้าเรียน', rows: 2 },
+    };
     const contentInput = form.querySelector('[name="content"]');
     const durationInput = form.querySelector('[name="video_duration_seconds"]');
     const settings = form.querySelector('[data-video-settings]');
@@ -642,12 +829,20 @@ render_header('จัดลำดับบทเรียนและสื่�
         status.classList.toggle('is-error', isError);
     };
     const updateVisibility = () => {
+        typeInputs.forEach((input) => input.closest('.lesson-type-option')?.classList.toggle('is-selected', input.checked));
         settings.hidden = !['video', 'embed'].includes(typeInput.value);
         const isDrive = typeInput.value === 'google_drive';
         driveSettings.hidden = !isDrive;
         contentLabel.hidden = isDrive;
         driveLabel.hidden = !isDrive;
-        contentInput.rows = isDrive ? 2 : 11;
+        const config = typeConfig[typeInput.value] || typeConfig.html;
+        contentLabel.textContent = config.label;
+        contentInput.placeholder = config.placeholder;
+        if (typeHint) {
+            typeHint.textContent = config.hint;
+            typeHint.hidden = config.hint === '';
+        }
+        contentInput.rows = config.rows;
         contentInput.inputMode = isDrive ? 'url' : '';
         if (isDrive) {
             contentInput.setAttribute('spellcheck', 'false');
@@ -754,7 +949,7 @@ render_header('จัดลำดับบทเรียนและสื่�
             detectButton.click();
         }
     });
-    typeInput.addEventListener('change', updateVisibility);
+    typeInputs.forEach((input) => input.addEventListener('change', updateVisibility));
     updateVisibility();
 })();
 </script>
