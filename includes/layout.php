@@ -77,7 +77,7 @@ function render_admin_header(string $base, array $adminUser): void
                     <a href="<?= e($base) ?>/index.php">ไปหน้าเรียน</a>
                     <a href="<?= e(help_url()) ?>">อ่านคู่มือการใช้งาน</a>
                     <?php if ($adminUser['user_type'] === 'general'): ?>
-                        <a href="<?= e($base) ?>/auth/profile.php">โปรไฟล์ / เปลี่ยนรหัสผ่าน</a>
+                        <a href="<?= e($base) ?>/auth/profile.php">โปรไฟล์ / เปลี่ยนชื่อ-รหัสผ่าน</a>
                     <?php endif; ?>
                     <form method="post" action="<?= e($base) ?>/auth/logout.php">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -187,7 +187,7 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                             <?php if ($currentUser['user_type'] === 'general'): ?>
                             <a href="<?= e($base) ?>/auth/profile.php"
                                class="block border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                                โปรไฟล์ / เปลี่ยนรหัสผ่าน
+                                โปรไฟล์ / เปลี่ยนชื่อ-รหัสผ่าน
                             </a>
                             <?php endif; ?>
                             <?php if ($dashboard !== null): ?>

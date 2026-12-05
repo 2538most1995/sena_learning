@@ -278,7 +278,7 @@ function homepage_render_account(?array $user, bool $preview, string $base): voi
             <?php homepage_action($user['role'] === 'tambon_admin' ? 'จัดการหลักสูตรตำบล' : 'จัดการเว็บไซต์', $base . '/admin/' . $dashboard, 'ghost', $preview, 'grid'); ?>
             <?php endif; ?>
             <?php if ($user['user_type'] === 'general'): ?>
-            <?php homepage_action('โปรไฟล์ / เปลี่ยนรหัสผ่าน', $base . '/auth/profile.php', 'ghost', $preview, 'user'); ?>
+            <?php homepage_action('โปรไฟล์ / เปลี่ยนชื่อ-รหัสผ่าน', $base . '/auth/profile.php', 'ghost', $preview, 'user'); ?>
             <?php endif; ?>
             <?php homepage_action('วิธีใช้งานและศูนย์ช่วยเหลือ', help_url(), 'ghost', $preview, 'book'); ?>
             <?php if ($preview): ?>
@@ -667,6 +667,12 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                 <h1 class="nh-sr-only">หน้าเรียน SENA Learning</h1>
                 <?php if ($flash): ?>
                     <p class="nh-flash nh-flash-<?= $flash['type'] === 'error' ? 'error' : 'success' ?>" role="<?= $flash['type'] === 'error' ? 'alert' : 'status' ?>"><?= e($flash['message']) ?></p>
+                <?php endif; ?>
+                <?php if (!$preview && $data['user'] && $data['user']['user_type'] === 'general' && (int) ($data['user']['name_confirmed'] ?? 1) === 0): ?>
+                    <div class="nh-flash hc-name-setup-banner" role="status">
+                        <span>กรุณาตั้งชื่อ-นามสกุลจริงสำหรับแสดงบนเกียรติบัตรก่อนเริ่มเรียน</span>
+                        <a class="nh-button nh-button-primary" href="<?= e($base) ?>/auth/profile.php?setup=1">ตั้งชื่อ-นามสกุล</a>
+                    </div>
                 <?php endif; ?>
                 <?php if (!$enabled): ?><p class="nh-empty">ยังไม่มีส่วนที่เปิดแสดงในหน้าเรียน</p><?php endif; ?>
                 <?php foreach ($enabled as $section): ?>

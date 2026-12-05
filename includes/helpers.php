@@ -2926,6 +2926,7 @@ function ensure_users_table(): void
             student_id VARCHAR(20) NULL,
             citizen_id_masked VARCHAR(13) NULL,
             display_name VARCHAR(255) NOT NULL,
+            name_confirmed TINYINT(1) NOT NULL DEFAULT 1,
             avatar_url VARCHAR(500) NULL,
             skr_group_code VARCHAR(20) NULL,
             skr_class_name VARCHAR(255) NULL,
@@ -2949,6 +2950,9 @@ function ensure_users_table(): void
     }
     if (!database_index_exists('users', 'users_line_id_unique')) {
         db()->exec('ALTER TABLE users ADD UNIQUE KEY users_line_id_unique (line_id)');
+    }
+    if (!database_column_exists('users', 'name_confirmed')) {
+        db()->exec('ALTER TABLE users ADD name_confirmed TINYINT(1) NOT NULL DEFAULT 1 AFTER display_name');
     }
 
     if (!database_column_exists('attempts', 'user_id')) {
@@ -3118,16 +3122,22 @@ function normalize_user_display_name(string $displayName): string
     return preg_replace('/^(ด\.ช\.|ด\.ญ\.|น\.ส\.|เด็กชาย|เด็กหญิง|นางสาว|นาย|นาง)\s+/u', '$1', $displayName) ?? $displayName;
 }
 
-function update_user_display_name(int $userId, string $displayName): void
+function update_user_display_name(int $userId, string $displayName, bool $confirmName = false): void
 {
+    ensure_users_table();
     $displayName = normalize_user_display_name($displayName);
     if ($userId <= 0 || $displayName === '') {
-        throw new RuntimeException('กรุณากรอกชื่อผู้ใช้');
+        throw new RuntimeException('กรุณากรอกชื่อ-นามสกุล');
+    }
+    if (mb_strlen($displayName, 'UTF-8') > 255) {
+        throw new RuntimeException('ชื่อ-นามสกุลต้องไม่เกิน 255 ตัวอักษร');
     }
 
     $pdo = db();
-    $pdo->prepare('UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?')
-        ->execute([$displayName, $userId]);
+    $sql = $confirmName
+        ? 'UPDATE users SET display_name = ?, name_confirmed = 1, updated_at = NOW() WHERE id = ?'
+        : 'UPDATE users SET display_name = ?, updated_at = NOW() WHERE id = ?';
+    $pdo->prepare($sql)->execute([$displayName, $userId]);
     $pdo->prepare('UPDATE attempts SET learner_name = ?, updated_at = NOW() WHERE user_id = ?')
         ->execute([$displayName, $userId]);
 }
@@ -3266,7 +3276,12 @@ function upsert_google_user(array $profile): array
 
     if ($user) {
         db()->prepare(
-            'UPDATE users SET display_name = ?, avatar_url = ?, email = COALESCE(email, ?), updated_at = NOW() WHERE google_id = ?'
+            "UPDATE users
+             SET display_name = CASE WHEN TRIM(display_name) = '' THEN ? ELSE display_name END,
+                 avatar_url = ?,
+                 email = COALESCE(email, ?),
+                 updated_at = NOW()
+             WHERE google_id = ?"
         )->execute([$name, $avatar, $email ?: null, $googleId]);
     } else {
         $emailCol = $email !== '' ? $email : null;
@@ -3287,7 +3302,7 @@ function upsert_google_user(array $profile): array
             }
         }
         $stmt = db()->prepare(
-            "INSERT INTO users (user_type, email, google_id, display_name, avatar_url) VALUES ('general', ?, ?, ?, ?)"
+            "INSERT INTO users (user_type, email, google_id, display_name, name_confirmed, avatar_url) VALUES ('general', ?, ?, ?, 0, ?)"
         );
         $stmt->execute([$emailCol, $googleId, $name, $avatar]);
     }
@@ -3326,9 +3341,12 @@ function upsert_line_user(array $profile): array
             }
         }
         db()->prepare(
-            'UPDATE users
-             SET display_name = ?, avatar_url = ?, email = COALESCE(email, ?), updated_at = NOW()
-             WHERE line_id = ?'
+            "UPDATE users
+             SET display_name = CASE WHEN TRIM(display_name) = '' THEN ? ELSE display_name END,
+                 avatar_url = ?,
+                 email = COALESCE(email, ?),
+                 updated_at = NOW()
+             WHERE line_id = ?"
         )->execute([$name, $avatar, $emailForUpdate, $lineId]);
     } else {
         $emailCol = $email !== '' ? $email : null;

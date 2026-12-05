@@ -784,6 +784,26 @@
 }
 .hc-home-credit strong { font-weight: 700; }
 
+/* First-time Google Name Setup Reminder Banner on Homepage */
+.hc-name-setup-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    background: #eef9f6;
+    border-color: #9ed4c7;
+    color: #0e4a43;
+    font-weight: 600;
+}
+.hc-name-setup-banner .nh-button {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: .84rem;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
 /* Auth Pages Help & Credit */
 .hc-auth-help {
     display: flex;

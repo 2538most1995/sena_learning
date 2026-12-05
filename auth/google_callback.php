@@ -66,6 +66,10 @@ if (empty($profile['sub'])) {
 try {
     $user = upsert_google_user($profile);
     login_user($user);
+    if ((int) ($user['name_confirmed'] ?? 1) === 0) {
+        flash('เข้าสู่ระบบด้วย Google สำเร็จ กรุณาตั้งชื่อ-นามสกุลจริงสำหรับแสดงบนเกียรติบัตรก่อนเริ่มเรียน');
+        redirect('profile.php?setup=1');
+    }
     flash('เข้าสู่ระบบด้วย Google สำเร็จ ยินดีต้อนรับ ' . $user['display_name']);
     redirect(post_login_redirect_path());
 } catch (Throwable $e) {

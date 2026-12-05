@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS users (
     student_id VARCHAR(20) NULL,
     citizen_id_masked VARCHAR(13) NULL,
     display_name VARCHAR(255) NOT NULL,
+    name_confirmed TINYINT(1) NOT NULL DEFAULT 1,
     avatar_url VARCHAR(500) NULL,
     skr_group_code VARCHAR(20) NULL,
     skr_class_name VARCHAR(255) NULL,
