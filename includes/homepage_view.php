@@ -653,9 +653,9 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                 <?php if ($headerNav): ?><?php homepage_render_nav($navItems, $navStyle); ?><?php endif; ?>
                 <div class="hc-home-actions">
                     <?php if ($preview): ?>
-                        <span class="hc-nav-link hc-home-help"><?= help_icon('help') ?><span>วิธีใช้งาน</span></span>
+                        <span class="hc-nav-link hc-home-help" aria-label="วิธีใช้งานและศูนย์ช่วยเหลือ"><?= help_icon('help') ?><span>วิธีใช้งาน</span></span>
                     <?php else: ?>
-                        <a class="hc-nav-link hc-home-help" href="<?= e(help_url()) ?>" data-help-tour-fallback><?= help_icon('help') ?><span>วิธีใช้งาน</span></a>
+                        <a class="hc-nav-link hc-home-help" href="<?= e(help_url()) ?>" aria-label="วิธีใช้งานและศูนย์ช่วยเหลือ" title="วิธีใช้งานและศูนย์ช่วยเหลือ" data-help-tour-fallback><?= help_icon('help') ?><span>วิธีใช้งาน</span></a>
                     <?php endif; ?>
                     <?php homepage_render_account($data['user'], $preview, $base); ?>
                 </div>
@@ -688,15 +688,21 @@ function render_learning_homepage(array $settings, bool $preview = false): void
         <?php if (!$preview): ?>
             <?php render_help_tour(true); ?>
         <?php endif; ?>
-        <footer class="nh-footer">
-            <div class="hc-home-footer-links">
-                <span><?= APP_NAME ?> · <?= APP_TAGLINE ?></span>
+        <footer class="nh-footer hc-home-footer">
+            <div class="hc-home-footer-inner">
+                <div class="hc-home-footer-brand">
+                    <strong><?= APP_NAME ?></strong>
+                    <span class="hc-dot" aria-hidden="true">·</span>
+                    <span><?= APP_TAGLINE ?></span>
+                </div>
                 <?php if (!$preview): ?>
-                    <a href="<?= e(help_url()) ?>">วิธีใช้งานและศูนย์ช่วยเหลือ</a>
-                    <button type="button" class="hc-footer-tour-btn" data-help-tour-trigger hidden>ดูขั้นตอนแนะนำ</button>
+                    <div class="hc-home-footer-actions">
+                        <a class="hc-footer-pill" href="<?= e(help_url()) ?>"><?= help_icon('help') ?><span>วิธีใช้งานและศูนย์ช่วยเหลือ</span></a>
+                        <button type="button" class="hc-footer-pill" data-help-tour-trigger hidden><?= help_icon('play') ?><span>ดูขั้นตอนแนะนำ</span></button>
+                    </div>
                 <?php endif; ?>
+                <p class="hc-home-credit">พัฒนาและออกแบบระบบโดย <strong><?= e(SENA_DEVELOPER_CREDIT) ?></strong></p>
             </div>
-            <p class="hc-home-credit">ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
         </footer>
     </body>
     </html>

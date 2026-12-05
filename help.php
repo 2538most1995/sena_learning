@@ -141,12 +141,12 @@ help_load_view_assets(true);
                     <div>
                         <p class="hc-kicker">SENA Learning Help Center</p>
                         <h1>วิธีใช้งานและศูนย์ช่วยเหลือ</h1>
-                        <p>ค้นหาวิธีเข้าเรียน ทำแบบทดสอบ รับเกียรติบัตร และคู่มือตามสิทธิ์ของคุณ</p>
+                        <p>ค้นหาวิธีเข้าเรียน ทำแบบทดสอบ รับเกียรติบัตร และคู่มือการใช้งานตามสิทธิ์ของคุณ</p>
                     </div>
                     <div class="hc-hero-actions">
-                        <button type="button" class="hc-button hc-button-outline" data-help-tour-trigger hidden><?= help_icon('play') ?> ดูขั้นตอนแนะนำ</button>
+                        <button type="button" class="hc-button hc-button-hero" data-help-tour-trigger hidden><?= help_icon('play') ?> ดูขั้นตอนแนะนำ</button>
                         <?php if ($isAdmin): ?>
-                            <a class="hc-button hc-button-outline" href="<?= e($base) ?>/admin/help_center.php">จัดการคู่มือ</a>
+                            <a class="hc-button hc-button-hero" href="<?= e($base) ?>/admin/help_center.php"><?= help_icon('book') ?> จัดการคู่มือ</a>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -180,27 +180,32 @@ help_load_view_assets(true);
                 <section class="hc-section" aria-labelledby="help-start-title">
                     <h2 id="help-start-title">คำชี้แจงการเข้าใช้งานและขั้นตอนการเรียนรู้</h2>
                     <div class="hc-audience-grid">
-                        <a class="hc-topic" href="<?= e(help_url(['article' => 'student-sign-in'])) ?>">
+                        <a class="hc-topic hc-topic-student" href="<?= e(help_url(['article' => 'student-sign-in'])) ?>">
                             <span class="hc-step-icon"><?= help_icon('book') ?></span>
                             <span>
-                                <strong>สำหรับนักศึกษา ศกร.</strong>
-                                <small>เข้าสู่ระบบที่แท็บ “นักศึกษา ศกร.” ด้วยเลขบัตรประชาชน 13 หลัก ระบบจะบันทึกความคืบหน้าและเกียรติบัตรผูกกับประวัตินักศึกษาโดยอัตโนมัติ</small>
+                                <span class="hc-topic-badge">นักศึกษา ศกร.</span>
+                                <strong>เข้าสู่ระบบด้วยเลขบัตรประชาชน 13 หลัก</strong>
+                                <small>เลือกแท็บ “นักศึกษา ศกร.” ระบบจะเชื่อมข้อมูลการเรียนและความคืบหน้ากับประวัตินักศึกษาโดยอัตโนมัติ</small>
                             </span>
-                            <?= help_icon('arrow') ?>
+                            <span class="hc-topic-arrow"><?= help_icon('arrow') ?></span>
                         </a>
-                        <a class="hc-topic" href="<?= e(help_url(['article' => 'general-account'])) ?>">
+                        <a class="hc-topic hc-topic-general" href="<?= e(help_url(['article' => 'general-account'])) ?>">
                             <span class="hc-step-icon"><?= help_icon('account') ?></span>
                             <span>
-                                <strong>สำหรับประชาชนทั่วไป</strong>
-                                <small>หลักสูตรสาธารณะเริ่มเรียนด้วยการกรอกชื่อ–นามสกุลได้ทันที หรือสมัครสมาชิก/เข้าสู่ระบบด้วยอีเมล Google หรือ LINE เพื่อเก็บประวัติเรียนและเกียรติบัตร</small>
+                                <span class="hc-topic-badge">ประชาชนทั่วไป</span>
+                                <strong>เริ่มเรียนสาธารณะ หรือสมัครสมาชิกฟรี</strong>
+                                <small>หลักสูตรสาธารณะกรอกชื่อแล้วเรียนได้ทันที หรือสมัครสมาชิกด้วยอีเมล Google / LINE เพื่อเก็บเกียรติบัตร</small>
                             </span>
-                            <?= help_icon('arrow') ?>
+                            <span class="hc-topic-arrow"><?= help_icon('arrow') ?></span>
                         </a>
                     </div>
                     <ol class="hc-steps">
                         <?php foreach (help_learning_steps() as $index => [$icon, $title, $description]): ?>
                             <li>
-                                <div class="hc-step-marker"><span class="hc-step-icon"><?= help_icon($icon) ?></span><span>ขั้นตอน <?= $index + 1 ?></span></div>
+                                <div class="hc-step-marker">
+                                    <span class="hc-step-icon"><?= help_icon($icon) ?></span>
+                                    <span class="hc-step-num">ขั้นตอน <?= $index + 1 ?></span>
+                                </div>
                                 <h3><?= e($title) ?></h3>
                                 <p><?= e($description) ?></p>
                             </li>
