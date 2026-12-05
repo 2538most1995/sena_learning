@@ -68,8 +68,8 @@ if (!$selected && $items) {
 
 $progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed'] / $summary['required']) * 100) : 100;
 $selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
-$isDriveLesson = ($selected['content_type'] ?? '') === 'google_drive';
-$isReviewingDrive = $isDriveLesson && $requestedItemId === (int) $selected['id'];
+$isDriveLesson = $selected ? lesson_is_google_drive($selected) : false;
+$isReviewingDrive = ($selected['content_type'] ?? '') === 'google_drive' && $requestedItemId === (int) $selected['id'];
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
     $videoWatchToken = start_video_watch_session(
@@ -287,11 +287,22 @@ render_header('บทเรียน', 'learn');
                 <?php else: ?>
                     <?php if ($selected['content_type'] === 'video'): ?>
                         <?php $youtubeEmbedUrl = youtube_embed_url($selected['content']); ?>
+                        <?php $drivePreviewUrl = $youtubeEmbedUrl === null ? google_drive_preview_url((string) $selected['content']) : null; ?>
                         <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1; ?>
                         <?php if ($youtubeEmbedUrl !== null): ?>
+                            <?php
+                            $ytParams = ['enablejsapi' => '1', 'playsinline' => '1', 'rel' => '0'];
+                            if (!$allowSeek) {
+                                $ytParams['controls'] = '0';
+                                $ytParams['disablekb'] = '1';
+                                $ytParams['modestbranding'] = '1';
+                            }
+                            $youtubeIframeSrc = $youtubeEmbedUrl . '?' . http_build_query($ytParams);
+                            ?>
                             <div data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>" data-watch-token="<?= e($videoWatchToken) ?>">
                                 <iframe
-                                    src="<?= e($youtubeEmbedUrl) ?>"
+                                    id="youtube-lesson-<?= (int) $selected['lesson_id'] ?>"
+                                    src="<?= e($youtubeIframeSrc) ?>"
                                     title="<?= e('YouTube video: ' . $selected['title']) ?>"
                                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
                                     referrerpolicy="strict-origin-when-cross-origin"
@@ -299,6 +310,11 @@ render_header('บทเรียน', 'learn');
                                 <?php if (!$allowSeek): ?>
                                     <button type="button" class="locked-youtube-fullscreen" data-youtube-fullscreen aria-label="ขยายวิดีโอเต็มจอ">เต็มจอ</button>
                                 <?php endif; ?>
+                            </div>
+                        <?php elseif ($drivePreviewUrl !== null): ?>
+                            <div class="learner-drive-media">
+                                <iframe src="<?= e($drivePreviewUrl) ?>" title="<?= e('วิดีโอจาก Google Drive · ' . $selected['title']) ?>" referrerpolicy="no-referrer" allowfullscreen></iframe>
+                                <p>สื่อจาก Google Drive ไม่สามารถส่งสัญญาณแจ้งจบวิดีโออัตโนมัติได้ กรุณากดปุ่มด้านล่างเมื่อรับชมจบ</p>
                             </div>
                         <?php else: ?>
                             <?php if ($allowSeek): ?>
@@ -325,7 +341,7 @@ render_header('บทเรียน', 'learn');
                             <button type="button" class="locked-youtube-fullscreen" data-youtube-fullscreen aria-label="ขยายวิดีโอเต็มจอ">เต็มจอ</button>
                         <?php endif; ?>
                         <?php if ($usesYoutubePlayer): ?></div><?php endif; ?>
-                    <?php elseif ($isDriveLesson): ?>
+                    <?php elseif ($selected['content_type'] === 'google_drive'): ?>
                         <?php $drivePreviewUrl = google_drive_preview_url((string) $selected['content']); ?>
                         <div class="learner-drive-media">
                             <?php if ($drivePreviewUrl !== null): ?>
@@ -348,15 +364,30 @@ render_header('บทเรียน', 'learn');
                         <?php
                         $videoDurationLabel = format_learning_duration((int) ($selected['video_duration_seconds'] ?? 0));
                         ?>
-                        <div class="learner-video-note">
-                            <strong><?= (int) $selected['is_completed'] === 1 ? 'ดูวิดีโอนี้จบแล้ว' : 'ดูวิดีโอให้จบเพื่อปลดล็อกรายการถัดไป' ?></strong>
-                            <span><?= (int) $selected['is_completed'] === 1 ? 'บันทึกความคืบหน้าแล้ว' : 'ระบบจะบันทึกให้อัตโนมัติเมื่อวิดีโอจบ' ?><?= $videoDurationLabel !== '' ? ' · เวลาเรียน ' . e($videoDurationLabel) : '' ?></span>
+                        <div class="learner-video-note" data-video-status-box>
+                            <strong data-video-status-title><?= (int) $selected['is_completed'] === 1 ? 'ดูวิดีโอนี้จบแล้ว' : 'ดูวิดีโอให้จบเพื่อปลดล็อกรายการถัดไป' ?></strong>
+                            <span data-video-status-text><?= (int) $selected['is_completed'] === 1 ? 'บันทึกความคืบหน้าแล้ว' : 'ระบบจะบันทึกให้อัตโนมัติเมื่อวิดีโอจบ' ?><?= $videoDurationLabel !== '' ? ' · เวลาเรียน ' . e($videoDurationLabel) : '' ?></span>
                         </div>
                     <?php elseif ((int) $selected['is_completed'] !== 1): ?>
-                        <form method="post" class="learner-complete-action">
+                        <?php
+                        $driveRequiredSeconds = ($isDriveLesson && (int) ($selected['allow_seek'] ?? 1) === 0)
+                            ? max(0, (int) ($selected['video_duration_seconds'] ?? 0))
+                            : 0;
+                        ?>
+                        <?php if ($isDriveLesson): ?>
+                            <div class="learner-video-note" data-drive-note>
+                                <strong>สื่อจาก Google Drive</strong>
+                                <span data-drive-timer-text>
+                                    <?= $driveRequiredSeconds > 0
+                                        ? 'กำลังนับเวลาเรียนอัตโนมัติ (สื่อ Google Drive ไม่รองรับการตรวจจับจบวิดีโอโดยตรง)'
+                                        : 'เมื่อดูสื่อจาก Google Drive จบแล้ว กดปุ่มด้านล่างเพื่อไปบทเรียนถัดไป' ?>
+                                </span>
+                            </div>
+                        <?php endif; ?>
+                        <form method="post" class="learner-complete-action"<?= $driveRequiredSeconds > 0 ? ' data-drive-auto-complete="' . $driveRequiredSeconds . '"' : '' ?>>
                             <input type="hidden" name="action" value="complete_lesson">
                             <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
-                            <button>เรียนจบแล้ว ไปขั้นต่อไป</button>
+                            <button type="submit" data-drive-complete-btn><?= $isDriveLesson ? 'ดูจบแล้ว ไปบทเรียนถัดไป' : 'เรียนจบแล้ว ไปขั้นต่อไป' ?></button>
                         </form>
                     <?php elseif ($summary['ready']): ?>
                         <a href="<?= e(attempt_url('lesson.php', $attempt)) ?>" class="learner-course-back">ดูสรุปผลการเรียน</a>
@@ -371,11 +402,19 @@ render_header('บทเรียน', 'learn');
     const activeStep = document.querySelector('.learner-stepper-item.is-selected');
     if (activeStep) activeStep.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
 
+    const statusTitle = document.querySelector('[data-video-status-title]');
+    const statusText = document.querySelector('[data-video-status-text]');
+    const setVideoStatus = (title, text) => {
+        if (statusTitle && title) statusTitle.textContent = title;
+        if (statusText && text) statusText.textContent = text;
+    };
+
     const endpoint = <?= json_encode(attempt_url('mark_lesson.php', $attempt), JSON_UNESCAPED_SLASHES) ?>;
     const completingLessons = new Set();
     const markComplete = async (lessonId, evidence = {}) => {
-        if (completingLessons.has(lessonId)) return;
+        if (completingLessons.has(lessonId)) return false;
         completingLessons.add(lessonId);
+        setVideoStatus('กำลังบันทึกความคืบหน้า...', 'ระบบกำลังปลดล็อกและเปิดบทเรียนถัดไป');
         const form = new FormData();
         form.append('lesson_id', String(lessonId));
         Object.entries(evidence).forEach(([key, value]) => form.append(key, String(value ?? '')));
@@ -385,19 +424,62 @@ render_header('บทเรียน', 'learn');
                 body: form,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
-            const result = await response.json();
+            const result = await response.json().catch(() => ({ ok: false, message: 'ไม่สามารถอ่านผลการบันทึกได้' }));
             if (response.ok && result.next_url) {
                 window.location.href = result.next_url;
-                return;
+                return true;
             }
-            if (response.ok) window.location.reload();
+            if (response.ok) {
+                window.location.reload();
+                return true;
+            }
+            setVideoStatus('ยังไม่สามารถบันทึกการดูวิดีโอได้', result.message || 'กรุณาดูวิดีโอให้ครบอีกครั้ง');
+            return false;
+        } catch (error) {
+            setVideoStatus('การเชื่อมต่อขัดข้อง', 'ไม่สามารถส่งผลการดูวิดีโอได้ กรุณาลองใหม่');
+            return false;
         } finally {
             completingLessons.delete(lessonId);
         }
     };
 
+    const driveAutoForm = document.querySelector('[data-drive-auto-complete]');
+    if (driveAutoForm) {
+        const requiredSeconds = Math.max(0, Number(driveAutoForm.dataset.driveAutoComplete) || 0);
+        const timerText = document.querySelector('[data-drive-timer-text]');
+        const completeBtn = driveAutoForm.querySelector('[data-drive-complete-btn]');
+        if (requiredSeconds > 0 && completeBtn) {
+            let remaining = requiredSeconds;
+            let submitted = false;
+            completeBtn.disabled = true;
+            const renderTimer = () => {
+                if (remaining <= 0) {
+                    if (timerText) timerText.textContent = 'ครบเวลาเรียนแล้ว กำลังไปบทเรียนถัดไป...';
+                    completeBtn.disabled = false;
+                    completeBtn.textContent = 'ดูจบแล้ว ไปบทเรียนถัดไป';
+                    return;
+                }
+                const mm = Math.floor(remaining / 60);
+                const ss = String(remaining % 60).padStart(2, '0');
+                if (timerText) timerText.textContent = `กำลังนับเวลาเรียนสื่อ Google Drive · เหลืออีก ${mm}:${ss} ระบบจะไปบทเรียนถัดไปอัตโนมัติ`;
+                completeBtn.textContent = `รอครบเวลา (${mm}:${ss})`;
+            };
+            renderTimer();
+            const timerId = window.setInterval(() => {
+                if (document.hidden || submitted) return;
+                remaining = Math.max(0, remaining - 1);
+                renderTimer();
+                if (remaining <= 0) {
+                    submitted = true;
+                    window.clearInterval(timerId);
+                    driveAutoForm.submit();
+                }
+            }, 1000);
+        }
+    }
+
     const createWatchTracker = (durationGetter) => {
-        const forwardGraceSeconds = 0.6;
+        const forwardGraceSeconds = 2.0;
         let lastPosition = 0;
         let lastClock = performance.now();
         let watchedSeconds = 0;
@@ -420,13 +502,27 @@ render_header('บทเรียน', 'learn');
             const elapsedSeconds = Math.max(0, (now - lastClock) / 1000);
             const mediaDelta = currentPosition - lastPosition;
             const startsFromAllowedRange = lastPosition <= furthestAllowed + forwardGraceSeconds;
-            if (isPlaying && startsFromAllowedRange && !isSeeking && !isCorrecting && mediaDelta > 0 && mediaDelta <= Math.max(1.25, elapsedSeconds * 1.5)) {
-                const acceptedSeconds = Math.min(mediaDelta, elapsedSeconds * 1.25);
+            if (isPlaying && startsFromAllowedRange && !isSeeking && !isCorrecting && mediaDelta > 0 && mediaDelta <= Math.max(3.5, elapsedSeconds * 2.5)) {
+                const acceptedSeconds = Math.min(mediaDelta, Math.max(elapsedSeconds * 1.5, 0.5));
                 watchedSeconds += Math.max(0, acceptedSeconds);
                 furthestAllowed = Math.max(furthestAllowed, currentPosition);
+                syncPosition(currentPosition);
+            } else if (!isPlaying || currentPosition <= furthestAllowed + forwardGraceSeconds) {
+                syncPosition(currentPosition);
+            } else {
+                // Keep lastPosition within allowed range so buffering or seek correction cannot lock out tracking.
+                lastClock = now;
             }
-            syncPosition(currentPosition);
             return furthestAllowed;
+        };
+        const finish = (position) => {
+            const duration = Math.max(0, Number(durationGetter()) || 0);
+            const finalPos = Math.max(Number(position) || 0, duration);
+            if (finalPos > furthestAllowed && finalPos - furthestAllowed <= 4.0) {
+                watchedSeconds += finalPos - furthestAllowed;
+                furthestAllowed = finalPos;
+            }
+            syncPosition(finalPos);
         };
         const evidence = (watchToken) => ({
             watch_token: watchToken || '',
@@ -435,7 +531,7 @@ render_header('บทเรียน', 'learn');
             max_position: furthestAllowed.toFixed(2)
         });
 
-        return { allowedPosition, canUsePosition, evidence, furthestAllowed: () => furthestAllowed, record, syncIfAllowed, syncPosition };
+        return { allowedPosition, canUsePosition, evidence, finish, furthestAllowed: () => furthestAllowed, record, syncIfAllowed, syncPosition };
     };
 
     const formatMediaTime = (seconds) => {
@@ -632,6 +728,7 @@ render_header('บทเรียน', 'learn');
         });
         video.addEventListener('ended', () => {
             tracker.record(video.currentTime, true, false, correctingSeek);
+            tracker.finish(video.duration || video.currentTime);
             markComplete(Number(video.dataset.lessonVideo), tracker.evidence(video.dataset.watchToken));
         });
     });
@@ -695,8 +792,9 @@ render_header('บทเรียน', 'learn');
             updateFullscreenLabel();
         }
         const url = new URL(iframe.src, window.location.href);
+        const needsReload = url.searchParams.get('enablejsapi') !== '1'
+            || (!allowSeek && url.searchParams.get('controls') !== '0');
         url.searchParams.set('enablejsapi', '1');
-        url.searchParams.set('origin', window.location.origin);
         url.searchParams.set('playsinline', '1');
         url.searchParams.set('rel', '0');
         if (!allowSeek) {
@@ -704,16 +802,42 @@ render_header('บทเรียน', 'learn');
             url.searchParams.set('disablekb', '1');
             url.searchParams.set('modestbranding', '1');
         }
-        iframe.src = url.toString();
         iframe.id = iframe.id || `youtube-lesson-${lessonId}`;
-        players.push({ iframeId: iframe.id, lessonId, allowSeek });
+        const readyPromise = needsReload
+            ? new Promise((resolve) => {
+                let done = false;
+                const finishLoad = () => {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                };
+                iframe.addEventListener('load', finishLoad, { once: true });
+                window.setTimeout(finishLoad, 1800);
+                iframe.src = url.toString();
+            })
+            : Promise.resolve();
+        players.push({ iframeId: iframe.id, lessonId, allowSeek, readyPromise });
     });
     if (players.length) {
-        loadYouTubeApi().then(() => players.forEach(({ iframeId, lessonId, allowSeek }) => {
+        loadYouTubeApi().then(() => players.forEach(({ iframeId, lessonId, allowSeek, readyPromise }) => {
+            readyPromise.then(() => {
             let correctingSeek = false;
             let durationSeconds = 0;
+            let completionTriggered = false;
             const wrapper = document.querySelector(`[data-youtube-lesson="${lessonId}"]`);
             const tracker = createWatchTracker(() => durationSeconds);
+            const triggerComplete = (player) => {
+                if (completionTriggered) return;
+                completionTriggered = true;
+                const finalDuration = Number(player.getDuration?.()) || durationSeconds;
+                if (finalDuration > 0) durationSeconds = finalDuration;
+                const finalTime = Number(player.getCurrentTime?.()) || durationSeconds;
+                tracker.record(finalTime, true, false, correctingSeek);
+                tracker.finish(durationSeconds || finalTime);
+                markComplete(lessonId, tracker.evidence(wrapper?.dataset.watchToken)).then((ok) => {
+                    if (!ok) completionTriggered = false;
+                });
+            };
             const correctSeek = (player) => {
                 const currentTime = Number(player.getCurrentTime()) || 0;
                 if (allowSeek || correctingSeek || tracker.canUsePosition(currentTime)) return false;
@@ -743,7 +867,8 @@ render_header('บทเรียน', 'learn');
                         window.setInterval(() => {
                             const currentTime = Number(event.target.getCurrentTime()) || 0;
                             const state = event.target.getPlayerState();
-                            durationSeconds = Number(event.target.getDuration()) || durationSeconds;
+                            const reportedDuration = Number(event.target.getDuration()) || 0;
+                            if (reportedDuration > 0) durationSeconds = reportedDuration;
                             const isPlaying = state === YT.PlayerState.PLAYING;
                             tracker.record(currentTime, isPlaying, false, correctingSeek);
                             if (!allowSeek) {
@@ -752,6 +877,9 @@ render_header('บทเรียน', 'learn');
                                 }
                                 correctSeek(event.target);
                             }
+                            if (state === YT.PlayerState.ENDED) {
+                                triggerComplete(event.target);
+                            }
                         }, 250);
                     },
                     onStateChange: (event) => {
@@ -759,14 +887,16 @@ render_header('บทเรียน', 'learn');
                             return;
                         }
                         if (event.data === YT.PlayerState.PLAYING) {
+                            const reportedDuration = Number(event.target.getDuration()) || 0;
+                            if (reportedDuration > 0) durationSeconds = reportedDuration;
                             tracker.syncIfAllowed(Number(event.target.getCurrentTime()) || 0);
                         }
                         if (event.data === YT.PlayerState.ENDED) {
-                            tracker.record(Number(event.target.getCurrentTime()) || durationSeconds, true, false, correctingSeek);
-                            markComplete(lessonId, tracker.evidence(wrapper?.dataset.watchToken));
+                            triggerComplete(event.target);
                         }
                     }
                 }
+            });
             });
         }));
     }

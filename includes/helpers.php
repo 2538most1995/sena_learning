@@ -1467,7 +1467,11 @@ function require_video_completion_evidence(array $attempt, array $lesson): void
 
     $serverDuration = max((int) ($lesson['video_duration_seconds'] ?? 0), (int) ($watchSession['required_duration_seconds'] ?? 0));
     $postedDuration = max(0.0, (float) post('duration_seconds', 0));
-    $duration = $serverDuration > 0 ? (float) $serverDuration : $postedDuration;
+    if ($serverDuration > 0) {
+        $duration = $postedDuration >= 5.0 ? min((float) $serverDuration, $postedDuration) : (float) $serverDuration;
+    } else {
+        $duration = $postedDuration;
+    }
     if ($duration <= 0.0) {
         return;
     }
@@ -1476,8 +1480,8 @@ function require_video_completion_evidence(array $attempt, array $lesson): void
     $maxPosition = max(0.0, (float) post('max_position', 0));
     $startedAt = (int) ($watchSession['started_at'] ?? time());
     $elapsedSeconds = max(0, time() - $startedAt);
-    $requiredSeconds = max(1.0, $duration * 0.9);
-    $graceSeconds = min(5.0, max(1.5, $duration * 0.05));
+    $requiredSeconds = max(1.0, $duration * 0.85);
+    $graceSeconds = min(8.0, max(2.5, $duration * 0.08));
 
     if (
         $watchedSeconds + $graceSeconds < $requiredSeconds
@@ -2588,6 +2592,25 @@ function is_youtube_content(?string $content): bool
     return preg_match('~(?:youtube(?:-nocookie)?\.com|youtu\.be)~i', (string) $content) === 1;
 }
 
+function is_google_drive_content(?string $content): bool
+{
+    return preg_match('~(?:drive|docs)\.google\.com~i', (string) $content) === 1;
+}
+
+function lesson_is_google_drive(array $lesson): bool
+{
+    $contentType = (string) ($lesson['content_type'] ?? '');
+    $content = (string) ($lesson['content'] ?? '');
+    if ($contentType === 'google_drive') {
+        return true;
+    }
+    if ($contentType === 'video' && google_drive_preview_url($content) !== null) {
+        return true;
+    }
+
+    return $contentType === 'embed' && is_google_drive_content($content);
+}
+
 function youtube_embed_url(?string $content): ?string
 {
     $url = trim((string) $content);
@@ -2631,6 +2654,10 @@ function lesson_uses_youtube_player(array $lesson): bool
 
 function lesson_requires_video_completion(array $lesson): bool
 {
+    if (lesson_is_google_drive($lesson)) {
+        return false;
+    }
+
     if (($lesson['content_type'] ?? '') === 'video') {
         return true;
     }
