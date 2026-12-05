@@ -1510,7 +1510,8 @@ function update_video_watch_progress(
     float $currentPosition,
     float $maxPosition,
     float $watchedSeconds,
-    float $durationSeconds = 0.0
+    float $durationSeconds = 0.0,
+    bool $allowFreeSeek = false
 ): array {
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
@@ -1550,7 +1551,7 @@ function update_video_watch_progress(
 
     $prevMax = normalize_video_seconds((float) ($watchSession['max_position'] ?? 0.0));
     $prevWatched = normalize_video_seconds((float) ($watchSession['watched_seconds'] ?? 0.0));
-    $allowSeek = (int) ($lesson['allow_seek'] ?? 1) === 1;
+    $allowSeek = $allowFreeSeek || (int) ($lesson['allow_seek'] ?? 1) === 1;
 
     if ($allowSeek) {
         $nextCurrent = $knownDuration > 0.0 ? min($postedCurrent, $knownDuration) : $postedCurrent;
@@ -1608,9 +1609,9 @@ function forget_video_watch_session(int $attemptId, int $lessonId): void
     unset($_SESSION['video_watch_sessions'][video_watch_session_key($attemptId, $lessonId)]);
 }
 
-function require_video_completion_evidence(array $attempt, array $lesson): void
+function require_video_completion_evidence(array $attempt, array $lesson, bool $alreadyCompleted = false): void
 {
-    if (!lesson_requires_video_completion($lesson) || (int) ($lesson['allow_seek'] ?? 1) === 1) {
+    if ($alreadyCompleted || !lesson_requires_video_completion($lesson) || (int) ($lesson['allow_seek'] ?? 1) === 1) {
         return;
     }
 

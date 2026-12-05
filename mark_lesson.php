@@ -33,6 +33,7 @@ try {
         throw new RuntimeException('กรุณาเรียนรายการก่อนหน้าให้ครบก่อน');
     }
 
+    $alreadyCompleted = (int) ($item['is_completed'] ?? 0) === 1;
     $action = (string) post('action', 'complete');
     if ($action === 'sync_progress') {
         if (!lesson_requires_video_completion($lesson)) {
@@ -46,7 +47,8 @@ try {
             (float) post('current_position', 0),
             (float) post('max_position', 0),
             (float) post('watched_seconds', 0),
-            (float) post('duration_seconds', 0)
+            (float) post('duration_seconds', 0),
+            $alreadyCompleted
         );
         echo json_encode([
             'ok' => true,
@@ -56,10 +58,12 @@ try {
     }
 
     if (lesson_requires_video_completion($lesson)) {
-        require_video_completion_evidence($attempt, $lesson);
+        require_video_completion_evidence($attempt, $lesson, $alreadyCompleted);
     }
 
-    mark_lesson_completed((int) $attempt['id'], $lessonId, lesson_requires_video_completion($lesson) ? 'video' : 'manual');
+    if (!$alreadyCompleted) {
+        mark_lesson_completed((int) $attempt['id'], $lessonId, lesson_requires_video_completion($lesson) ? 'video' : 'manual');
+    }
     forget_video_watch_session((int) $attempt['id'], $lessonId);
     $summary = finalize_curriculum_attempt((int) $attempt['id']);
     $nextUrl = attempt_url('lesson.php', $attempt);

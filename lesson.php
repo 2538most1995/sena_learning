@@ -349,7 +349,8 @@ render_header('บทเรียน', 'learn');
                     <?php if ($selected['content_type'] === 'video'): ?>
                         <?php $youtubeEmbedUrl = youtube_embed_url($selected['content']); ?>
                         <?php $drivePreviewUrl = $youtubeEmbedUrl === null ? google_drive_preview_url((string) $selected['content']) : null; ?>
-                        <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1; ?>
+                        <?php $isLessonCompleted = (int) ($selected['is_completed'] ?? 0) === 1; ?>
+                        <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1 || $isLessonCompleted; ?>
                         <?php
                         $watchDataAttrs = ' data-watch-token="' . e($videoWatchToken) . '"'
                             . ' data-resume-position="' . e(number_format((float) ($videoWatchState['current_position'] ?? 0.0), 2, '.', '')) . '"'
@@ -371,7 +372,7 @@ render_header('บทเรียน', 'learn');
                             }
                             $youtubeIframeSrc = $youtubeEmbedUrl . '?' . http_build_query($ytParams);
                             ?>
-                            <div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>"<?= $watchDataAttrs ?>>
+                            <div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= $allowSeek ? '1' : '0' ?>"<?= $watchDataAttrs ?>>
                                 <?php if (!$allowSeek): ?><div class="locked-youtube-stage"><?php endif; ?>
                                 <iframe
                                     id="youtube-lesson-<?= (int) $selected['lesson_id'] ?>"
@@ -402,7 +403,8 @@ render_header('บทเรียน', 'learn');
                         <?php endif; ?>
                     <?php elseif ($selected['content_type'] === 'embed'): ?>
                         <?php $usesYoutubePlayer = lesson_uses_youtube_player($selected); ?>
-                        <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1; ?>
+                        <?php $isLessonCompleted = (int) ($selected['is_completed'] ?? 0) === 1; ?>
+                        <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1 || $isLessonCompleted; ?>
                         <?php
                         $watchDataAttrs = ' data-watch-token="' . e($videoWatchToken) . '"'
                             . ' data-resume-position="' . e(number_format((float) ($videoWatchState['current_position'] ?? 0.0), 2, '.', '')) . '"'
@@ -410,7 +412,7 @@ render_header('บทเรียน', 'learn');
                             . ' data-watched-seconds="' . e(number_format((float) ($videoWatchState['watched_seconds'] ?? 0.0), 2, '.', '')) . '"'
                             . ' data-known-duration="' . e(number_format((float) ($videoWatchState['duration_seconds'] ?? 0.0), 2, '.', '')) . '"';
                         ?>
-                        <?php if ($usesYoutubePlayer): ?><div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>"<?= $watchDataAttrs ?>><?php if (!$allowSeek): ?><div class="locked-youtube-stage"><?php endif; ?><?php endif; ?>
+                        <?php if ($usesYoutubePlayer): ?><div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= $allowSeek ? '1' : '0' ?>"<?= $watchDataAttrs ?>><?php if (!$allowSeek): ?><div class="locked-youtube-stage"><?php endif; ?><?php endif; ?>
                         <?= $selected['content'] ?>
                         <?php if ($usesYoutubePlayer && !$allowSeek): ?>
                         </div>
@@ -444,17 +446,21 @@ render_header('บทเรียน', 'learn');
                         $initialDur = max(0.0, (float) ($videoWatchState['duration_seconds'] ?? 0.0));
                         $isLessonDone = (int) $selected['is_completed'] === 1;
                         $initialPct = $initialDur > 0.0 ? (int) min(100, max(0, round(($initialCur / $initialDur) * 100))) : 0;
-                        $initialWatchedPct = $initialDur > 0.0 ? round(min(100.0, max(0.0, ($initialMax / $initialDur) * 100.0)), 2) : 0.0;
+                        $initialWatchedPct = $isLessonDone
+                            ? 100.0
+                            : ($initialDur > 0.0 ? round(min(100.0, max(0.0, ($initialMax / $initialDur) * 100.0)), 2) : 0.0);
                         if ($isLessonDone && $initialCur <= 0.0) {
                             $initialPct = 100;
-                            $initialWatchedPct = 100.0;
                         }
-                        $isResumedSession = !$isLessonDone && $initialCur >= 2.0;
+                        $isResumedSession = $initialCur >= 2.0;
                         ?>
                         <div class="learner-video-note<?= $isLessonDone ? ' is-completed' : '' ?>" data-video-status-box data-lesson-completed="<?= $isLessonDone ? '1' : '0' ?>">
                             <div class="learner-video-note-head">
                                 <div class="learner-video-note-title-group">
                                     <strong data-video-status-title><?= $isLessonDone ? 'ดูวิดีโอนี้จบแล้ว' : 'ดูวิดีโอให้จบเพื่อปลดล็อกรายการถัดไป' ?></strong>
+                                    <?php if ($isLessonDone): ?>
+                                        <span class="learner-video-review-badge">กรอทบทวนได้</span>
+                                    <?php endif; ?>
                                     <span class="learner-video-resume-badge" data-video-resume-badge<?= $isResumedSession ? '' : ' hidden' ?>>ดูต่อจาก <?= e(format_media_clock($initialCur)) ?> (เซสชันเดิม)</span>
                                 </div>
                                 <div class="learner-video-elapsed-pill" data-video-elapsed-pill>
@@ -470,7 +476,7 @@ render_header('บทเรียน', 'learn');
                                 <span class="learner-video-note-bar-watched" data-video-note-watched style="width: <?= $initialWatchedPct ?>%"></span>
                                 <span class="learner-video-note-bar-fill" data-video-note-progress style="width: <?= $initialPct ?>%"></span>
                             </div>
-                            <p class="learner-video-note-sub" data-video-status-text><?= $isLessonDone ? 'บันทึกความคืบหน้าแล้ว' : 'ระบบจะบันทึกให้อัตโนมัติเมื่อวิดีโอจบ · รีเฟรชหน้าในเซสชันเดิมสามารถดูต่อได้' ?><?= $videoDurationLabel !== '' ? ' · เวลาเรียน ' . e($videoDurationLabel) : '' ?></p>
+                            <p class="learner-video-note-sub" data-video-status-text><?= $isLessonDone ? 'บันทึกความคืบหน้าแล้ว · สามารถกรอหรือเลื่อนดูช่วงที่ต้องการทบทวนได้อย่างอิสระ' : 'ระบบจะบันทึกให้อัตโนมัติเมื่อวิดีโอจบ · รีเฟรชหน้าในเซสชันเดิมสามารถดูต่อได้' ?><?= $videoDurationLabel !== '' ? ' · เวลาเรียน ' . e($videoDurationLabel) : '' ?></p>
                         </div>
                     <?php elseif ((int) $selected['is_completed'] !== 1): ?>
                         <?php
@@ -586,10 +592,10 @@ render_header('บทเรียน', 'learn');
             noteProgress.style.width = `${pct.toFixed(2)}%`;
         }
         if (noteWatched) {
-            const pct = isLessonAlreadyCompleted && safeMax <= 0 ? 100 : watchedRatio;
+            const pct = isLessonAlreadyCompleted ? 100 : watchedRatio;
             noteWatched.style.width = `${pct.toFixed(2)}%`;
         }
-        if (resumeBadge && !sessionExpiredLocked && !isLessonAlreadyCompleted) {
+        if (resumeBadge && !sessionExpiredLocked) {
             if (resumedFrom >= 2) {
                 resumeBadge.textContent = `ดูต่อจาก ${formatMediaTime(resumedFrom)} (เซสชันเดิม)`;
                 resumeBadge.hidden = false;
@@ -1414,10 +1420,15 @@ render_header('บทเรียน', 'learn');
         video.addEventListener('volumechange', refreshDisplays);
         video.addEventListener('ended', () => {
             hasStartedPlayback = true;
-            syncer.stop();
             tracker.record(video.currentTime, true, false, correctingSeek);
             tracker.finish(getDuration() || video.currentTime);
             refreshDisplays();
+            if (isLessonAlreadyCompleted) {
+                clearLocalSessionProgress(lessonId, initialState.token);
+                setVideoStatus('ดูวิดีโอนี้จบแล้ว', 'ดูทบทวนจบแล้ว · สามารถกดเล่นซ้ำหรือกรอไปช่วงที่ต้องการได้');
+                return;
+            }
+            syncer.stop();
             markComplete(lessonId, tracker.evidence(initialState.token));
         });
 
@@ -1469,6 +1480,7 @@ render_header('บทเรียน', 'learn');
         const desiredStart = initialState.currentPosition >= 2 ? String(Math.floor(initialState.currentPosition)) : '';
         const needsReload = url.searchParams.get('enablejsapi') !== '1'
             || (!allowSeek && url.searchParams.get('controls') !== '0')
+            || (allowSeek && (url.searchParams.get('controls') === '0' || url.searchParams.get('disablekb') === '1'))
             || (desiredStart !== '' && url.searchParams.get('start') !== desiredStart);
         url.searchParams.set('enablejsapi', '1');
         url.searchParams.set('playsinline', '1');
@@ -1477,6 +1489,9 @@ render_header('บทเรียน', 'learn');
             url.searchParams.set('controls', '0');
             url.searchParams.set('disablekb', '1');
             url.searchParams.set('modestbranding', '1');
+        } else {
+            url.searchParams.delete('controls');
+            url.searchParams.delete('disablekb');
         }
         if (desiredStart !== '') {
             url.searchParams.set('start', desiredStart);
@@ -1602,14 +1617,25 @@ render_header('บทเรียน', 'learn');
             refreshDisplays();
 
             Promise.all([ytApiReady, readyPromise]).then(() => {
+                let reviewEndedNotified = false;
                 const triggerComplete = (player) => {
+                    const finalDuration = Number(player.getDuration?.()) || durationSeconds;
+                    if (finalDuration > 0) durationSeconds = finalDuration;
+                    const finalTime = Number(player.getCurrentTime?.()) || durationSeconds;
+                    if (isLessonAlreadyCompleted) {
+                        if (reviewEndedNotified) return;
+                        reviewEndedNotified = true;
+                        hasStartedPlayback = true;
+                        tracker.syncPosition(finalTime);
+                        clearLocalSessionProgress(lessonId, initialState.token);
+                        refreshDisplays();
+                        setVideoStatus('ดูวิดีโอนี้จบแล้ว', 'ดูทบทวนจบแล้ว · สามารถกดเล่นซ้ำหรือกรอไปช่วงที่ต้องการได้');
+                        return;
+                    }
                     if (completionTriggered) return;
                     completionTriggered = true;
                     hasStartedPlayback = true;
                     syncer.stop();
-                    const finalDuration = Number(player.getDuration?.()) || durationSeconds;
-                    if (finalDuration > 0) durationSeconds = finalDuration;
-                    const finalTime = Number(player.getCurrentTime?.()) || durationSeconds;
                     tracker.record(finalTime, true, false, correctingSeek);
                     tracker.finish(durationSeconds || finalTime);
                     refreshDisplays();
@@ -1693,6 +1719,7 @@ render_header('บทเรียน', 'learn');
                         },
                         onStateChange: (event) => {
                             if (event.data === YT.PlayerState.PLAYING) {
+                                reviewEndedNotified = false;
                                 const reportedDuration = Number(event.target.getDuration?.()) || 0;
                                 if (reportedDuration > 0) durationSeconds = reportedDuration;
                                 if (pendingResumePosition !== null) {
@@ -1715,6 +1742,13 @@ render_header('บทเรียน', 'learn');
                                 return;
                             }
                             if (event.data === YT.PlayerState.PAUSED) {
+                                const pausedTime = Number(event.target.getCurrentTime?.()) || 0;
+                                if (allowSeek && pausedTime > 0.5) {
+                                    hasStartedPlayback = true;
+                                    pendingResumePosition = null;
+                                    explicitSeekTime = null;
+                                    tracker.syncPosition(pausedTime);
+                                }
                                 if (hasStartedPlayback) {
                                     if (!allowSeek && correctSeek(event.target)) {
                                         refreshDisplays();
