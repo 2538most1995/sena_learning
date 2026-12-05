@@ -139,9 +139,19 @@ function homepage_load_learning_data(bool $preview): array
 
     $courses = db()->query(
         "SELECT c.id, c.title, c.description, c.cover_url, c.category, c.access_mode, c.allow_retake,
-                (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
-                (SELECT COALESCE(SUM(l.video_duration_seconds), 0) FROM lessons l WHERE l.course_id = c.id) AS video_duration_seconds,
-                (SELECT COUNT(*) FROM questions q WHERE q.course_id = c.id) AS questions
+                (SELECT COUNT(*)
+                 FROM curriculum_items ci
+                 INNER JOIN lessons l ON l.id = ci.lesson_id
+                 WHERE ci.course_id = c.id AND ci.item_type = 'lesson') AS lessons,
+                (SELECT COALESCE(SUM(l.video_duration_seconds), 0)
+                 FROM curriculum_items ci
+                 INNER JOIN lessons l ON l.id = ci.lesson_id
+                 WHERE ci.course_id = c.id AND ci.item_type = 'lesson') AS video_duration_seconds,
+                (SELECT COUNT(*)
+                 FROM curriculum_items ci
+                 INNER JOIN quiz_set_questions qsq ON qsq.quiz_set_id = ci.quiz_set_id
+                 INNER JOIN questions q ON q.id = qsq.question_id
+                 WHERE ci.course_id = c.id AND ci.item_type = 'quiz_set') AS questions
          FROM courses c WHERE c.is_published = 1
          ORDER BY CASE c.title
              WHEN 'การพัฒนาที่ยั่งยืนในชีวิตประจำวัน' THEN 1

@@ -77,14 +77,20 @@ function admin_attempt_student_level(array $attempt): string
 
 function admin_attempt_audience_label(string $audience): string
 {
-    return $audience === 'student' ? 'นักศึกษา' : 'ประชาชน';
+    return match ($audience) {
+        'student' => 'นักศึกษา',
+        'google' => 'ประชาชน (Google)',
+        default => 'ประชาชน',
+    };
 }
 
 function admin_attempt_audience_class(string $audience): string
 {
-    return $audience === 'student'
-        ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-100'
-        : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100';
+    return match ($audience) {
+        'student' => 'bg-blue-50 text-blue-700 ring-1 ring-blue-100',
+        'google' => 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+        default => 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100',
+    };
 }
 
 function admin_attempt_filter_url(int $courseId, string $audience, array $filters = []): string
@@ -121,7 +127,7 @@ function admin_attempt_certificate_link(array $attempt): string
 
 $courseId = get_int('course_id');
 $audience = (string) ($_GET['audience'] ?? 'all');
-if (!in_array($audience, ['all', 'general', 'student'], true)) {
+if (!in_array($audience, ['all', 'general', 'google', 'student'], true)) {
     $audience = 'all';
 }
 $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100, 'UTF-8');
@@ -140,7 +146,8 @@ if (!in_array($certificateFilter, ['', 'issued', 'none'], true)) {
 $courseSummaryStmt = db()->query(
     'SELECT c.id, c.title, c.description, c.category, c.is_published,
             COUNT(a.id) AS attempt_count,
-            COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS general_count,
+            COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "") THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS general_count,
+            COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND u.google_id IS NOT NULL AND u.google_id <> "" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS google_count,
             COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "student" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS student_count,
             SUM(CASE WHEN a.status = "passed" THEN 1 ELSE 0 END) AS passed_count,
             SUM(CASE WHEN a.certificate_code IS NOT NULL AND a.certificate_code <> "" THEN 1 ELSE 0 END) AS certificate_count,
@@ -155,7 +162,7 @@ $courseSummaries = $courseSummaryStmt->fetchAll();
 
 $selectedCourse = null;
 $attempts = [];
-$audienceCounts = ['general' => 0, 'student' => 0];
+$audienceCounts = ['general' => 0, 'google' => 0, 'student' => 0];
 $studentGroups = [];
 $groupOptions = [];
 $levelOptions = [];
@@ -197,13 +204,17 @@ if ($courseId > 0) {
         if (!isset($levelOptions[$levelFilter])) {
             $levelFilter = '';
         }
-        if ($audience === 'general') {
+        if ($audience === 'general' || $audience === 'google') {
             $groupFilter = '';
             $levelFilter = '';
         }
 
         $countStmt = db()->prepare(
-            'SELECT COALESCE(u.user_type, "general") AS learner_type,
+            'SELECT CASE
+                        WHEN COALESCE(u.user_type, "general") = "student" THEN "student"
+                        WHEN u.google_id IS NOT NULL AND u.google_id <> "" THEN "google"
+                        ELSE "general"
+                    END AS learner_type,
                     COUNT(DISTINCT COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name))) AS learner_count
              FROM attempts a
              LEFT JOIN users u ON u.id = a.user_id
@@ -246,9 +257,12 @@ if ($courseId > 0) {
             )',
         ];
         $params = [$courseId];
-        if ($audience !== 'all') {
-            $where[] = 'COALESCE(u.user_type, "general") = ?';
-            $params[] = $audience;
+        if ($audience === 'student') {
+            $where[] = 'COALESCE(u.user_type, "general") = "student"';
+        } elseif ($audience === 'google') {
+            $where[] = 'COALESCE(u.user_type, "general") = "general" AND u.google_id IS NOT NULL AND u.google_id <> ""';
+        } elseif ($audience === 'general') {
+            $where[] = 'COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "")';
         }
         if ($search !== '') {
             $where[] = '(COALESCE(NULLIF(u.display_name, ""), a.learner_name) LIKE ?
@@ -276,7 +290,13 @@ if ($courseId > 0) {
         }
 
         $attemptStmt = db()->prepare(
-            'SELECT a.*, COALESCE(u.user_type, "general") AS user_type, u.display_name, u.email, u.student_id,
+            'SELECT a.*,
+                    CASE
+                        WHEN COALESCE(u.user_type, "general") = "student" THEN "student"
+                        WHEN u.google_id IS NOT NULL AND u.google_id <> "" THEN "google"
+                        ELSE "general"
+                    END AS learner_category,
+                    COALESCE(u.user_type, "general") AS user_type, u.display_name, u.email, u.student_id, u.google_id,
                     u.skr_group_code, u.skr_class_name, u.skr_district_name, u.skr_level, u.skr_level_name
              FROM attempts a
              LEFT JOIN users u ON u.id = a.user_id
@@ -321,11 +341,15 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
             <nav class="attempt-tabs" aria-label="กรองตามประเภทผู้เรียน">
                 <a class="<?= $audience === 'all' ? 'is-active' : '' ?>" href="<?= e(admin_attempt_filter_url($courseId, 'all', $activeFilters)) ?>" <?= $audience === 'all' ? 'aria-current="page"' : '' ?>>
                     <span>ทั้งหมด</span>
-                    <strong><?= (int) $audienceCounts['general'] + (int) $audienceCounts['student'] ?></strong>
+                    <strong><?= (int) $audienceCounts['general'] + (int) $audienceCounts['google'] + (int) $audienceCounts['student'] ?></strong>
                 </a>
                 <a class="<?= $audience === 'general' ? 'is-active' : '' ?>" href="<?= e(admin_attempt_filter_url($courseId, 'general', $activeFilters)) ?>" <?= $audience === 'general' ? 'aria-current="page"' : '' ?>>
                     <span>ประชาชน</span>
                     <strong><?= (int) $audienceCounts['general'] ?></strong>
+                </a>
+                <a class="<?= $audience === 'google' ? 'is-active' : '' ?>" href="<?= e(admin_attempt_filter_url($courseId, 'google', $activeFilters)) ?>" <?= $audience === 'google' ? 'aria-current="page"' : '' ?>>
+                    <span>Google</span>
+                    <strong><?= (int) $audienceCounts['google'] ?></strong>
                 </a>
                 <a class="<?= $audience === 'student' ? 'is-active' : '' ?>" href="<?= e(admin_attempt_filter_url($courseId, 'student', $activeFilters)) ?>" <?= $audience === 'student' ? 'aria-current="page"' : '' ?>>
                     <span>นักศึกษา</span>
@@ -344,6 +368,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                     <span class="attempt-course-desc"><?= e((string) $course['description']) ?></span>
                     <span class="attempt-course-metrics">
                         <span><b><?= (int) $course['general_count'] ?></b> ประชาชน</span>
+                        <span><b><?= (int) $course['google_count'] ?></b> Google</span>
                         <span><b><?= (int) $course['student_count'] ?></b> นักศึกษา</span>
                         <span><b><?= (int) $course['passed_count'] ?></b> ผ่าน</span>
                     </span>
@@ -370,7 +395,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                 <label for="attempt-search">ค้นหาผู้เรียน</label>
                 <input id="attempt-search" type="search" name="q" value="<?= e($search) ?>" placeholder="ชื่อ รหัส อีเมล หรือกลุ่มเรียน">
             </div>
-            <?php if ($audience !== 'general'): ?>
+            <?php if ($audience !== 'general' && $audience !== 'google'): ?>
                 <div class="attempt-filter-field">
                     <label for="attempt-group">กลุ่มเรียน</label>
                     <select id="attempt-group" name="group">
@@ -471,12 +496,12 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                     </div>
                 <?php endif; ?>
             </div>
-        <?php elseif ($audience === 'general'): ?>
+        <?php elseif ($audience === 'general' || $audience === 'google'): ?>
             <div class="attempt-group-panel">
                 <div class="attempt-group-header">
                     <div>
                         <span>ประเภทผู้เรียน</span>
-                        <h2>ประชาชนทั่วไป</h2>
+                        <h2><?= $audience === 'google' ? 'ประชาชน (เข้าสู่ระบบด้วย Google)' : 'ประชาชนทั่วไป' ?></h2>
                     </div>
                     <strong><?= count($attempts) ?> คน</strong>
                 </div>
@@ -538,7 +563,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                         </thead>
                         <tbody>
                             <?php foreach ($attempts as $attempt): ?>
-                                <?php $attemptAudience = (string) ($attempt['user_type'] ?? 'general'); ?>
+                                <?php $attemptAudience = (string) ($attempt['learner_category'] ?? $attempt['user_type'] ?? 'general'); ?>
                                 <tr>
                                     <td class="attempt-name-cell"><?= e(admin_attempt_learner_name($attempt)) ?><?= admin_attempt_review_link($attempt) ?></td>
                                     <td><span class="rounded-md px-2 py-1 text-xs font-bold <?= admin_attempt_audience_class($attemptAudience) ?>"><?= e(admin_attempt_audience_label($attemptAudience)) ?></span></td>

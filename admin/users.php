@@ -64,7 +64,7 @@ $groupFilter = trim((string) ($_GET['group'] ?? ''));
 $levelFilter = trim((string) ($_GET['level'] ?? ''));
 $progressFilter = trim((string) ($_GET['progress'] ?? ''));
 $viewUserId = get_int('view_user');
-if (!in_array($type, ['', 'general', 'student'], true)) {
+if (!in_array($type, ['', 'general', 'google', 'student'], true)) {
     $type = '';
 }
 if (!in_array($progressFilter, ['', 'started', 'passed', 'certificate', 'not_started'], true)) {
@@ -106,7 +106,7 @@ if (!isset($groupOptions[$groupFilter])) {
 if (!isset($levelOptions[$levelFilter])) {
     $levelFilter = '';
 }
-if ($type === 'general') {
+if ($type === 'general' || $type === 'google') {
     $groupFilter = '';
     $levelFilter = '';
 }
@@ -119,9 +119,12 @@ if ($search !== '') {
     $like = '%' . $search . '%';
     $params = array_fill(0, 7, $like);
 }
-if ($type !== '') {
-    $conditions[] = 'u.user_type = ?';
-    $params[] = $type;
+if ($type === 'student') {
+    $conditions[] = 'u.user_type = "student"';
+} elseif ($type === 'google') {
+    $conditions[] = 'u.user_type = "general" AND u.google_id IS NOT NULL AND u.google_id <> ""';
+} elseif ($type === 'general') {
+    $conditions[] = 'u.user_type = "general" AND (u.google_id IS NULL OR u.google_id = "")';
 }
 if ($groupFilter !== '') {
     $conditions[] = 'COALESCE(NULLIF(TRIM(u.skr_class_name), ""), NULLIF(TRIM(u.skr_group_code), "")) = ?';
@@ -176,6 +179,36 @@ function admin_users_url(array $params = []): string
     }
 
     return 'users.php' . ($query ? '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) : '');
+}
+
+function admin_user_account_type(array $user): string
+{
+    if (($user['user_type'] ?? '') === 'student') {
+        return 'student';
+    }
+    if (!empty($user['google_id'])) {
+        return 'google';
+    }
+
+    return 'general';
+}
+
+function admin_user_account_type_label(array $user): string
+{
+    return match (admin_user_account_type($user)) {
+        'student' => 'นักศึกษา ศกร.',
+        'google' => 'ประชาชน (Google)',
+        default => 'ประชาชนทั่วไป',
+    };
+}
+
+function admin_user_account_type_class(array $user): string
+{
+    return match (admin_user_account_type($user)) {
+        'student' => 'bg-blue-100 text-blue-700',
+        'google' => 'bg-amber-100 text-amber-800',
+        default => 'bg-emerald-100 text-emerald-700',
+    };
 }
 
 function admin_user_progress_status_label(string $status): string
@@ -354,8 +387,9 @@ render_header('จัดการผู้ใช้', 'admin');
             <label for="user-type">ประเภท</label>
             <select id="user-type" name="type">
                 <option value="">ทุกประเภท</option>
-                <option value="general" <?= $type === 'general' ? 'selected' : '' ?>>ประชาชนทั่วไป</option>
                 <option value="student" <?= $type === 'student' ? 'selected' : '' ?>>นักศึกษา ศกร.</option>
+                <option value="google" <?= $type === 'google' ? 'selected' : '' ?>>ประชาชน (Google)</option>
+                <option value="general" <?= $type === 'general' ? 'selected' : '' ?>>ประชาชนทั่วไป (อีเมล/ทั่วไป)</option>
             </select>
         </div>
         <div class="attempt-filter-field">
@@ -401,7 +435,7 @@ render_header('จัดการผู้ใช้', 'admin');
                     <span class="admin-user-detail-kicker">ประวัติการเรียนรายบุคคล</span>
                     <h2 id="learner-detail-heading"><?= e((string) $selectedUser['display_name']) ?></h2>
                     <p>
-                        <?= $selectedUser['user_type'] === 'student' ? 'นักศึกษา ศกร.' : 'ประชาชนทั่วไป' ?>
+                        <?= e(admin_user_account_type_label($selectedUser)) ?>
                         <?php if (!empty($selectedUser['student_id'])): ?> · รหัส <?= e((string) $selectedUser['student_id']) ?><?php endif; ?>
                         <?php if (!empty($selectedUser['email'])): ?> · <?= e((string) $selectedUser['email']) ?><?php endif; ?>
                     </p>
@@ -473,7 +507,7 @@ render_header('จัดการผู้ใช้', 'admin');
                             </form>
                         </td>
                         <td>
-                            <span class="rounded-full px-2.5 py-1 text-xs font-bold <?= $user['user_type'] === 'student' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700' ?>"><?= $user['user_type'] === 'student' ? 'นักศึกษา ศกร.' : 'ประชาชนทั่วไป' ?></span>
+                            <span class="rounded-full px-2.5 py-1 text-xs font-bold <?= e(admin_user_account_type_class($user)) ?>"><?= e(admin_user_account_type_label($user)) ?></span>
                             <?php if (!empty($user['email']) || !empty($user['username'])): ?><span class="admin-user-account-line"><?= e((string) ($user['email'] ?? $user['username'])) ?></span><?php endif; ?>
                             <?php if ($user['role'] === 'admin'): ?><span class="admin-user-account-line">ผู้ดูแลเว็บไซต์</span><?php endif; ?>
                             <?php if ($user['role'] === 'tambon_admin'): ?><span class="admin-user-account-line"><?= e('ผู้ดูแลตำบล · ' . ($tambonAreas[(int) $user['tambon_id']] ?? 'ยังไม่ระบุพื้นที่')) ?></span><?php endif; ?>

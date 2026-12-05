@@ -170,6 +170,10 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                                     <span class="mt-1.5 inline-block rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-700">
                                         🎓 นักศึกษา ศกร.<?= !empty($currentUser['student_id']) ? ' (' . e((string) $currentUser['student_id']) . ')' : '' ?>
                                     </span>
+                                <?php elseif (!empty($currentUser['google_id'])): ?>
+                                    <span class="mt-1.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                                        ประชาชน (Google)
+                                    </span>
                                 <?php else: ?>
                                     <span class="mt-1.5 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
                                         ประชาชนทั่วไป
