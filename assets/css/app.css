@@ -8271,3 +8271,494 @@ body.has-quiz-picker {
         text-align: center;
     }
 }
+
+/* ---------- Enhanced video player controls & session resume status ---------- */
+.learner-content-card [data-youtube-lesson].locked-youtube-player {
+    aspect-ratio: auto;
+    background: #05070a;
+    border-radius: 16px;
+    box-shadow: 0 25px 50px -12px rgba(15, 32, 51, 0.25);
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 20px;
+    overflow: hidden;
+    width: 100%;
+}
+
+.locked-youtube-stage {
+    aspect-ratio: 16 / 9;
+    background: #000000;
+    position: relative;
+    width: 100%;
+}
+
+.learner-content-card [data-youtube-lesson].locked-youtube-player .locked-youtube-stage iframe {
+    border: 0;
+    display: block;
+    height: 100%;
+    width: 100%;
+}
+
+[data-youtube-lesson].locked-youtube-player.is-viewport-fullscreen .locked-youtube-stage,
+[data-youtube-lesson].locked-youtube-player:fullscreen .locked-youtube-stage,
+.learner-content-card [data-youtube-lesson].locked-youtube-player:fullscreen .locked-youtube-stage,
+[data-youtube-lesson].locked-youtube-player:-webkit-full-screen .locked-youtube-stage,
+.learner-content-card [data-youtube-lesson].locked-youtube-player:-webkit-full-screen .locked-youtube-stage {
+    aspect-ratio: auto !important;
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+}
+
+[data-youtube-lesson].locked-youtube-player.is-viewport-fullscreen .locked-youtube-stage iframe,
+[data-youtube-lesson].locked-youtube-player:fullscreen .locked-youtube-stage iframe,
+.learner-content-card [data-youtube-lesson].locked-youtube-player:fullscreen .locked-youtube-stage iframe,
+[data-youtube-lesson].locked-youtube-player:-webkit-full-screen .locked-youtube-stage iframe,
+.learner-content-card [data-youtube-lesson].locked-youtube-player:-webkit-full-screen .locked-youtube-stage iframe {
+    flex: none !important;
+    height: 100% !important;
+    width: 100% !important;
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+    [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen .locked-youtube-stage,
+    [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:fullscreen .locked-youtube-stage,
+    .learner-content-card [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:fullscreen .locked-youtube-stage,
+    [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:-webkit-full-screen .locked-youtube-stage,
+    .learner-content-card [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:-webkit-full-screen .locked-youtube-stage {
+        flex: 1 1 auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        width: 100% !important;
+    }
+
+    [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen .locked-youtube-stage iframe,
+    [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:fullscreen .locked-youtube-stage iframe,
+    .learner-content-card [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:fullscreen .locked-youtube-stage iframe,
+    [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:-webkit-full-screen .locked-youtube-stage iframe,
+    .learner-content-card [data-youtube-lesson].locked-youtube-player.is-landscape-fullscreen:-webkit-full-screen .locked-youtube-stage iframe {
+        height: 100% !important;
+        width: 100% !important;
+    }
+}
+
+.locked-video-controls {
+    align-items: center;
+    background: linear-gradient(180deg, #0b1627 0%, #0f172a 100%);
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    display: grid;
+    flex-shrink: 0;
+    gap: 10px;
+    grid-template-columns: auto auto minmax(120px, 1fr) auto auto auto;
+    min-height: 60px;
+    padding: 10px 14px;
+}
+
+.locked-video-btn {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    color: #f8fafc;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 0.78rem;
+    font-weight: 800;
+    gap: 6px;
+    justify-content: center;
+    line-height: 1.2;
+    min-height: 38px;
+    padding: 8px 12px;
+    transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+    white-space: nowrap;
+}
+
+.locked-video-btn:hover {
+    background: rgba(20, 184, 166, 0.24);
+    border-color: rgba(94, 234, 212, 0.45);
+}
+
+.locked-video-btn:focus-visible {
+    outline: 2px solid #5eead4;
+    outline-offset: 2px;
+}
+
+.locked-video-btn.is-primary {
+    background: linear-gradient(135deg, #0f766e, #10b981);
+    border-color: rgba(167, 243, 208, 0.35);
+    box-shadow: 0 6px 14px rgba(16, 185, 129, 0.25);
+    min-width: 78px;
+}
+
+.locked-video-btn.is-primary:hover {
+    background: linear-gradient(135deg, #0d9488, #10b981);
+    border-color: rgba(167, 243, 208, 0.65);
+}
+
+.locked-video-btn.is-icon-only {
+    min-width: 38px;
+    padding: 8px;
+}
+
+.locked-video-icon {
+    fill: none;
+    flex-shrink: 0;
+    height: 16px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+    width: 16px;
+}
+
+.locked-video-icon[hidden] {
+    display: none;
+}
+
+.locked-video-scrubber {
+    align-items: center;
+    cursor: pointer;
+    display: flex;
+    height: 28px;
+    position: relative;
+    touch-action: none;
+    user-select: none;
+}
+
+.locked-video-scrubber:focus-visible {
+    outline: 2px solid #5eead4;
+    outline-offset: 2px;
+    border-radius: 999px;
+}
+
+.locked-video-track {
+    background: rgba(148, 163, 184, 0.26);
+    border-radius: 999px;
+    height: 8px;
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+}
+
+.locked-video-watched,
+.locked-video-progress-fill {
+    border-radius: 999px;
+    bottom: 0;
+    left: 0;
+    position: absolute;
+    top: 0;
+    transition: width 160ms linear;
+}
+
+.locked-video-watched {
+    background: rgba(94, 234, 212, 0.35);
+    width: 0;
+}
+
+.locked-video-progress-fill {
+    background: linear-gradient(90deg, #14b8a6, #34d399);
+    width: 0;
+}
+
+.locked-video-thumb {
+    background: #ffffff;
+    border: 2.5px solid #14b8a6;
+    border-radius: 999px;
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.25), 0 2px 6px rgba(0, 0, 0, 0.4);
+    height: 14px;
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    transition: left 160ms linear, transform 120ms ease;
+    width: 14px;
+}
+
+.locked-video-scrubber:hover .locked-video-thumb,
+.locked-video-scrubber.is-dragging .locked-video-thumb {
+    transform: translate(-50%, -50%) scale(1.2);
+}
+
+.locked-video-scrubber.is-dragging .locked-video-progress-fill,
+.locked-video-scrubber.is-dragging .locked-video-thumb {
+    transition: none;
+}
+
+.locked-video-time {
+    align-items: baseline;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 9px;
+    color: #94a3b8;
+    display: inline-flex;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    gap: 4px;
+    line-height: 1.2;
+    padding: 7px 10px;
+    white-space: nowrap;
+}
+
+.locked-video-time b {
+    color: #5eead4;
+    font-weight: 900;
+}
+
+.locked-video-time i {
+    font-style: normal;
+    opacity: 0.55;
+}
+
+.locked-video-time span {
+    color: #cbd5e1;
+}
+
+/* Enhanced learner video status box */
+.learner-video-note {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 18px;
+    transition: background 180ms ease, border-color 180ms ease;
+}
+
+.learner-video-note.is-completed {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+.learner-video-note.is-warning {
+    background: #fef3c7;
+    border-color: #f59e0b;
+    color: #92400e;
+}
+
+.learner-video-note.is-expired {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #b91c1c;
+}
+
+.learner-video-note-head {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+}
+
+.learner-video-note-title-group {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.learner-video-note-title-group strong {
+    color: inherit;
+    font-size: 0.92rem;
+    font-weight: 800;
+    line-height: 1.4;
+}
+
+.learner-video-resume-badge {
+    background: #ccfbf1;
+    border: 1px solid #99f6e4;
+    border-radius: 999px;
+    color: #0f766e !important;
+    display: inline-flex;
+    font-size: 0.72rem !important;
+    font-weight: 800 !important;
+    line-height: 1.3 !important;
+    padding: 3px 10px;
+}
+
+.learner-video-resume-badge[hidden] {
+    display: none;
+}
+
+.learner-video-elapsed-pill {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(217, 119, 6, 0.25);
+    border-radius: 999px;
+    color: #92400e;
+    display: inline-flex;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    gap: 5px;
+    padding: 5px 10px 5px 12px;
+    white-space: nowrap;
+}
+
+.learner-video-note.is-completed .learner-video-elapsed-pill {
+    border-color: rgba(16, 185, 129, 0.3);
+    color: #065f46;
+}
+
+.learner-video-note.is-expired .learner-video-elapsed-pill {
+    border-color: rgba(220, 38, 38, 0.25);
+    color: #b91c1c;
+}
+
+.learner-video-elapsed-pill svg {
+    fill: none;
+    height: 15px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+    width: 15px;
+}
+
+.learner-video-elapsed-pill > span {
+    color: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.learner-video-elapsed-pill strong {
+    color: #0f766e;
+    font-size: 0.84rem;
+    font-weight: 900;
+    line-height: 1.2;
+}
+
+.learner-video-note.is-expired .learner-video-elapsed-pill strong {
+    color: #b91c1c;
+}
+
+.learner-video-elapsed-pill i {
+    font-style: normal;
+    opacity: 0.5;
+}
+
+.learner-video-elapsed-pill em {
+    background: #fef3c7;
+    border-radius: 999px;
+    color: #92400e;
+    font-size: 0.72rem;
+    font-style: normal;
+    font-weight: 800;
+    margin-left: 3px;
+    padding: 2px 8px;
+}
+
+.learner-video-note.is-completed .learner-video-elapsed-pill em {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.learner-video-note.is-expired .learner-video-elapsed-pill em {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.learner-video-note-bar {
+    background: rgba(217, 119, 6, 0.14);
+    border-radius: 999px;
+    height: 6px;
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+}
+
+.learner-video-note.is-completed .learner-video-note-bar {
+    background: rgba(16, 185, 129, 0.16);
+}
+
+.learner-video-note-bar-watched,
+.learner-video-note-bar-fill {
+    border-radius: 999px;
+    bottom: 0;
+    left: 0;
+    position: absolute;
+    top: 0;
+    transition: width 200ms linear;
+}
+
+.learner-video-note-bar-watched {
+    background: rgba(20, 184, 166, 0.34);
+    width: 0;
+}
+
+.learner-video-note-bar-fill {
+    background: linear-gradient(90deg, #0f766e, #10b981);
+    width: 0;
+}
+
+.learner-video-note-sub {
+    color: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    line-height: 1.55;
+    margin: 0;
+    opacity: 0.9;
+}
+
+@media (max-width: 640px) {
+    .locked-video-controls {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 6px;
+        padding: 10px 10px 12px;
+    }
+
+    .locked-video-scrubber {
+        flex: 1 0 100%;
+        order: -2;
+        width: 100%;
+    }
+
+    .locked-video-time {
+        flex: 1 0 100%;
+        justify-content: center;
+        order: -1;
+        padding: 5px 10px;
+    }
+
+    .locked-video-btn {
+        font-size: 0.72rem;
+        gap: 4px;
+        min-height: 36px;
+        padding: 7px 9px;
+    }
+
+    .locked-video-btn.is-primary {
+        min-width: 64px;
+    }
+
+    .locked-video-btn[data-video-mute] {
+        margin-left: auto;
+    }
+
+    .locked-video-btn [data-video-fullscreen-label] {
+        display: none;
+    }
+
+    .locked-video-btn[data-youtube-fullscreen],
+    .locked-video-btn[data-video-fullscreen] {
+        min-width: 36px;
+        padding: 7px 8px;
+    }
+
+    .learner-video-note {
+        padding: 14px;
+    }
+
+    .learner-video-elapsed-pill {
+        width: 100%;
+        justify-content: center;
+    }
+}

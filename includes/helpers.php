@@ -1416,27 +1416,188 @@ function video_watch_session_key(int $attemptId, int $lessonId): string
     return $attemptId . ':' . $lessonId;
 }
 
+function video_watch_session_ttl(): int
+{
+    $configured = (int) ini_get('session.gc_maxlifetime');
+    return $configured >= 60 ? $configured : 1440;
+}
+
+function video_watch_session_is_expired(array $watchSession, ?float $now = null): bool
+{
+    $timestamp = $now ?? microtime(true);
+    $lastActive = (float) ($watchSession['updated_at'] ?? $watchSession['last_synced_at'] ?? $watchSession['started_at_precise'] ?? $watchSession['started_at'] ?? 0);
+    if ($lastActive <= 0.0) {
+        return true;
+    }
+
+    return ($timestamp - $lastActive) > (float) video_watch_session_ttl();
+}
+
+function normalize_video_seconds(float $value): float
+{
+    if (!is_finite($value) || $value < 0.0) {
+        return 0.0;
+    }
+
+    return round($value, 2);
+}
+
 function start_video_watch_session(int $attemptId, int $lessonId, int $requiredDurationSeconds = 0): string
+{
+    return (string) video_watch_session_state($attemptId, $lessonId, $requiredDurationSeconds)['token'];
+}
+
+function video_watch_session_state(int $attemptId, int $lessonId, int $requiredDurationSeconds = 0): array
 {
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
 
+    $now = microtime(true);
     $key = video_watch_session_key($attemptId, $lessonId);
-    if (!isset($_SESSION['video_watch_sessions'][$key]) || !is_array($_SESSION['video_watch_sessions'][$key])) {
+    $existing = $_SESSION['video_watch_sessions'][$key] ?? null;
+
+    if (!is_array($existing) || video_watch_session_is_expired($existing, $now)) {
         $_SESSION['video_watch_sessions'][$key] = [
             'token' => generate_token(16),
-            'started_at' => time(),
-            'required_duration_seconds' => $requiredDurationSeconds,
+            'started_at' => (int) floor($now),
+            'started_at_precise' => $now,
+            'updated_at' => $now,
+            'last_synced_at' => $now,
+            'required_duration_seconds' => max(0, $requiredDurationSeconds),
+            'duration_seconds' => (float) max(0, $requiredDurationSeconds),
+            'current_position' => 0.0,
+            'max_position' => 0.0,
+            'watched_seconds' => 0.0,
         ];
     } else {
-        $_SESSION['video_watch_sessions'][$key]['required_duration_seconds'] = max(
-            (int) ($_SESSION['video_watch_sessions'][$key]['required_duration_seconds'] ?? 0),
-            $requiredDurationSeconds
+        $existing['required_duration_seconds'] = max(
+            (int) ($existing['required_duration_seconds'] ?? 0),
+            max(0, $requiredDurationSeconds)
         );
+        $existing['duration_seconds'] = max(
+            (float) ($existing['duration_seconds'] ?? 0.0),
+            (float) $existing['required_duration_seconds']
+        );
+        $existing['started_at_precise'] = (float) ($existing['started_at_precise'] ?? ($existing['started_at'] ?? $now));
+        $existing['updated_at'] = $now;
+        $existing['last_synced_at'] = $now;
+        $existing['current_position'] = normalize_video_seconds((float) ($existing['current_position'] ?? 0.0));
+        $existing['max_position'] = max(
+            $existing['current_position'],
+            normalize_video_seconds((float) ($existing['max_position'] ?? 0.0))
+        );
+        $existing['watched_seconds'] = normalize_video_seconds((float) ($existing['watched_seconds'] ?? 0.0));
+        $_SESSION['video_watch_sessions'][$key] = $existing;
     }
 
-    return (string) $_SESSION['video_watch_sessions'][$key]['token'];
+    $session = $_SESSION['video_watch_sessions'][$key];
+
+    return [
+        'token' => (string) $session['token'],
+        'current_position' => normalize_video_seconds((float) ($session['current_position'] ?? 0.0)),
+        'max_position' => normalize_video_seconds((float) ($session['max_position'] ?? 0.0)),
+        'watched_seconds' => normalize_video_seconds((float) ($session['watched_seconds'] ?? 0.0)),
+        'duration_seconds' => normalize_video_seconds((float) ($session['duration_seconds'] ?? 0.0)),
+        'ttl_seconds' => video_watch_session_ttl(),
+    ];
+}
+
+function update_video_watch_progress(
+    array $attempt,
+    array $lesson,
+    string $watchToken,
+    float $currentPosition,
+    float $maxPosition,
+    float $watchedSeconds,
+    float $durationSeconds = 0.0
+): array {
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+
+    $attemptId = (int) $attempt['id'];
+    $lessonId = (int) $lesson['id'];
+    $key = video_watch_session_key($attemptId, $lessonId);
+    $now = microtime(true);
+    $watchSession = $_SESSION['video_watch_sessions'][$key] ?? null;
+
+    if (
+        !is_array($watchSession)
+        || video_watch_session_is_expired($watchSession, $now)
+        || $watchToken === ''
+        || !hash_equals((string) ($watchSession['token'] ?? ''), $watchToken)
+    ) {
+        unset($_SESSION['video_watch_sessions'][$key]);
+        throw new RuntimeException('เซสชันการรับชมหมดอายุแล้ว กรุณารีเฟรชหน้าเพื่อเริ่มรับชมใหม่', 409);
+    }
+
+    $postedCurrent = normalize_video_seconds($currentPosition);
+    $postedMax = max($postedCurrent, normalize_video_seconds($maxPosition));
+    $postedWatched = normalize_video_seconds($watchedSeconds);
+    $postedDuration = normalize_video_seconds($durationSeconds);
+
+    $serverDuration = max(
+        (int) ($lesson['video_duration_seconds'] ?? 0),
+        (int) ($watchSession['required_duration_seconds'] ?? 0)
+    );
+    $knownDuration = max((float) $serverDuration, (float) ($watchSession['duration_seconds'] ?? 0.0));
+    if ($postedDuration >= 1.0) {
+        $knownDuration = $serverDuration > 0
+            ? min((float) $serverDuration, $postedDuration)
+            : max($knownDuration, $postedDuration);
+    }
+
+    $prevMax = normalize_video_seconds((float) ($watchSession['max_position'] ?? 0.0));
+    $prevWatched = normalize_video_seconds((float) ($watchSession['watched_seconds'] ?? 0.0));
+    $allowSeek = (int) ($lesson['allow_seek'] ?? 1) === 1;
+
+    if ($allowSeek) {
+        $nextCurrent = $knownDuration > 0.0 ? min($postedCurrent, $knownDuration) : $postedCurrent;
+        $nextMax = max($prevMax, $postedMax, $nextCurrent);
+        $nextWatched = max($prevWatched, $postedWatched);
+        if ($knownDuration > 0.0) {
+            $nextMax = min($nextMax, $knownDuration);
+            $nextWatched = min($nextWatched, $knownDuration);
+        }
+    } else {
+        $startedAt = (float) ($watchSession['started_at_precise'] ?? (float) ($watchSession['started_at'] ?? $now));
+        $lastSyncedAt = (float) ($watchSession['last_synced_at'] ?? $startedAt);
+        $elapsedSinceStart = max(0.0, $now - $startedAt);
+        $elapsedSinceSync = max(0.0, $now - $lastSyncedAt);
+
+        $deltaBudget = ($elapsedSinceSync * 1.35) + 3.0;
+        $totalBudget = ($elapsedSinceStart * 1.25) + 5.0;
+
+        $nextMax = max($prevMax, min($postedMax, $prevMax + $deltaBudget, $totalBudget));
+        $nextWatched = max($prevWatched, min($postedWatched, $prevWatched + $deltaBudget, $totalBudget));
+        if ($knownDuration > 0.0) {
+            $nextMax = min($nextMax, $knownDuration);
+            $nextWatched = min($nextWatched, $knownDuration);
+        }
+        $nextCurrent = max(0.0, min($postedCurrent, $nextMax));
+    }
+
+    if ($knownDuration > 3.0 && $nextCurrent >= ($knownDuration - 1.5)) {
+        $nextCurrent = max(0.0, $knownDuration - 2.0);
+    }
+
+    $watchSession['current_position'] = normalize_video_seconds($nextCurrent);
+    $watchSession['max_position'] = normalize_video_seconds($nextMax);
+    $watchSession['watched_seconds'] = normalize_video_seconds($nextWatched);
+    $watchSession['duration_seconds'] = normalize_video_seconds($knownDuration);
+    $watchSession['updated_at'] = $now;
+    $watchSession['last_synced_at'] = $now;
+    $_SESSION['video_watch_sessions'][$key] = $watchSession;
+
+    return [
+        'token' => (string) $watchSession['token'],
+        'current_position' => $watchSession['current_position'],
+        'max_position' => $watchSession['max_position'],
+        'watched_seconds' => $watchSession['watched_seconds'],
+        'duration_seconds' => $watchSession['duration_seconds'],
+        'ttl_seconds' => video_watch_session_ttl(),
+    ];
 }
 
 function forget_video_watch_session(int $attemptId, int $lessonId): void
@@ -1464,20 +1625,30 @@ function require_video_completion_evidence(array $attempt, array $lesson): void
     if (!is_array($watchSession) || !hash_equals((string) ($watchSession['token'] ?? ''), (string) post('watch_token'))) {
         throw new RuntimeException('กรุณาเปิดบทเรียนวิดีโอจากหน้าเรียนก่อน');
     }
+    if (video_watch_session_is_expired($watchSession)) {
+        unset($_SESSION['video_watch_sessions'][$key]);
+        throw new RuntimeException('เซสชันการรับชมหมดอายุแล้ว กรุณารีเฟรชหน้าเพื่อเริ่มรับชมใหม่');
+    }
 
     $serverDuration = max((int) ($lesson['video_duration_seconds'] ?? 0), (int) ($watchSession['required_duration_seconds'] ?? 0));
     $postedDuration = max(0.0, (float) post('duration_seconds', 0));
     if ($serverDuration > 0) {
         $duration = $postedDuration >= 5.0 ? min((float) $serverDuration, $postedDuration) : (float) $serverDuration;
     } else {
-        $duration = $postedDuration;
+        $duration = max($postedDuration, (float) ($watchSession['duration_seconds'] ?? 0.0));
     }
     if ($duration <= 0.0) {
         return;
     }
 
-    $watchedSeconds = max(0.0, (float) post('watched_seconds', 0));
-    $maxPosition = max(0.0, (float) post('max_position', 0));
+    $watchedSeconds = max(
+        normalize_video_seconds((float) post('watched_seconds', 0)),
+        normalize_video_seconds((float) ($watchSession['watched_seconds'] ?? 0.0))
+    );
+    $maxPosition = max(
+        normalize_video_seconds((float) post('max_position', 0)),
+        normalize_video_seconds((float) ($watchSession['max_position'] ?? 0.0))
+    );
     $startedAt = (int) ($watchSession['started_at'] ?? time());
     $elapsedSeconds = max(0, time() - $startedAt);
     $requiredSeconds = max(1.0, $duration * 0.85);
@@ -3058,7 +3229,7 @@ function login_user(array $user): void
         session_start();
     }
     session_regenerate_id(true);
-    unset($_SESSION['admin_user_id'], $_SESSION['admin_ok']);
+    unset($_SESSION['admin_user_id'], $_SESSION['admin_ok'], $_SESSION['video_watch_sessions']);
     $_SESSION['user_id'] = (int) $user['id'];
     db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')
         ->execute([(int) $user['id']]);
@@ -3138,7 +3309,7 @@ function logout_user(): void
     unset(
         $_SESSION['user_id'], $_SESSION['admin_user_id'], $_SESSION['admin_ok'],
         $_SESSION['last_attempt_id'], $_SESSION['last_attempt_token'], $_SESSION['login_admin_requested'],
-        $_SESSION['csrf_token']
+        $_SESSION['csrf_token'], $_SESSION['video_watch_sessions']
     );
     session_regenerate_id(true);
 }

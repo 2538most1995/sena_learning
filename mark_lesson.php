@@ -33,6 +33,28 @@ try {
         throw new RuntimeException('กรุณาเรียนรายการก่อนหน้าให้ครบก่อน');
     }
 
+    $action = (string) post('action', 'complete');
+    if ($action === 'sync_progress') {
+        if (!lesson_requires_video_completion($lesson)) {
+            echo json_encode(['ok' => true, 'ignored' => true], JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+        $progress = update_video_watch_progress(
+            $attempt,
+            $lesson,
+            (string) post('watch_token', ''),
+            (float) post('current_position', 0),
+            (float) post('max_position', 0),
+            (float) post('watched_seconds', 0),
+            (float) post('duration_seconds', 0)
+        );
+        echo json_encode([
+            'ok' => true,
+            'progress' => $progress,
+        ], JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     if (lesson_requires_video_completion($lesson)) {
         require_video_completion_evidence($attempt, $lesson);
     }
@@ -63,6 +85,11 @@ try {
         'next_url' => $nextUrl,
     ], JSON_UNESCAPED_SLASHES);
 } catch (Throwable $exception) {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+    $statusCode = (int) $exception->getCode() === 409 ? 409 : 400;
+    http_response_code($statusCode);
+    echo json_encode([
+        'ok' => false,
+        'expired' => $statusCode === 409,
+        'message' => $exception->getMessage(),
+    ], JSON_UNESCAPED_UNICODE);
 }

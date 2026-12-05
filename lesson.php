@@ -70,13 +70,74 @@ $progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed']
 $selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
 $isDriveLesson = $selected ? lesson_is_google_drive($selected) : false;
 $isReviewingDrive = ($selected['content_type'] ?? '') === 'google_drive' && $requestedItemId === (int) $selected['id'];
+$videoWatchState = null;
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
-    $videoWatchToken = start_video_watch_session(
+    $videoWatchState = video_watch_session_state(
         (int) $attempt['id'],
         (int) $selected['lesson_id'],
         (int) ($selected['video_duration_seconds'] ?? 0)
     );
+    $videoWatchToken = (string) $videoWatchState['token'];
+}
+
+function format_media_clock(float $seconds): string
+{
+    $value = max(0, (int) floor($seconds));
+    $hours = intdiv($value, 3600);
+    $minutes = intdiv($value % 3600, 60);
+    $remaining = $value % 60;
+    if ($hours > 0) {
+        return $hours . ':' . str_pad((string) $minutes, 2, '0', STR_PAD_LEFT) . ':' . str_pad((string) $remaining, 2, '0', STR_PAD_LEFT);
+    }
+
+    return $minutes . ':' . str_pad((string) $remaining, 2, '0', STR_PAD_LEFT);
+}
+
+function render_locked_video_controls(array $watchState, bool $isYoutube): void
+{
+    $current = max(0.0, (float) ($watchState['current_position'] ?? 0.0));
+    $maxPos = max($current, (float) ($watchState['max_position'] ?? 0.0));
+    $duration = max(0.0, (float) ($watchState['duration_seconds'] ?? 0.0));
+    $curPct = $duration > 0.0 ? round(min(100.0, max(0.0, ($current / $duration) * 100.0)), 2) : 0.0;
+    $watchedPct = $duration > 0.0 ? round(min(100.0, max(0.0, ($maxPos / $duration) * 100.0)), 2) : 0.0;
+    $curClock = format_media_clock($current);
+    $durClock = $duration > 0.0 ? format_media_clock($duration) : '0:00';
+    $fsAttr = $isYoutube ? 'data-youtube-fullscreen' : 'data-video-fullscreen';
+    ?>
+    <div class="locked-video-controls" data-locked-video-controls>
+        <button type="button" class="locked-video-btn is-primary" data-video-toggle aria-label="เล่นหรือพักวิดีโอ">
+            <svg class="locked-video-icon" data-icon-play viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/></svg>
+            <svg class="locked-video-icon" data-icon-pause viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6.5" y="5.5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5.5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>
+            <span data-video-toggle-label>เล่น</span>
+        </button>
+        <button type="button" class="locked-video-btn" data-video-rewind aria-label="ย้อนกลับ 10 วินาที" title="ย้อนกลับ 10 วินาที">
+            <svg class="locked-video-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>-10 วิ</span>
+        </button>
+        <div class="locked-video-scrubber" data-video-scrubber role="slider" tabindex="0" aria-label="ตำแหน่งเวลาวิดีโอ (ย้อนดูช่วงที่ดูแล้วได้)" aria-valuemin="0" aria-valuemax="<?= (int) ceil($duration) ?>" aria-valuenow="<?= (int) floor($current) ?>" aria-valuetext="<?= e($curClock . ' จาก ' . $durClock) ?>">
+            <div class="locked-video-track">
+                <span class="locked-video-watched" data-video-watched style="width: <?= $watchedPct ?>%"></span>
+                <span class="locked-video-progress-fill" data-video-progress style="width: <?= $curPct ?>%"></span>
+            </div>
+            <span class="locked-video-thumb" data-video-thumb style="left: <?= $curPct ?>%"></span>
+        </div>
+        <div class="locked-video-time" data-video-time>
+            <b data-video-current><?= e($curClock) ?></b>
+            <i>/</i>
+            <span data-video-total><?= e($durClock) ?></span>
+        </div>
+        <button type="button" class="locked-video-btn is-icon-only" data-video-mute aria-label="เปิดหรือปิดเสียง" title="เปิดหรือปิดเสียง">
+            <svg class="locked-video-icon" data-icon-vol-on viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+            <svg class="locked-video-icon" data-icon-vol-off viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+        </button>
+        <button type="button" class="locked-video-btn" <?= $fsAttr ?> aria-label="ขยายวิดีโอเต็มจอ" title="เต็มจอ">
+            <svg class="locked-video-icon" data-icon-fs-enter viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+            <svg class="locked-video-icon" data-icon-fs-exit viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
+            <span data-video-fullscreen-label>เต็มจอ</span>
+        </button>
+    </div>
+    <?php
 }
 
 function lesson_icon(string $icon): string
@@ -289,6 +350,13 @@ render_header('บทเรียน', 'learn');
                         <?php $youtubeEmbedUrl = youtube_embed_url($selected['content']); ?>
                         <?php $drivePreviewUrl = $youtubeEmbedUrl === null ? google_drive_preview_url((string) $selected['content']) : null; ?>
                         <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1; ?>
+                        <?php
+                        $watchDataAttrs = ' data-watch-token="' . e($videoWatchToken) . '"'
+                            . ' data-resume-position="' . e(number_format((float) ($videoWatchState['current_position'] ?? 0.0), 2, '.', '')) . '"'
+                            . ' data-max-position="' . e(number_format((float) ($videoWatchState['max_position'] ?? 0.0), 2, '.', '')) . '"'
+                            . ' data-watched-seconds="' . e(number_format((float) ($videoWatchState['watched_seconds'] ?? 0.0), 2, '.', '')) . '"'
+                            . ' data-known-duration="' . e(number_format((float) ($videoWatchState['duration_seconds'] ?? 0.0), 2, '.', '')) . '"';
+                        ?>
                         <?php if ($youtubeEmbedUrl !== null): ?>
                             <?php
                             $ytParams = ['enablejsapi' => '1', 'playsinline' => '1', 'rel' => '0'];
@@ -297,9 +365,14 @@ render_header('บทเรียน', 'learn');
                                 $ytParams['disablekb'] = '1';
                                 $ytParams['modestbranding'] = '1';
                             }
+                            $resumeStartSeconds = (int) floor((float) ($videoWatchState['current_position'] ?? 0.0));
+                            if ($resumeStartSeconds >= 2) {
+                                $ytParams['start'] = (string) $resumeStartSeconds;
+                            }
                             $youtubeIframeSrc = $youtubeEmbedUrl . '?' . http_build_query($ytParams);
                             ?>
-                            <div data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>" data-watch-token="<?= e($videoWatchToken) ?>">
+                            <div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>"<?= $watchDataAttrs ?>>
+                                <?php if (!$allowSeek): ?><div class="locked-youtube-stage"><?php endif; ?>
                                 <iframe
                                     id="youtube-lesson-<?= (int) $selected['lesson_id'] ?>"
                                     src="<?= e($youtubeIframeSrc) ?>"
@@ -308,7 +381,8 @@ render_header('บทเรียน', 'learn');
                                     referrerpolicy="strict-origin-when-cross-origin"
                                     allowfullscreen></iframe>
                                 <?php if (!$allowSeek): ?>
-                                    <button type="button" class="locked-youtube-fullscreen" data-youtube-fullscreen aria-label="ขยายวิดีโอเต็มจอ">เต็มจอ</button>
+                                </div>
+                                <?php render_locked_video_controls($videoWatchState ?? [], true); ?>
                                 <?php endif; ?>
                             </div>
                         <?php elseif ($drivePreviewUrl !== null): ?>
@@ -318,27 +392,29 @@ render_header('บทเรียน', 'learn');
                             </div>
                         <?php else: ?>
                             <?php if ($allowSeek): ?>
-                                <video controls src="<?= e($selected['content']) ?>" data-lesson-video="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="1" data-watch-token="<?= e($videoWatchToken) ?>"></video>
+                                <video controls src="<?= e($selected['content']) ?>" data-lesson-video="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="1"<?= $watchDataAttrs ?>></video>
                             <?php else: ?>
                                 <div class="locked-video-player">
-                                    <video preload="metadata" src="<?= e($selected['content']) ?>" data-lesson-video="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="0" data-watch-token="<?= e($videoWatchToken) ?>"></video>
-                                    <div class="locked-video-controls" data-locked-video-controls>
-                                        <button type="button" class="locked-video-toggle" data-video-toggle aria-label="เล่นหรือพักวิดีโอ">เล่น</button>
-                                        <div class="locked-video-progress" aria-hidden="true"><span data-video-progress></span></div>
-                                        <span class="locked-video-time" data-video-time>0:00 / 0:00</span>
-                                        <button type="button" class="locked-video-mute" data-video-mute aria-label="เปิดหรือปิดเสียง">เสียง</button>
-                                        <button type="button" class="locked-video-fullscreen" data-video-fullscreen aria-label="เต็มจอ">เต็มจอ</button>
-                                    </div>
+                                    <video preload="metadata" src="<?= e($selected['content']) ?>" data-lesson-video="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="0"<?= $watchDataAttrs ?>></video>
+                                    <?php render_locked_video_controls($videoWatchState ?? [], false); ?>
                                 </div>
                             <?php endif; ?>
                         <?php endif; ?>
                     <?php elseif ($selected['content_type'] === 'embed'): ?>
                         <?php $usesYoutubePlayer = lesson_uses_youtube_player($selected); ?>
                         <?php $allowSeek = (int) ($selected['allow_seek'] ?? 1) === 1; ?>
-                        <?php if ($usesYoutubePlayer): ?><div data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>" data-watch-token="<?= e($videoWatchToken) ?>"><?php endif; ?>
+                        <?php
+                        $watchDataAttrs = ' data-watch-token="' . e($videoWatchToken) . '"'
+                            . ' data-resume-position="' . e(number_format((float) ($videoWatchState['current_position'] ?? 0.0), 2, '.', '')) . '"'
+                            . ' data-max-position="' . e(number_format((float) ($videoWatchState['max_position'] ?? 0.0), 2, '.', '')) . '"'
+                            . ' data-watched-seconds="' . e(number_format((float) ($videoWatchState['watched_seconds'] ?? 0.0), 2, '.', '')) . '"'
+                            . ' data-known-duration="' . e(number_format((float) ($videoWatchState['duration_seconds'] ?? 0.0), 2, '.', '')) . '"';
+                        ?>
+                        <?php if ($usesYoutubePlayer): ?><div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= (int) ($selected['allow_seek'] ?? 1) ?>"<?= $watchDataAttrs ?>><?php if (!$allowSeek): ?><div class="locked-youtube-stage"><?php endif; ?><?php endif; ?>
                         <?= $selected['content'] ?>
                         <?php if ($usesYoutubePlayer && !$allowSeek): ?>
-                            <button type="button" class="locked-youtube-fullscreen" data-youtube-fullscreen aria-label="ขยายวิดีโอเต็มจอ">เต็มจอ</button>
+                        </div>
+                        <?php render_locked_video_controls($videoWatchState ?? [], true); ?>
                         <?php endif; ?>
                         <?php if ($usesYoutubePlayer): ?></div><?php endif; ?>
                     <?php elseif ($selected['content_type'] === 'google_drive'): ?>
@@ -363,10 +439,38 @@ render_header('บทเรียน', 'learn');
                     <?php if (lesson_requires_video_completion($selected)): ?>
                         <?php
                         $videoDurationLabel = format_learning_duration((int) ($selected['video_duration_seconds'] ?? 0));
+                        $initialCur = max(0.0, (float) ($videoWatchState['current_position'] ?? 0.0));
+                        $initialMax = max($initialCur, (float) ($videoWatchState['max_position'] ?? 0.0));
+                        $initialDur = max(0.0, (float) ($videoWatchState['duration_seconds'] ?? 0.0));
+                        $isLessonDone = (int) $selected['is_completed'] === 1;
+                        $initialPct = $initialDur > 0.0 ? (int) min(100, max(0, round(($initialCur / $initialDur) * 100))) : 0;
+                        $initialWatchedPct = $initialDur > 0.0 ? round(min(100.0, max(0.0, ($initialMax / $initialDur) * 100.0)), 2) : 0.0;
+                        if ($isLessonDone && $initialCur <= 0.0) {
+                            $initialPct = 100;
+                            $initialWatchedPct = 100.0;
+                        }
+                        $isResumedSession = !$isLessonDone && $initialCur >= 2.0;
                         ?>
-                        <div class="learner-video-note" data-video-status-box>
-                            <strong data-video-status-title><?= (int) $selected['is_completed'] === 1 ? 'ดูวิดีโอนี้จบแล้ว' : 'ดูวิดีโอให้จบเพื่อปลดล็อกรายการถัดไป' ?></strong>
-                            <span data-video-status-text><?= (int) $selected['is_completed'] === 1 ? 'บันทึกความคืบหน้าแล้ว' : 'ระบบจะบันทึกให้อัตโนมัติเมื่อวิดีโอจบ' ?><?= $videoDurationLabel !== '' ? ' · เวลาเรียน ' . e($videoDurationLabel) : '' ?></span>
+                        <div class="learner-video-note<?= $isLessonDone ? ' is-completed' : '' ?>" data-video-status-box data-lesson-completed="<?= $isLessonDone ? '1' : '0' ?>">
+                            <div class="learner-video-note-head">
+                                <div class="learner-video-note-title-group">
+                                    <strong data-video-status-title><?= $isLessonDone ? 'ดูวิดีโอนี้จบแล้ว' : 'ดูวิดีโอให้จบเพื่อปลดล็อกรายการถัดไป' ?></strong>
+                                    <span class="learner-video-resume-badge" data-video-resume-badge<?= $isResumedSession ? '' : ' hidden' ?>>ดูต่อจาก <?= e(format_media_clock($initialCur)) ?> (เซสชันเดิม)</span>
+                                </div>
+                                <div class="learner-video-elapsed-pill" data-video-elapsed-pill>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                                    <span>เล่นไปแล้ว</span>
+                                    <strong data-video-note-current><?= e(format_media_clock($initialCur)) ?></strong>
+                                    <i>/</i>
+                                    <span data-video-note-total><?= e($initialDur > 0.0 ? format_media_clock($initialDur) : '--:--') ?></span>
+                                    <em data-video-note-percent><?= $initialPct ?>%</em>
+                                </div>
+                            </div>
+                            <div class="learner-video-note-bar" aria-hidden="true">
+                                <span class="learner-video-note-bar-watched" data-video-note-watched style="width: <?= $initialWatchedPct ?>%"></span>
+                                <span class="learner-video-note-bar-fill" data-video-note-progress style="width: <?= $initialPct ?>%"></span>
+                            </div>
+                            <p class="learner-video-note-sub" data-video-status-text><?= $isLessonDone ? 'บันทึกความคืบหน้าแล้ว' : 'ระบบจะบันทึกให้อัตโนมัติเมื่อวิดีโอจบ · รีเฟรชหน้าในเซสชันเดิมสามารถดูต่อได้' ?><?= $videoDurationLabel !== '' ? ' · เวลาเรียน ' . e($videoDurationLabel) : '' ?></p>
                         </div>
                     <?php elseif ((int) $selected['is_completed'] !== 1): ?>
                         <?php
@@ -402,11 +506,196 @@ render_header('บทเรียน', 'learn');
     const activeStep = document.querySelector('.learner-stepper-item.is-selected');
     if (activeStep) activeStep.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
 
+    const statusBox = document.querySelector('[data-video-status-box]');
     const statusTitle = document.querySelector('[data-video-status-title]');
     const statusText = document.querySelector('[data-video-status-text]');
-    const setVideoStatus = (title, text) => {
+    const noteCurrent = document.querySelector('[data-video-note-current]');
+    const noteTotal = document.querySelector('[data-video-note-total]');
+    const notePercent = document.querySelector('[data-video-note-percent]');
+    const noteProgress = document.querySelector('[data-video-note-progress]');
+    const noteWatched = document.querySelector('[data-video-note-watched]');
+    const resumeBadge = document.querySelector('[data-video-resume-badge]');
+    const defaultStatusTitle = statusTitle ? statusTitle.textContent : '';
+    const defaultStatusText = statusText ? statusText.textContent : '';
+    const isLessonAlreadyCompleted = statusBox?.dataset.lessonCompleted === '1';
+    let tempStatusTimer = null;
+    let sessionExpiredLocked = false;
+
+    const setVideoStatus = (title, text, { isError = false, isWarning = false } = {}) => {
+        if (tempStatusTimer) {
+            window.clearTimeout(tempStatusTimer);
+            tempStatusTimer = null;
+        }
         if (statusTitle && title) statusTitle.textContent = title;
         if (statusText && text) statusText.textContent = text;
+        if (statusBox) {
+            statusBox.classList.toggle('is-expired', isError);
+            statusBox.classList.toggle('is-warning', isWarning && !isError);
+        }
+    };
+
+    const showTemporaryVideoNotice = (message) => {
+        if (sessionExpiredLocked || !statusText) return;
+        if (tempStatusTimer) window.clearTimeout(tempStatusTimer);
+        statusText.textContent = message;
+        statusBox?.classList.add('is-warning');
+        tempStatusTimer = window.setTimeout(() => {
+            if (sessionExpiredLocked) return;
+            statusText.textContent = defaultStatusText;
+            statusBox?.classList.remove('is-warning');
+            tempStatusTimer = null;
+        }, 3200);
+    };
+
+    const showSessionExpired = (message) => {
+        sessionExpiredLocked = true;
+        if (resumeBadge) resumeBadge.hidden = true;
+        setVideoStatus(
+            'เซสชันการรับชมหมดอายุแล้ว',
+            message || 'หมดเวลาเซสชันแล้ว กรุณารีเฟรชหน้าหรือเข้าสู่ระบบใหม่เพื่อเริ่มดูวิดีโอตั้งแต่ต้น',
+            { isError: true }
+        );
+    };
+
+    const formatMediaTime = (seconds) => {
+        const value = Math.max(0, Math.floor(Number(seconds) || 0));
+        const hours = Math.floor(value / 3600);
+        const minutes = Math.floor((value % 3600) / 60);
+        const remainingSeconds = String(value % 60).padStart(2, '0');
+        if (hours > 0) {
+            return `${hours}:${String(minutes).padStart(2, '0')}:${remainingSeconds}`;
+        }
+        return `${minutes}:${remainingSeconds}`;
+    };
+
+    const updateVideoNoteDisplay = ({ currentTime = 0, maxPosition = 0, duration = 0, resumedFrom = 0 }) => {
+        const safeDuration = Math.max(0, Number(duration) || 0);
+        const safeCurrent = Math.max(0, safeDuration > 0 ? Math.min(Number(currentTime) || 0, safeDuration) : (Number(currentTime) || 0));
+        const safeMax = Math.max(safeCurrent, safeDuration > 0 ? Math.min(Number(maxPosition) || 0, safeDuration) : (Number(maxPosition) || 0));
+        const currentRatio = safeDuration > 0 ? Math.min(100, Math.max(0, (safeCurrent / safeDuration) * 100)) : 0;
+        const watchedRatio = safeDuration > 0 ? Math.min(100, Math.max(0, (safeMax / safeDuration) * 100)) : 0;
+
+        if (noteCurrent) noteCurrent.textContent = formatMediaTime(safeCurrent);
+        if (noteTotal) noteTotal.textContent = safeDuration > 0 ? formatMediaTime(safeDuration) : '--:--';
+        if (notePercent) {
+            const pct = isLessonAlreadyCompleted && safeCurrent <= 0 ? 100 : Math.round(currentRatio);
+            notePercent.textContent = `${pct}%`;
+        }
+        if (noteProgress) {
+            const pct = isLessonAlreadyCompleted && safeCurrent <= 0 ? 100 : currentRatio;
+            noteProgress.style.width = `${pct.toFixed(2)}%`;
+        }
+        if (noteWatched) {
+            const pct = isLessonAlreadyCompleted && safeMax <= 0 ? 100 : watchedRatio;
+            noteWatched.style.width = `${pct.toFixed(2)}%`;
+        }
+        if (resumeBadge && !sessionExpiredLocked && !isLessonAlreadyCompleted) {
+            if (resumedFrom >= 2) {
+                resumeBadge.textContent = `ดูต่อจาก ${formatMediaTime(resumedFrom)} (เซสชันเดิม)`;
+                resumeBadge.hidden = false;
+            } else {
+                resumeBadge.hidden = true;
+            }
+        }
+    };
+
+    const STORAGE_PREFIX = 'sena_video_watch:';
+    const sessionStorageKey = (lessonId, token) => `${STORAGE_PREFIX}${lessonId}:${token}`;
+    const purgeStaleSessionStorage = (lessonId, activeToken) => {
+        try {
+            const prefix = `${STORAGE_PREFIX}${lessonId}:`;
+            const activeKey = activeToken ? sessionStorageKey(lessonId, activeToken) : '';
+            const toRemove = [];
+            for (let i = 0; i < window.sessionStorage.length; i += 1) {
+                const key = window.sessionStorage.key(i);
+                if (key && key.startsWith(prefix) && key !== activeKey) {
+                    toRemove.push(key);
+                }
+            }
+            toRemove.forEach((key) => window.sessionStorage.removeItem(key));
+        } catch (error) {
+            // Ignore private-browsing storage restrictions.
+        }
+    };
+    const saveLocalSessionProgress = (lessonId, token, snapshot) => {
+        if (!lessonId || !token || sessionExpiredLocked) return;
+        try {
+            window.sessionStorage.setItem(sessionStorageKey(lessonId, token), JSON.stringify({
+                currentPosition: Number(snapshot.currentPosition || 0),
+                maxPosition: Number(snapshot.maxPosition || 0),
+                watchedSeconds: Number(snapshot.watchedSeconds || 0),
+                durationSeconds: Number(snapshot.durationSeconds || 0),
+                updatedAt: Date.now()
+            }));
+        } catch (error) {
+            // Ignore storage quota / privacy mode errors.
+        }
+    };
+    const clearLocalSessionProgress = (lessonId, token) => {
+        try {
+            if (lessonId && token) window.sessionStorage.removeItem(sessionStorageKey(lessonId, token));
+            purgeStaleSessionStorage(lessonId, '');
+        } catch (error) {
+            // Ignore storage errors.
+        }
+    };
+    const loadInitialWatchState = (element, lessonId, allowSeek) => {
+        const token = String(element?.dataset.watchToken || '');
+        const serverCurrent = Math.max(0, Number(element?.dataset.resumePosition) || 0);
+        const serverMax = Math.max(serverCurrent, Number(element?.dataset.maxPosition) || 0);
+        const serverWatched = Math.max(0, Number(element?.dataset.watchedSeconds) || 0);
+        const serverDuration = Math.max(0, Number(element?.dataset.knownDuration) || 0);
+
+        purgeStaleSessionStorage(lessonId, token);
+
+        let currentPosition = serverCurrent;
+        let maxPosition = serverMax;
+        let watchedSeconds = serverWatched;
+        let durationSeconds = serverDuration;
+
+        if (token) {
+            try {
+                const raw = window.sessionStorage.getItem(sessionStorageKey(lessonId, token));
+                if (raw) {
+                    const cached = JSON.parse(raw);
+                    const cachedDuration = Math.max(0, Number(cached?.durationSeconds) || 0);
+                    if (cachedDuration > durationSeconds) durationSeconds = cachedDuration;
+
+                    const cachedCurrent = Math.max(0, Number(cached?.currentPosition) || 0);
+                    const cachedMax = Math.max(cachedCurrent, Number(cached?.maxPosition) || 0);
+                    const cachedWatched = Math.max(0, Number(cached?.watchedSeconds) || 0);
+
+                    if (allowSeek) {
+                        if (cachedCurrent > 0 || serverCurrent === 0) currentPosition = cachedCurrent;
+                        maxPosition = Math.max(maxPosition, cachedMax, currentPosition);
+                        watchedSeconds = Math.max(watchedSeconds, cachedWatched);
+                    } else {
+                        // Allow small grace for the final few seconds before F5 raced sendBeacon,
+                        // while preventing DevTools sessionStorage edits from skipping ahead.
+                        const maxCeiling = serverMax + 10;
+                        const watchedCeiling = serverWatched + 10;
+                        maxPosition = Math.max(serverMax, Math.min(cachedMax, maxCeiling));
+                        watchedSeconds = Math.max(serverWatched, Math.min(cachedWatched, watchedCeiling));
+                        if (cachedCurrent > 0 && cachedCurrent <= maxPosition + 1) {
+                            currentPosition = Math.min(cachedCurrent, maxPosition);
+                        }
+                    }
+                }
+            } catch (error) {
+                // Ignore malformed storage entries.
+            }
+        }
+
+        if (durationSeconds > 0) {
+            maxPosition = Math.min(maxPosition, durationSeconds);
+            watchedSeconds = Math.min(watchedSeconds, durationSeconds);
+            currentPosition = Math.min(currentPosition, durationSeconds);
+            if (durationSeconds > 3 && currentPosition >= durationSeconds - 1.5) {
+                currentPosition = Math.max(0, durationSeconds - 2);
+            }
+        }
+
+        return { token, currentPosition, maxPosition, watchedSeconds, durationSeconds };
     };
 
     const endpoint = <?= json_encode(attempt_url('mark_lesson.php', $attempt), JSON_UNESCAPED_SLASHES) ?>;
@@ -424,19 +713,31 @@ render_header('บทเรียน', 'learn');
                 body: form,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
-            const result = await response.json().catch(() => ({ ok: false, message: 'ไม่สามารถอ่านผลการบันทึกได้' }));
-            if (response.ok && result.next_url) {
-                window.location.href = result.next_url;
-                return true;
+            const contentType = String(response.headers.get('content-type') || '');
+            if (response.redirected || !contentType.includes('application/json')) {
+                clearLocalSessionProgress(lessonId, evidence.watch_token || '');
+                showSessionExpired('เซสชันหมดอายุแล้ว กรุณารีเฟรชหน้าหรือเข้าสู่ระบบใหม่เพื่อเริ่มรับชมใหม่');
+                return false;
             }
-            if (response.ok) {
+            const result = await response.json().catch(() => ({ ok: false, message: 'ไม่สามารถอ่านผลการบันทึกได้' }));
+            if (response.ok && result.ok) {
+                clearLocalSessionProgress(lessonId, evidence.watch_token || '');
+                if (result.next_url) {
+                    window.location.href = result.next_url;
+                    return true;
+                }
                 window.location.reload();
                 return true;
             }
-            setVideoStatus('ยังไม่สามารถบันทึกการดูวิดีโอได้', result.message || 'กรุณาดูวิดีโอให้ครบอีกครั้ง');
+            if (response.status === 409 || result.expired) {
+                clearLocalSessionProgress(lessonId, evidence.watch_token || '');
+                showSessionExpired(result.message);
+                return false;
+            }
+            setVideoStatus('ยังไม่สามารถบันทึกการดูวิดีโอได้', result.message || 'กรุณาดูวิดีโอให้ครบอีกครั้ง', { isWarning: true });
             return false;
         } catch (error) {
-            setVideoStatus('การเชื่อมต่อขัดข้อง', 'ไม่สามารถส่งผลการดูวิดีโอได้ กรุณาลองใหม่');
+            setVideoStatus('การเชื่อมต่อขัดข้อง', 'ไม่สามารถส่งผลการดูวิดีโอได้ กรุณาลองใหม่', { isWarning: true });
             return false;
         } finally {
             completingLessons.delete(lessonId);
@@ -478,12 +779,12 @@ render_header('บทเรียน', 'learn');
         }
     }
 
-    const createWatchTracker = (durationGetter) => {
+    const createWatchTracker = (durationGetter, initialState = {}) => {
         const forwardGraceSeconds = 2.0;
-        let lastPosition = 0;
+        let lastPosition = Math.max(0, Number(initialState.currentPosition) || 0);
         let lastClock = performance.now();
-        let watchedSeconds = 0;
-        let furthestAllowed = 0;
+        let watchedSeconds = Math.max(0, Number(initialState.watchedSeconds) || 0);
+        let furthestAllowed = Math.max(lastPosition, Number(initialState.maxPosition) || 0);
 
         const syncPosition = (position) => {
             lastPosition = Math.max(0, Number(position) || 0);
@@ -524,6 +825,12 @@ render_header('บทเรียน', 'learn');
             }
             syncPosition(finalPos);
         };
+        const snapshot = (currentTime) => ({
+            currentPosition: Math.max(0, Number(currentTime) || 0),
+            maxPosition: Math.max(0, furthestAllowed),
+            watchedSeconds: Math.max(0, watchedSeconds),
+            durationSeconds: Math.max(0, Number(durationGetter()) || 0)
+        });
         const evidence = (watchToken) => ({
             watch_token: watchToken || '',
             watched_seconds: watchedSeconds.toFixed(2),
@@ -531,14 +838,119 @@ render_header('บทเรียน', 'learn');
             max_position: furthestAllowed.toFixed(2)
         });
 
-        return { allowedPosition, canUsePosition, evidence, finish, furthestAllowed: () => furthestAllowed, record, syncIfAllowed, syncPosition };
+        return {
+            allowedPosition,
+            canUsePosition,
+            evidence,
+            finish,
+            furthestAllowed: () => furthestAllowed,
+            record,
+            snapshot,
+            syncIfAllowed,
+            syncPosition,
+            watchedSeconds: () => watchedSeconds
+        };
     };
 
-    const formatMediaTime = (seconds) => {
-        const value = Math.max(0, Math.floor(Number(seconds) || 0));
-        const minutes = Math.floor(value / 60);
-        const remainingSeconds = String(value % 60).padStart(2, '0');
-        return `${minutes}:${remainingSeconds}`;
+    const createProgressSyncer = ({ lessonId, watchToken, tracker, getCurrentTime, hasStarted }) => {
+        let lastServerSyncAt = 0;
+        let lastLocalSaveAt = 0;
+        let lastSyncedPos = -1;
+        let lastSyncedMax = -1;
+        let inFlight = false;
+        let stopped = false;
+
+        const buildForm = (snap) => {
+            const form = new FormData();
+            form.append('action', 'sync_progress');
+            form.append('lesson_id', String(lessonId));
+            form.append('watch_token', watchToken || '');
+            form.append('current_position', snap.currentPosition.toFixed(2));
+            form.append('max_position', snap.maxPosition.toFixed(2));
+            form.append('watched_seconds', snap.watchedSeconds.toFixed(2));
+            form.append('duration_seconds', snap.durationSeconds.toFixed(2));
+            return form;
+        };
+
+        const syncNow = ({ force = false, useBeacon = false } = {}) => {
+            if (stopped || sessionExpiredLocked || !watchToken || !hasStarted()) return;
+            const snap = tracker.snapshot(getCurrentTime());
+            const now = Date.now();
+
+            saveLocalSessionProgress(lessonId, watchToken, snap);
+            lastLocalSaveAt = now;
+
+            if (!force) {
+                if (inFlight || now - lastServerSyncAt < 4500) return;
+                const posMoved = Math.abs(snap.currentPosition - lastSyncedPos) >= 1.5;
+                const maxMoved = snap.maxPosition > lastSyncedMax + 0.5;
+                if (!posMoved && !maxMoved) return;
+            }
+
+            lastServerSyncAt = now;
+            lastSyncedPos = snap.currentPosition;
+            lastSyncedMax = snap.maxPosition;
+
+            const form = buildForm(snap);
+            if (useBeacon && typeof navigator.sendBeacon === 'function') {
+                navigator.sendBeacon(endpoint, form);
+                return;
+            }
+
+            inFlight = true;
+            fetch(endpoint, {
+                method: 'POST',
+                body: form,
+                keepalive: useBeacon,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            }).then(async (response) => {
+                const contentType = String(response.headers.get('content-type') || '');
+                if (response.redirected || response.status === 401 || response.status === 403 || response.status === 409 || !contentType.includes('application/json')) {
+                    const result = contentType.includes('application/json')
+                        ? await response.json().catch(() => null)
+                        : null;
+                    clearLocalSessionProgress(lessonId, watchToken);
+                    showSessionExpired(result?.message);
+                    return;
+                }
+                const result = await response.json().catch(() => null);
+                if (result && result.expired) {
+                    clearLocalSessionProgress(lessonId, watchToken);
+                    showSessionExpired(result.message);
+                }
+            }).catch(() => {
+                // Transient network error: will retry on next heartbeat.
+            }).finally(() => {
+                inFlight = false;
+            });
+        };
+
+        const tick = () => {
+            if (stopped || sessionExpiredLocked || !watchToken || !hasStarted()) return;
+            const now = Date.now();
+            if (now - lastLocalSaveAt >= 1000) {
+                saveLocalSessionProgress(lessonId, watchToken, tracker.snapshot(getCurrentTime()));
+                lastLocalSaveAt = now;
+            }
+            syncNow({ force: false, useBeacon: false });
+        };
+
+        const flushBeforeLeave = () => {
+            if (stopped || sessionExpiredLocked || !hasStarted()) return;
+            syncNow({ force: true, useBeacon: true });
+        };
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) flushBeforeLeave();
+        });
+        window.addEventListener('pagehide', flushBeforeLeave);
+        window.addEventListener('beforeunload', flushBeforeLeave);
+
+        return {
+            syncNow,
+            tick,
+            stop: () => { stopped = true; }
+        };
     };
 
     const fallbackFullscreenClass = 'is-viewport-fullscreen';
@@ -636,42 +1048,96 @@ render_header('บทเรียน', 'learn');
         });
     });
 
-    const installLockedNativeControls = (video) => {
-        const shell = video.closest('.locked-video-player');
-        if (!shell) return;
-        const toggle = shell.querySelector('[data-video-toggle]');
-        const mute = shell.querySelector('[data-video-mute]');
-        const fullscreen = shell.querySelector('[data-video-fullscreen]');
-        const progress = shell.querySelector('[data-video-progress]');
-        const time = shell.querySelector('[data-video-time]');
+    const bindLockedControls = (shell, adapter) => {
+        const controls = shell?.querySelector('[data-locked-video-controls]');
+        if (!controls) return { update: () => {} };
+
+        const toggleBtn = controls.querySelector('[data-video-toggle]');
+        const toggleLabel = controls.querySelector('[data-video-toggle-label]');
+        const iconPlay = controls.querySelector('[data-icon-play]');
+        const iconPause = controls.querySelector('[data-icon-pause]');
+        const rewindBtn = controls.querySelector('[data-video-rewind]');
+        const scrubber = controls.querySelector('[data-video-scrubber]');
+        const watchedBar = controls.querySelector('[data-video-watched]');
+        const progressBar = controls.querySelector('[data-video-progress]');
+        const thumb = controls.querySelector('[data-video-thumb]');
+        const currentEl = controls.querySelector('[data-video-current]');
+        const totalEl = controls.querySelector('[data-video-total]');
+        const muteBtn = controls.querySelector('[data-video-mute]');
+        const iconVolOn = controls.querySelector('[data-icon-vol-on]');
+        const iconVolOff = controls.querySelector('[data-icon-vol-off]');
+        const fullscreenBtn = controls.querySelector('[data-youtube-fullscreen], [data-video-fullscreen]');
+        const fsLabel = controls.querySelector('[data-video-fullscreen-label]');
+        const iconFsEnter = controls.querySelector('[data-icon-fs-enter]');
+        const iconFsExit = controls.querySelector('[data-icon-fs-exit]');
+
+        let dragging = false;
+        let previewTime = null;
+
+        const renderProgress = (currentTime, maxAllowed, duration) => {
+            const safeDuration = Math.max(0, Number(duration) || 0);
+            const safeCurrent = Math.max(0, safeDuration > 0 ? Math.min(currentTime, safeDuration) : currentTime);
+            const safeMax = Math.max(safeCurrent, safeDuration > 0 ? Math.min(maxAllowed, safeDuration) : maxAllowed);
+            const curPct = safeDuration > 0 ? Math.min(100, Math.max(0, (safeCurrent / safeDuration) * 100)) : 0;
+            const watchedPct = safeDuration > 0 ? Math.min(100, Math.max(0, (safeMax / safeDuration) * 100)) : 0;
+
+            if (watchedBar) watchedBar.style.width = `${watchedPct.toFixed(2)}%`;
+            if (progressBar) progressBar.style.width = `${curPct.toFixed(2)}%`;
+            if (thumb) thumb.style.left = `${curPct.toFixed(2)}%`;
+            if (currentEl) currentEl.textContent = formatMediaTime(safeCurrent);
+            if (totalEl) totalEl.textContent = safeDuration > 0 ? formatMediaTime(safeDuration) : '0:00';
+            if (scrubber) {
+                scrubber.setAttribute('aria-valuemax', String(Math.ceil(safeDuration)));
+                scrubber.setAttribute('aria-valuenow', String(Math.floor(safeCurrent)));
+                scrubber.setAttribute('aria-valuetext', `${formatMediaTime(safeCurrent)} จาก ${formatMediaTime(safeDuration)}`);
+            }
+        };
+
         const update = () => {
-            if (toggle) toggle.textContent = video.paused || video.ended ? 'เล่น' : 'พัก';
-            if (mute) mute.textContent = video.muted ? 'เปิดเสียง' : 'เสียง';
-            if (fullscreen) fullscreen.textContent = activeFullscreenElement() === shell ? 'ออกเต็มจอ' : 'เต็มจอ';
-            if (progress) {
-                const duration = Number(video.duration) || 0;
-                const ratio = duration > 0 ? Math.min(100, Math.max(0, (video.currentTime / duration) * 100)) : 0;
-                progress.style.width = `${ratio}%`;
+            const playing = Boolean(adapter.isPlaying());
+            const muted = Boolean(adapter.isMuted());
+            const isFs = activeFullscreenElement() === shell;
+
+            if (toggleLabel) toggleLabel.textContent = playing ? 'พัก' : 'เล่น';
+            if (iconPlay) iconPlay.hidden = playing;
+            if (iconPause) iconPause.hidden = !playing;
+            if (toggleBtn) toggleBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+
+            if (iconVolOn) iconVolOn.hidden = muted;
+            if (iconVolOff) iconVolOff.hidden = !muted;
+            if (muteBtn) {
+                muteBtn.setAttribute('aria-label', muted ? 'เปิดเสียง' : 'ปิดเสียง');
+                muteBtn.title = muted ? 'เปิดเสียง' : 'ปิดเสียง';
             }
-            if (time) time.textContent = `${formatMediaTime(video.currentTime)} / ${formatMediaTime(video.duration)}`;
+
+            if (fsLabel) fsLabel.textContent = isFs ? 'ออกเต็มจอ' : 'เต็มจอ';
+            if (iconFsEnter) iconFsEnter.hidden = isFs;
+            if (iconFsExit) iconFsExit.hidden = !isFs;
+
+            const current = dragging && previewTime !== null ? previewTime : Number(adapter.getCurrentTime()) || 0;
+            const duration = Number(adapter.getDuration()) || 0;
+            const maxAllowed = Number(adapter.getMaxAllowed()) || 0;
+            renderProgress(current, maxAllowed, duration);
         };
-        const togglePlayback = () => {
-            if (video.paused || video.ended) {
-                video.play().catch(() => {});
-            } else {
-                video.pause();
-            }
-        };
-        video.controls = false;
-        video.disablePictureInPicture = true;
-        video.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
-        video.addEventListener('click', togglePlayback);
-        toggle?.addEventListener('click', togglePlayback);
-        mute?.addEventListener('click', () => {
-            video.muted = !video.muted;
+
+        toggleBtn?.addEventListener('click', () => {
+            adapter.togglePlay();
+            window.setTimeout(update, 60);
+        });
+
+        rewindBtn?.addEventListener('click', () => {
+            const current = Number(adapter.getCurrentTime()) || 0;
+            const target = Math.max(0, current - 10);
+            adapter.seekTo(target);
             update();
         });
-        fullscreen?.addEventListener('click', () => {
+
+        muteBtn?.addEventListener('click', () => {
+            adapter.toggleMute();
+            window.setTimeout(update, 60);
+        });
+
+        fullscreenBtn?.addEventListener('click', () => {
             if (activeFullscreenElement() === shell) {
                 closeFullscreen();
             } else {
@@ -679,58 +1145,283 @@ render_header('บทเรียน', 'learn');
             }
             window.setTimeout(update, 0);
         });
-        document.addEventListener('fullscreenchange', update);
-        document.addEventListener('webkitfullscreenchange', update);
-        document.addEventListener('msfullscreenchange', update);
-        ['loadedmetadata', 'timeupdate', 'play', 'pause', 'volumechange', 'ended'].forEach((eventName) => {
-            video.addEventListener(eventName, update);
+
+        if (scrubber) {
+            const timeFromClientX = (clientX) => {
+                const rect = scrubber.getBoundingClientRect();
+                const duration = Number(adapter.getDuration()) || 0;
+                if (rect.width <= 0 || duration <= 0) return null;
+                const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+                return ratio * duration;
+            };
+
+            const commitSeek = (target) => {
+                if (target === null) return;
+                const maxAllowed = Number(adapter.getMaxAllowed()) || 0;
+                if (!adapter.allowSeek && target > maxAllowed + 0.5) {
+                    adapter.onSeekBlocked?.(maxAllowed);
+                    update();
+                    return;
+                }
+                const clamped = !adapter.allowSeek ? Math.min(target, maxAllowed) : target;
+                adapter.seekTo(Math.max(0, clamped));
+                update();
+            };
+
+            scrubber.addEventListener('pointerdown', (event) => {
+                const target = timeFromClientX(event.clientX);
+                if (target === null) return;
+                const maxAllowed = Number(adapter.getMaxAllowed()) || 0;
+                if (!adapter.allowSeek && target > maxAllowed + 0.5) {
+                    adapter.onSeekBlocked?.(maxAllowed);
+                    return;
+                }
+                dragging = true;
+                previewTime = !adapter.allowSeek ? Math.min(target, maxAllowed) : target;
+                scrubber.classList.add('is-dragging');
+                scrubber.setPointerCapture?.(event.pointerId);
+                update();
+            });
+
+            scrubber.addEventListener('pointermove', (event) => {
+                if (!dragging) return;
+                const target = timeFromClientX(event.clientX);
+                if (target === null) return;
+                const maxAllowed = Number(adapter.getMaxAllowed()) || 0;
+                previewTime = !adapter.allowSeek ? Math.min(target, maxAllowed) : target;
+                update();
+            });
+
+            const finishDrag = (event) => {
+                if (!dragging) return;
+                dragging = false;
+                scrubber.classList.remove('is-dragging');
+                const target = previewTime ?? timeFromClientX(event.clientX);
+                previewTime = null;
+                commitSeek(target);
+            };
+            scrubber.addEventListener('pointerup', finishDrag);
+            scrubber.addEventListener('pointercancel', () => {
+                dragging = false;
+                previewTime = null;
+                scrubber.classList.remove('is-dragging');
+                update();
+            });
+
+            scrubber.addEventListener('keydown', (event) => {
+                const current = Number(adapter.getCurrentTime()) || 0;
+                const maxAllowed = Number(adapter.getMaxAllowed()) || 0;
+                const duration = Number(adapter.getDuration()) || 0;
+                if (duration <= 0) return;
+                if (event.key === 'ArrowLeft') {
+                    event.preventDefault();
+                    commitSeek(Math.max(0, current - 5));
+                } else if (event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    const next = Math.min(duration, current + 5);
+                    if (!adapter.allowSeek && next > maxAllowed + 0.5) {
+                        adapter.onSeekBlocked?.(maxAllowed);
+                    } else {
+                        commitSeek(next);
+                    }
+                } else if (event.key === 'Home') {
+                    event.preventDefault();
+                    commitSeek(0);
+                }
+            });
+        }
+
+        ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach((eventName) => {
+            document.addEventListener(eventName, update);
         });
+
         update();
+        return { update };
     };
 
     document.querySelectorAll('[data-lesson-video]').forEach((video) => {
+        const lessonId = Number(video.dataset.lessonVideo);
         const allowSeek = video.dataset.allowSeek !== '0';
-        const tracker = createWatchTracker(() => video.duration);
+        const initialState = loadInitialWatchState(video, lessonId, allowSeek);
+        let durationSeconds = initialState.durationSeconds;
+        let hasStartedPlayback = false;
+        let pendingResumePosition = initialState.currentPosition >= 2 ? initialState.currentPosition : null;
+        let explicitSeekTime = null;
         let correctingSeek = false;
+        const resumedFrom = initialState.currentPosition >= 2 ? initialState.currentPosition : 0;
+
+        const getDuration = () => {
+            const mediaDuration = Number(video.duration);
+            if (Number.isFinite(mediaDuration) && mediaDuration > 0) durationSeconds = mediaDuration;
+            return durationSeconds;
+        };
+        const getEffectiveCurrentTime = () => {
+            if (!hasStartedPlayback) {
+                if (explicitSeekTime !== null) return explicitSeekTime;
+                if (pendingResumePosition !== null) return pendingResumePosition;
+            }
+            return Number(video.currentTime) || 0;
+        };
+
+        const tracker = createWatchTracker(getDuration, initialState);
+        const syncer = createProgressSyncer({
+            lessonId,
+            watchToken: initialState.token,
+            tracker,
+            getCurrentTime: getEffectiveCurrentTime,
+            hasStarted: () => hasStartedPlayback
+        });
+
+        const refreshDisplays = () => {
+            updateVideoNoteDisplay({
+                currentTime: getEffectiveCurrentTime(),
+                maxPosition: tracker.allowedPosition(),
+                duration: getDuration(),
+                resumedFrom
+            });
+            lockedControls.update();
+        };
+
+        const applyInitialResume = () => {
+            if (pendingResumePosition === null) return;
+            const duration = getDuration();
+            const target = duration > 3
+                ? Math.min(pendingResumePosition, Math.max(0, duration - 2))
+                : pendingResumePosition;
+            if (target >= 2 && Math.abs((Number(video.currentTime) || 0) - target) > 1.0) {
+                try {
+                    video.currentTime = target;
+                    tracker.syncPosition(target);
+                } catch (error) {
+                    // Metadata not ready yet; will retry on canplay/play.
+                    return;
+                }
+            }
+            pendingResumePosition = null;
+            refreshDisplays();
+        };
+
         const correctSeek = () => {
             if (allowSeek || correctingSeek || tracker.canUsePosition(video.currentTime)) return false;
             correctingSeek = true;
-            video.currentTime = tracker.allowedPosition();
+            const allowed = tracker.allowedPosition();
+            video.currentTime = allowed;
+            showTemporaryVideoNotice(`ไม่สามารถกรอข้ามช่วงที่ยังไม่ได้ดูได้ (ย้อนดูได้ถึง ${formatMediaTime(allowed)})`);
             window.setTimeout(() => {
                 tracker.syncPosition(video.currentTime);
                 correctingSeek = false;
+                refreshDisplays();
             }, 0);
             return true;
         };
+
+        const shell = video.closest('.locked-video-player');
+        const lockedControls = !allowSeek && shell
+            ? bindLockedControls(shell, {
+                allowSeek: false,
+                getCurrentTime: getEffectiveCurrentTime,
+                getDuration,
+                getMaxAllowed: () => tracker.allowedPosition(),
+                isPlaying: () => !video.paused && !video.ended,
+                isMuted: () => video.muted,
+                togglePlay: () => {
+                    if (video.paused || video.ended) {
+                        video.play().catch(() => {});
+                    } else {
+                        video.pause();
+                    }
+                },
+                seekTo: (target) => {
+                    pendingResumePosition = null;
+                    explicitSeekTime = target;
+                    hasStartedPlayback = true;
+                    video.currentTime = target;
+                    tracker.syncPosition(target);
+                    refreshDisplays();
+                    syncer.syncNow({ force: true });
+                },
+                toggleMute: () => {
+                    video.muted = !video.muted;
+                },
+                onSeekBlocked: (maxAllowed) => {
+                    showTemporaryVideoNotice(`ไม่สามารถกรอข้ามช่วงที่ยังไม่ได้ดูได้ (ย้อนดูได้ถึง ${formatMediaTime(maxAllowed)})`);
+                }
+            })
+            : { update: () => {} };
+
         if (!allowSeek) {
-            installLockedNativeControls(video);
+            video.controls = false;
+            video.disablePictureInPicture = true;
+            video.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
+            video.addEventListener('click', () => {
+                if (video.paused || video.ended) {
+                    video.play().catch(() => {});
+                } else {
+                    video.pause();
+                }
+            });
             video.playbackRate = 1;
             video.addEventListener('ratechange', () => {
                 if (video.playbackRate !== 1) video.playbackRate = 1;
             });
         }
-        if (!allowSeek && !tracker.canUsePosition(video.currentTime)) {
-            video.currentTime = tracker.allowedPosition();
+
+        if (video.readyState >= 1) {
+            applyInitialResume();
         }
-        tracker.syncPosition(video.currentTime);
+        video.addEventListener('loadedmetadata', () => {
+            getDuration();
+            applyInitialResume();
+            refreshDisplays();
+        });
+        video.addEventListener('canplay', () => {
+            if (pendingResumePosition !== null) applyInitialResume();
+        }, { once: true });
+
         video.addEventListener('timeupdate', () => {
-            tracker.record(video.currentTime, !video.paused && !video.ended, video.seeking, correctingSeek);
-            correctSeek();
+            if (!video.paused && !video.ended) {
+                hasStartedPlayback = true;
+                explicitSeekTime = null;
+            }
+            if (hasStartedPlayback) {
+                tracker.record(video.currentTime, !video.paused && !video.ended, video.seeking, correctingSeek);
+                correctSeek();
+                syncer.tick();
+            }
+            refreshDisplays();
         });
         video.addEventListener('seeking', () => {
             correctSeek();
         });
         video.addEventListener('seeked', () => {
-            if (!correctSeek()) tracker.syncIfAllowed(video.currentTime);
+            if (!correctSeek()) {
+                tracker.syncIfAllowed(video.currentTime);
+                if (hasStartedPlayback) syncer.syncNow({ force: true });
+                refreshDisplays();
+            }
         });
         video.addEventListener('play', () => {
+            if (pendingResumePosition !== null) applyInitialResume();
+            hasStartedPlayback = true;
+            explicitSeekTime = null;
             if (!correctSeek()) tracker.syncIfAllowed(video.currentTime);
+            refreshDisplays();
         });
+        video.addEventListener('pause', () => {
+            if (hasStartedPlayback && !video.ended) syncer.syncNow({ force: true });
+            refreshDisplays();
+        });
+        video.addEventListener('volumechange', refreshDisplays);
         video.addEventListener('ended', () => {
+            hasStartedPlayback = true;
+            syncer.stop();
             tracker.record(video.currentTime, true, false, correctingSeek);
-            tracker.finish(video.duration || video.currentTime);
-            markComplete(Number(video.dataset.lessonVideo), tracker.evidence(video.dataset.watchToken));
+            tracker.finish(getDuration() || video.currentTime);
+            refreshDisplays();
+            markComplete(lessonId, tracker.evidence(initialState.token));
         });
+
+        refreshDisplays();
     });
 
     const loadYouTubeApi = () => new Promise((resolve) => {
@@ -753,6 +1444,8 @@ render_header('บทเรียน', 'learn');
         const lessonId = Number(wrapper.dataset.youtubeLesson);
         const allowSeek = wrapper.dataset.allowSeek !== '0';
         if (!iframe || !lessonId) return;
+
+        const initialState = loadInitialWatchState(wrapper, lessonId, allowSeek);
         const allowValues = new Set(
             String(iframe.getAttribute('allow') || '')
                 .split(';')
@@ -771,29 +1464,12 @@ render_header('บทเรียน', 'learn');
         ].forEach((value) => allowValues.add(value));
         iframe.setAttribute('allow', [...allowValues].join('; '));
         iframe.setAttribute('allowfullscreen', '');
-        const fullscreenButton = wrapper.querySelector('[data-youtube-fullscreen]');
-        if (fullscreenButton) {
-            const updateFullscreenLabel = () => {
-                const activeElement = activeFullscreenElement();
-                fullscreenButton.textContent = activeElement === wrapper ? 'ออกเต็มจอ' : 'เต็มจอ';
-            };
-            fullscreenButton.addEventListener('click', () => {
-                const activeElement = activeFullscreenElement();
-                if (activeElement === wrapper) {
-                    closeFullscreen();
-                } else {
-                    openFullscreen(wrapper);
-                }
-                window.setTimeout(updateFullscreenLabel, 0);
-            });
-            document.addEventListener('fullscreenchange', updateFullscreenLabel);
-            document.addEventListener('webkitfullscreenchange', updateFullscreenLabel);
-            document.addEventListener('msfullscreenchange', updateFullscreenLabel);
-            updateFullscreenLabel();
-        }
+
         const url = new URL(iframe.src, window.location.href);
+        const desiredStart = initialState.currentPosition >= 2 ? String(Math.floor(initialState.currentPosition)) : '';
         const needsReload = url.searchParams.get('enablejsapi') !== '1'
-            || (!allowSeek && url.searchParams.get('controls') !== '0');
+            || (!allowSeek && url.searchParams.get('controls') !== '0')
+            || (desiredStart !== '' && url.searchParams.get('start') !== desiredStart);
         url.searchParams.set('enablejsapi', '1');
         url.searchParams.set('playsinline', '1');
         url.searchParams.set('rel', '0');
@@ -801,6 +1477,9 @@ render_header('บทเรียน', 'learn');
             url.searchParams.set('controls', '0');
             url.searchParams.set('disablekb', '1');
             url.searchParams.set('modestbranding', '1');
+        }
+        if (desiredStart !== '') {
+            url.searchParams.set('start', desiredStart);
         }
         iframe.id = iframe.id || `youtube-lesson-${lessonId}`;
         const readyPromise = needsReload
@@ -816,89 +1495,250 @@ render_header('บทเรียน', 'learn');
                 iframe.src = url.toString();
             })
             : Promise.resolve();
-        players.push({ iframeId: iframe.id, lessonId, allowSeek, readyPromise });
+        players.push({ iframeId: iframe.id, lessonId, allowSeek, wrapper, initialState, readyPromise });
     });
+
     if (players.length) {
-        loadYouTubeApi().then(() => players.forEach(({ iframeId, lessonId, allowSeek, readyPromise }) => {
-            readyPromise.then(() => {
+        const ytApiReady = loadYouTubeApi();
+        players.forEach(({ iframeId, lessonId, allowSeek, wrapper, initialState, readyPromise }) => {
+            let ytPlayer = null;
+            let ytReady = false;
+            let pendingPlayOnReady = false;
             let correctingSeek = false;
-            let durationSeconds = 0;
             let completionTriggered = false;
-            const wrapper = document.querySelector(`[data-youtube-lesson="${lessonId}"]`);
-            const tracker = createWatchTracker(() => durationSeconds);
-            const triggerComplete = (player) => {
-                if (completionTriggered) return;
-                completionTriggered = true;
-                const finalDuration = Number(player.getDuration?.()) || durationSeconds;
-                if (finalDuration > 0) durationSeconds = finalDuration;
-                const finalTime = Number(player.getCurrentTime?.()) || durationSeconds;
-                tracker.record(finalTime, true, false, correctingSeek);
-                tracker.finish(durationSeconds || finalTime);
-                markComplete(lessonId, tracker.evidence(wrapper?.dataset.watchToken)).then((ok) => {
-                    if (!ok) completionTriggered = false;
+            let durationSeconds = initialState.durationSeconds;
+            let hasStartedPlayback = false;
+            let pendingResumePosition = initialState.currentPosition >= 2 ? initialState.currentPosition : null;
+            let explicitSeekTime = null;
+            const resumedFrom = initialState.currentPosition >= 2 ? initialState.currentPosition : 0;
+
+            const getDuration = () => {
+                if (ytReady && ytPlayer && typeof ytPlayer.getDuration === 'function') {
+                    const reported = Number(ytPlayer.getDuration()) || 0;
+                    if (reported > 0) durationSeconds = reported;
+                }
+                return durationSeconds;
+            };
+            const getEffectiveCurrentTime = () => {
+                if (!hasStartedPlayback) {
+                    if (explicitSeekTime !== null) return explicitSeekTime;
+                    if (pendingResumePosition !== null) return pendingResumePosition;
+                }
+                if (ytReady && ytPlayer && typeof ytPlayer.getCurrentTime === 'function') {
+                    return Math.max(0, Number(ytPlayer.getCurrentTime()) || 0);
+                }
+                return explicitSeekTime ?? pendingResumePosition ?? 0;
+            };
+
+            const tracker = createWatchTracker(getDuration, initialState);
+            const syncer = createProgressSyncer({
+                lessonId,
+                watchToken: initialState.token,
+                tracker,
+                getCurrentTime: getEffectiveCurrentTime,
+                hasStarted: () => hasStartedPlayback
+            });
+
+            const refreshDisplays = () => {
+                updateVideoNoteDisplay({
+                    currentTime: getEffectiveCurrentTime(),
+                    maxPosition: tracker.allowedPosition(),
+                    duration: getDuration(),
+                    resumedFrom
                 });
+                lockedControls.update();
             };
-            const correctSeek = (player) => {
-                const currentTime = Number(player.getCurrentTime()) || 0;
-                if (allowSeek || correctingSeek || tracker.canUsePosition(currentTime)) return false;
-                correctingSeek = true;
-                const allowedPosition = tracker.allowedPosition();
-                player.seekTo(allowedPosition, true);
-                window.setTimeout(() => {
-                    tracker.syncPosition(Number(player.getCurrentTime()) || allowedPosition);
-                    correctingSeek = false;
-                }, 250);
-                return true;
-            };
-            new YT.Player(iframeId, {
-                events: {
-                    onReady: (event) => {
-                        durationSeconds = Number(event.target.getDuration()) || 0;
-                        if (!allowSeek && typeof event.target.setPlaybackRate === 'function') {
-                            event.target.setPlaybackRate(1);
-                        }
-                        const initialTime = Number(event.target.getCurrentTime()) || 0;
-                        if (!allowSeek && !tracker.canUsePosition(initialTime)) {
-                            event.target.seekTo(tracker.allowedPosition(), true);
-                            tracker.syncPosition(tracker.allowedPosition());
-                        } else {
-                            tracker.syncPosition(initialTime);
-                        }
-                        window.setInterval(() => {
-                            const currentTime = Number(event.target.getCurrentTime()) || 0;
-                            const state = event.target.getPlayerState();
-                            const reportedDuration = Number(event.target.getDuration()) || 0;
-                            if (reportedDuration > 0) durationSeconds = reportedDuration;
-                            const isPlaying = state === YT.PlayerState.PLAYING;
-                            tracker.record(currentTime, isPlaying, false, correctingSeek);
-                            if (!allowSeek) {
-                                if (typeof event.target.getPlaybackRate === 'function' && event.target.getPlaybackRate() !== 1) {
-                                    event.target.setPlaybackRate(1);
-                                }
-                                correctSeek(event.target);
-                            }
-                            if (state === YT.PlayerState.ENDED) {
-                                triggerComplete(event.target);
-                            }
-                        }, 250);
-                    },
-                    onStateChange: (event) => {
-                        if (!allowSeek && event.data !== YT.PlayerState.ENDED && correctSeek(event.target)) {
+
+            const lockedControls = !allowSeek
+                ? bindLockedControls(wrapper, {
+                    allowSeek: false,
+                    getCurrentTime: getEffectiveCurrentTime,
+                    getDuration,
+                    getMaxAllowed: () => tracker.allowedPosition(),
+                    isPlaying: () => Boolean(ytReady && window.YT && ytPlayer?.getPlayerState?.() === YT.PlayerState.PLAYING),
+                    isMuted: () => Boolean(ytReady && ytPlayer?.isMuted?.()),
+                    togglePlay: () => {
+                        if (!ytReady || !ytPlayer) {
+                            pendingPlayOnReady = true;
                             return;
                         }
-                        if (event.data === YT.PlayerState.PLAYING) {
-                            const reportedDuration = Number(event.target.getDuration()) || 0;
-                            if (reportedDuration > 0) durationSeconds = reportedDuration;
-                            tracker.syncIfAllowed(Number(event.target.getCurrentTime()) || 0);
+                        const state = ytPlayer.getPlayerState?.();
+                        if (window.YT && state === YT.PlayerState.PLAYING) {
+                            ytPlayer.pauseVideo?.();
+                        } else {
+                            ytPlayer.playVideo?.();
                         }
-                        if (event.data === YT.PlayerState.ENDED) {
-                            triggerComplete(event.target);
+                    },
+                    seekTo: (target) => {
+                        if (!ytReady || !ytPlayer || typeof ytPlayer.seekTo !== 'function') {
+                            pendingResumePosition = target;
+                            explicitSeekTime = target;
+                            tracker.syncPosition(target);
+                            refreshDisplays();
+                            return;
+                        }
+                        pendingResumePosition = null;
+                        explicitSeekTime = target;
+                        hasStartedPlayback = true;
+                        tracker.syncPosition(target);
+                        ytPlayer.seekTo(target, true);
+                        refreshDisplays();
+                        syncer.syncNow({ force: true });
+                    },
+                    toggleMute: () => {
+                        if (!ytReady || !ytPlayer) return;
+                        if (ytPlayer.isMuted?.()) {
+                            ytPlayer.unMute?.();
+                        } else {
+                            ytPlayer.mute?.();
+                        }
+                    },
+                    onSeekBlocked: (maxAllowed) => {
+                        showTemporaryVideoNotice(`ไม่สามารถกรอข้ามช่วงที่ยังไม่ได้ดูได้ (ย้อนดูได้ถึง ${formatMediaTime(maxAllowed)})`);
+                    }
+                })
+                : { update: () => {} };
+
+            refreshDisplays();
+
+            Promise.all([ytApiReady, readyPromise]).then(() => {
+                const triggerComplete = (player) => {
+                    if (completionTriggered) return;
+                    completionTriggered = true;
+                    hasStartedPlayback = true;
+                    syncer.stop();
+                    const finalDuration = Number(player.getDuration?.()) || durationSeconds;
+                    if (finalDuration > 0) durationSeconds = finalDuration;
+                    const finalTime = Number(player.getCurrentTime?.()) || durationSeconds;
+                    tracker.record(finalTime, true, false, correctingSeek);
+                    tracker.finish(durationSeconds || finalTime);
+                    refreshDisplays();
+                    markComplete(lessonId, tracker.evidence(initialState.token)).then((ok) => {
+                        if (!ok) completionTriggered = false;
+                    });
+                };
+
+                const correctSeek = (player) => {
+                    const currentTime = Number(player.getCurrentTime?.()) || 0;
+                    if (allowSeek || correctingSeek || tracker.canUsePosition(currentTime)) return false;
+                    correctingSeek = true;
+                    const allowedPosition = tracker.allowedPosition();
+                    player.seekTo(allowedPosition, true);
+                    showTemporaryVideoNotice(`ไม่สามารถกรอข้ามช่วงที่ยังไม่ได้ดูได้ (ย้อนดูได้ถึง ${formatMediaTime(allowedPosition)})`);
+                    window.setTimeout(() => {
+                        tracker.syncPosition(Number(player.getCurrentTime?.()) || allowedPosition);
+                        correctingSeek = false;
+                        refreshDisplays();
+                    }, 250);
+                    return true;
+                };
+
+                ytPlayer = new YT.Player(iframeId, {
+                    events: {
+                        onReady: (event) => {
+                            ytReady = true;
+                            const reportedDuration = Number(event.target.getDuration?.()) || 0;
+                            if (reportedDuration > 0) durationSeconds = reportedDuration;
+                            if (!allowSeek && typeof event.target.setPlaybackRate === 'function') {
+                                event.target.setPlaybackRate(1);
+                            }
+                            const initialTime = Number(event.target.getCurrentTime?.()) || 0;
+                            if (!allowSeek && !tracker.canUsePosition(initialTime)) {
+                                event.target.seekTo(tracker.allowedPosition(), true);
+                                tracker.syncPosition(tracker.allowedPosition());
+                            } else if (initialTime >= 2) {
+                                tracker.syncPosition(initialTime);
+                            }
+                            if (pendingPlayOnReady) {
+                                pendingPlayOnReady = false;
+                                event.target.playVideo?.();
+                            }
+                            refreshDisplays();
+
+                            window.setInterval(() => {
+                                if (!ytReady) return;
+                                const state = event.target.getPlayerState?.();
+                                const reported = Number(event.target.getDuration?.()) || 0;
+                                if (reported > 0) durationSeconds = reported;
+                                const isPlaying = state === YT.PlayerState.PLAYING;
+                                if (isPlaying) {
+                                    if (pendingResumePosition !== null) {
+                                        const current = Number(event.target.getCurrentTime?.()) || 0;
+                                        const target = pendingResumePosition;
+                                        pendingResumePosition = null;
+                                        if (current < target - 2.0) {
+                                            event.target.seekTo(target, true);
+                                            tracker.syncPosition(target);
+                                        }
+                                    }
+                                    hasStartedPlayback = true;
+                                    explicitSeekTime = null;
+                                }
+                                if (hasStartedPlayback) {
+                                    const currentTime = Number(event.target.getCurrentTime?.()) || 0;
+                                    tracker.record(currentTime, isPlaying, false, correctingSeek);
+                                    if (!allowSeek) {
+                                        if (typeof event.target.getPlaybackRate === 'function' && event.target.getPlaybackRate() !== 1) {
+                                            event.target.setPlaybackRate(1);
+                                        }
+                                        correctSeek(event.target);
+                                    }
+                                    syncer.tick();
+                                }
+                                refreshDisplays();
+                                if (state === YT.PlayerState.ENDED) {
+                                    triggerComplete(event.target);
+                                }
+                            }, 250);
+                        },
+                        onStateChange: (event) => {
+                            if (event.data === YT.PlayerState.PLAYING) {
+                                const reportedDuration = Number(event.target.getDuration?.()) || 0;
+                                if (reportedDuration > 0) durationSeconds = reportedDuration;
+                                if (pendingResumePosition !== null) {
+                                    const target = pendingResumePosition;
+                                    pendingResumePosition = null;
+                                    const actual = Number(event.target.getCurrentTime?.()) || 0;
+                                    if (actual < target - 2.0) {
+                                        event.target.seekTo(target, true);
+                                        tracker.syncPosition(target);
+                                    }
+                                }
+                                hasStartedPlayback = true;
+                                explicitSeekTime = null;
+                                if (!allowSeek && correctSeek(event.target)) {
+                                    refreshDisplays();
+                                    return;
+                                }
+                                tracker.syncIfAllowed(Number(event.target.getCurrentTime?.()) || 0);
+                                refreshDisplays();
+                                return;
+                            }
+                            if (event.data === YT.PlayerState.PAUSED) {
+                                if (hasStartedPlayback) {
+                                    if (!allowSeek && correctSeek(event.target)) {
+                                        refreshDisplays();
+                                        return;
+                                    }
+                                    syncer.syncNow({ force: true });
+                                }
+                                refreshDisplays();
+                                return;
+                            }
+                            if (!allowSeek && event.data !== YT.PlayerState.ENDED && hasStartedPlayback && correctSeek(event.target)) {
+                                refreshDisplays();
+                                return;
+                            }
+                            if (event.data === YT.PlayerState.ENDED) {
+                                triggerComplete(event.target);
+                                return;
+                            }
+                            refreshDisplays();
                         }
                     }
-                }
+                });
             });
-            });
-        }));
+        });
     }
 })();
 </script>
