@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/layout.php';
+require_once __DIR__ . '/../includes/course_seed_ac11002_ch2.php';
 require_admin();
 ensure_learning_access_columns();
 ensure_curriculum_tables();
@@ -9,6 +10,7 @@ ensure_curriculum_tables();
 if (!database_ready()) {
     redirect('../install.php');
 }
+ensure_ac11002_ch2_course_seeded();
 
 $search = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 120, 'UTF-8')) : '';
 $publication = $_GET['publication'] ?? '';
