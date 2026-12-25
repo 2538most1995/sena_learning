@@ -1,20 +1,24 @@
-{
-    const account = document.querySelector<HTMLDetailsElement>('[data-homepage-account]');
-    const opener = account?.querySelector('summary');
+(() => {
+    const accounts = Array.from(document.querySelectorAll<HTMLDetailsElement>('[data-homepage-account]'));
+    if (!accounts.length) return;
 
-    if (account && opener) {
-        document.addEventListener('pointerdown', (event) => {
-            if (account.open && !event.composedPath().includes(account)) {
+    document.addEventListener('pointerdown', (event) => {
+        const path = event.composedPath();
+        for (const account of accounts) {
+            if (account.open && !path.includes(account)) {
                 account.open = false;
             }
-        });
+        }
+    });
 
-        document.addEventListener('keydown', (event) => {
-            if (account.open && event.key === 'Escape') {
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        for (const account of accounts) {
+            if (account.open) {
                 event.preventDefault();
                 account.open = false;
-                opener.focus();
+                account.querySelector<HTMLElement>('summary')?.focus();
             }
-        });
-    }
-}
+        }
+    });
+})();

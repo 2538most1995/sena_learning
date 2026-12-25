@@ -122,7 +122,7 @@ function admin_attempt_certificate_link(array $attempt): string
     $url = '../certificate_view.php?code=' . rawurlencode($certificateCode);
     $label = 'ดูเกียรติบัตรของ ' . admin_attempt_learner_name($attempt);
 
-    return '<a class="attempt-certificate-link" href="' . e($url) . '" target="_blank" rel="noopener" aria-label="' . e($label . ' (เปิดแท็บใหม่)') . '">ดูเกียรติบัตร</a>';
+    return '<a class="attempt-certificate-link" href="' . e($url) . '" target="_blank" rel="noopener noreferrer" aria-label="' . e($label . ' (เปิดแท็บใหม่)') . '">ดูเกียรติบัตร</a>';
 }
 
 $courseId = get_int('course_id');
@@ -462,7 +462,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                             </div>
                             <strong><?= count($groupAttempts) ?> คน<?= $attemptPageCount > 1 ? ' ในหน้านี้' : '' ?></strong>
                         </div>
-                        <div class="overflow-x-auto">
+                        <div class="overflow-x-auto" tabindex="0" role="region" aria-label="<?= e('ตารางคะแนนกลุ่มเรียน ' . (string) $groupName) ?>">
                             <table class="attempt-table">
                                 <thead>
                                     <tr>
@@ -512,7 +512,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                     </div>
                     <strong><?= count($attempts) ?> คน<?= $attemptPageCount > 1 ? ' ในหน้านี้' : '' ?></strong>
                 </div>
-                <div class="overflow-x-auto">
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="<?= e($audience === 'google' ? 'ตารางคะแนนผู้เรียนประชาชน (Google)' : 'ตารางคะแนนผู้เรียนประชาชนทั่วไป') ?>">
                     <table class="attempt-table">
                         <thead>
                             <tr>
@@ -553,7 +553,7 @@ render_header($selectedCourse ? 'ผู้เรียน ' . (string) $selected
                     </div>
                     <strong><?= count($attempts) ?> คน<?= $attemptPageCount > 1 ? ' ในหน้านี้' : '' ?></strong>
                 </div>
-                <div class="overflow-x-auto">
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="ตารางคะแนนผู้เรียนทุกประเภท">
                     <table class="attempt-table attempt-table-all">
                         <thead>
                             <tr>

@@ -49,6 +49,7 @@ $error = '';
 $learnerName = trim((string) post('learner_name'));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
+        require_valid_csrf_token();
         if ($loggedInUser) {
             $accountName = trim((string) $loggedInUser['display_name']);
             if ($accountName === '') {
@@ -83,7 +84,8 @@ render_header('กรอกชื่อก่อนเริ่มเรีย�
             <h1 class="mt-2 text-2xl font-extrabold sm:text-3xl"><?= e((string) $course['title']) ?></h1>
             <p class="mt-3 max-w-2xl text-sm leading-7 text-emerald-50"><?= e((string) $course['description']) ?></p>
         </div>
-        <form method="post" class="p-6 sm:p-9" novalidate>
+        <form method="post" class="p-6 sm:p-9" novalidate data-disable-on-submit>
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="course_id" value="<?= $courseId ?>">
             <div>
                 <h2 class="text-xl font-extrabold text-slate-900">กรอกชื่อ–นามสกุลเพื่อเริ่มเรียน</h2>

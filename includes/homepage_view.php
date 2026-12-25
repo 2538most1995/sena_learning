@@ -336,7 +336,7 @@ function homepage_course_cover(array $course, bool $priority = false): void
     ?>
     <div class="nh-cover nh-cover-<?= e($course['category']) ?><?= $cover ? ' nh-cover-image' : '' ?>">
         <?php if ($cover): ?>
-            <img src="<?= e($cover) ?>" alt="" <?= $priority ? 'fetchpriority="high"' : 'loading="lazy"' ?> decoding="async" referrerpolicy="no-referrer">
+            <img src="<?= e($cover) ?>" alt="" width="800" height="450" <?= $priority ? 'fetchpriority="high"' : 'loading="lazy"' ?> decoding="async" referrerpolicy="no-referrer">
         <?php else: ?>
             <?= homepage_category_icon($course['category']) ?>
         <?php endif; ?>
@@ -371,7 +371,8 @@ function homepage_render_course_actions(array $course, bool $isMember, bool $pre
         $icon = $retake ? 'repeat' : 'play';
         if ($isMember && !$preview) {
             ?>
-            <form action="<?= e($start) ?>" method="post">
+            <form action="<?= e($start) ?>" method="post" data-disable-on-submit>
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="course_id" value="<?= $courseId ?>">
                 <button class="nh-button nh-button-<?= e($variant) ?>" type="submit"><?= homepage_icon($icon) ?><span><?= e($label) ?></span></button>
             </form>
@@ -554,10 +555,18 @@ function homepage_render_library(array $data, bool $preview): void
         <p class="nh-empty"><?= $data['filters'] ? 'ไม่พบหลักสูตรที่ตรงกับตัวกรองนี้' : 'ยังไม่มีหลักสูตรเปิดให้เรียนในขณะนี้' ?></p>
     <?php else: ?>
         <div class="nh-course-grid">
-            <?php $filters = homepage_certificate_filters($data); ?>
-            <?php foreach ($data['matching'] as $index => $course): ?>
-                <?php homepage_render_course($course, $data['user'] !== null, $preview, $index === 0, $filters); ?>
-            <?php endforeach; ?>
+            <?php
+            $filters = homepage_certificate_filters($data);
+            $priorityAssigned = false;
+            foreach ($data['matching'] as $course):
+                $hasCoverImage = public_upload_url($course['cover_url']) !== '';
+                $isPriorityCover = !$priorityAssigned && $hasCoverImage;
+                if ($isPriorityCover) {
+                    $priorityAssigned = true;
+                }
+                homepage_render_course($course, $data['user'] !== null, $preview, $isPriorityCover, $filters);
+            endforeach;
+            ?>
         </div>
     <?php endif; ?>
     <?php
@@ -642,6 +651,10 @@ function render_learning_homepage(array $settings, bool $preview = false): void
     $mobileNavItems = homepage_nav_items($enabled, $navStyle, true);
     $headerNav = in_array($navStyle, ['top', 'minimal', 'featured'], true);
     $fileVersion = filemtime(__DIR__ . '/../assets/css/homepage.css');
+    $tokensVersion = is_file(__DIR__ . '/../assets/css/tokens.css') ? filemtime(__DIR__ . '/../assets/css/tokens.css') : 1;
+    $typeVersion = filemtime(__DIR__ . '/../assets/css/type.css');
+    $utilVersion = filemtime(__DIR__ . '/../assets/css/homepage-utilities.css');
+    $metaDesc = 'ระบบจัดการเรียนรู้ออนไลน์ สกร.ระดับอำเภอเสนา เรียนรู้ตามลำดับ ทำแบบทดสอบ และรับเกียรติบัตรออนไลน์ได้ทุกอุปกรณ์';
     ?>
     <!doctype html>
     <html lang="th">
@@ -650,13 +663,27 @@ function render_learning_homepage(array $settings, bool $preview = false): void
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="referrer" content="same-origin">
         <title><?= $preview ? 'ตัวอย่างหน้าเรียน' : 'หน้าเรียน' ?> | <?= APP_NAME ?></title>
+        <?php if ($preview): ?>
+        <meta name="robots" content="noindex, nofollow">
+        <?php else: ?>
+        <meta name="description" content="<?= e($metaDesc) ?>">
+        <link rel="canonical" href="<?= e(APP_URL . '/index.php') ?>">
+        <meta property="og:title" content="<?= e('หน้าเรียน | ' . APP_NAME) ?>">
+        <meta property="og:description" content="<?= e($metaDesc) ?>">
+        <meta property="og:type" content="website">
+        <meta property="og:url" content="<?= e(APP_URL . '/index.php') ?>">
+        <meta property="og:image" content="<?= e(APP_URL . '/assets/images/sena-learning-logo.png') ?>">
+        <meta name="twitter:card" content="summary">
+        <?php endif; ?>
         <link rel="icon" href="<?= e($base) ?>/favicon.ico" sizes="any">
+        <link rel="icon" type="image/png" sizes="32x32" href="<?= e($base) ?>/assets/images/favicon-32x32.png">
         <link rel="apple-touch-icon" href="<?= e($base) ?>/assets/images/apple-touch-icon.png">
-        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css">
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/tokens.css?v=<?= $tokensVersion ?>">
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css?v=<?= $typeVersion ?>">
         <?php if ($theme['font'] === 'noto'): ?>
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap">
         <?php endif; ?>
-        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage-utilities.css">
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage-utilities.css?v=<?= $utilVersion ?>">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/homepage.css?v=<?= $fileVersion ?>">
         <?php help_load_view_assets(!$preview); ?>
         <?php if (!$preview && $data['user']): ?>
@@ -717,7 +744,7 @@ function render_learning_homepage(array $settings, bool $preview = false): void
         </div>
         <?php homepage_render_nav($mobileNavItems, 'bottom'); ?>
         <?php if (!$preview): ?>
-            <?php render_help_tour(true); ?>
+            <?php render_help_tour(false); ?>
         <?php endif; ?>
         <footer class="nh-footer hc-home-footer">
             <div class="hc-home-footer-inner">

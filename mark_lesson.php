@@ -13,6 +13,7 @@ try {
         exit;
     }
 
+    require_valid_csrf_token();
     $attempt = require_attempt();
     $lessonId = (int) post('lesson_id', 0);
     if ($lessonId <= 0) {

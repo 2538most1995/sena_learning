@@ -50,7 +50,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (Throwable $exception) {
         flash($exception->getMessage(), 'error');
     }
-    redirect('users.php');
+    $returnQuery = [];
+    foreach (['q', 'type', 'group', 'level', 'progress', 'page', 'view_user'] as $paramKey) {
+        $val = trim((string) post('return_' . $paramKey, ''));
+        if ($val !== '') {
+            $returnQuery[$paramKey] = $val;
+        }
+    }
+    $returnAnchor = (string) post('return_anchor', '');
+    $returnUrl = 'users.php' . ($returnQuery ? '?' . http_build_query($returnQuery, '', '&', PHP_QUERY_RFC3986) : '');
+    if (in_array($returnAnchor, ['learner-list', 'learner-detail'], true)) {
+        $returnUrl .= '#' . $returnAnchor;
+    }
+    redirect($returnUrl);
 }
 
 $admins = db()->query(
@@ -295,30 +307,36 @@ render_header('จัดการผู้ใช้', 'admin');
 <section class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
     <div>
         <a href="index.php" class="text-sm font-bold text-sea">กลับหลังบ้าน</a>
-        <h1 class="mt-3 text-3xl font-extrabold">จัดการผู้ใช้ <?php render_help_tooltip('การมอบสิทธิ์ผู้ดูแล', 'ผู้ดูแลเว็บไซต์จัดการได้ทุกเมนู ส่วนผู้ดูแลระดับตำบลจัดการเฉพาะฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย', 'admin-users'); ?></h1>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+            <h1 class="text-3xl font-extrabold">จัดการผู้ใช้</h1>
+            <?php render_help_tooltip('การมอบสิทธิ์ผู้ดูแล', 'ผู้ดูแลเว็บไซต์จัดการได้ทุกเมนู ส่วนผู้ดูแลระดับตำบลจัดการเฉพาะฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย', 'admin-users'); ?>
+        </div>
         <p class="mt-2 text-sm text-slate-600">จัดการบัญชีผู้เรียน รหัสผ่าน และสิทธิ์ผู้ดูแลเว็บไซต์</p>
     </div>
 
     <div class="mt-8 grid gap-5 lg:grid-cols-[360px_1fr]">
-        <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm" data-disable-on-submit>
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="grant_admin">
-            <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแลเว็บไซต์<?php render_help_tooltip('สิทธิ์ผู้ดูแลเว็บไซต์', 'เข้าถึงเมนูหลังบ้านทั้งหมด ได้แก่ หลักสูตร บทเรียน คลังข้อสอบ เกียรติบัตร หน้าแรก บัญชีผู้ใช้ และระบบจัดการศูนย์ช่วยเหลือ', 'admin-users'); ?></h2>
+            <div class="flex items-center gap-2">
+                <h2 class="text-xl font-extrabold">มอบสิทธิ์ผู้ดูแลเว็บไซต์</h2>
+                <?php render_help_tooltip('สิทธิ์ผู้ดูแลเว็บไซต์', 'เข้าถึงเมนูหลังบ้านทั้งหมด ได้แก่ หลักสูตร บทเรียน คลังข้อสอบ เกียรติบัตร หน้าแรก บัญชีผู้ใช้ และระบบจัดการศูนย์ช่วยเหลือ', 'admin-users'); ?>
+            </div>
             <p class="mt-1 text-sm text-slate-600">ใช้บัญชีประชาชนทั่วไปที่สมัครและเข้าสู่ระบบได้แล้ว</p>
             <label class="mt-4 block text-sm font-bold text-slate-700" for="admin_email">อีเมลบัญชีผู้ใช้</label>
-            <input id="admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            <button class="mt-4 w-full rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">มอบสิทธิ์ผู้ดูแล</button>
+            <input id="admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-400 px-3 py-2 text-sm">
+            <button class="mt-4 w-full min-h-[44px] rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">มอบสิทธิ์ผู้ดูแล</button>
         </form>
 
         <div class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <div class="border-b border-slate-200 px-5 py-4">
                 <h2 class="text-xl font-extrabold">รายชื่อผู้ดูแล</h2>
-                <p class="mt-1 text-xs text-slate-500">ผู้ดูแลใช้บัญชีเดียวกับหน้าเรียน</p>
+                <p class="mt-1 text-xs text-slate-600">ผู้ดูแลใช้บัญชีเดียวกับหน้าเรียน</p>
             </div>
-            <div class="overflow-x-auto">
+            <div class="overflow-x-auto" tabindex="0" role="region" aria-label="ตารางรายชื่อผู้ดูแลระบบ">
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
-                    <thead class="bg-slate-50 text-left text-xs font-extrabold uppercase tracking-wide text-slate-500">
-                        <tr><th class="px-4 py-3">บัญชี</th><th class="px-4 py-3">เข้าสู่ระบบล่าสุด</th><th class="px-4 py-3">ตั้งรหัสใหม่</th><th class="px-4 py-3"></th></tr>
+                    <thead class="bg-slate-50 text-left text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                        <tr><th class="px-4 py-3">บัญชี</th><th class="px-4 py-3">เข้าสู่ระบบล่าสุด</th><th class="px-4 py-3">ตั้งรหัสใหม่</th><th class="px-4 py-3"><span class="sr-only">จัดการสิทธิ์</span></th></tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                     <?php foreach ($admins as $admin): ?>
@@ -336,8 +354,8 @@ render_header('จัดการผู้ใช้', 'admin');
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reset_admin_password">
                                     <input type="hidden" name="admin_id" value="<?= (int) $admin['id'] ?>">
-                                    <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 8 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้บัญชี <?= e((string) ($admin['email'] ?? $admin['username'])) ?>" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs">
-                                    <button class="rounded-lg border border-sea px-3 py-2 text-xs font-bold text-sea hover:bg-teal-50">บันทึก</button>
+                                    <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 8 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้บัญชี <?= e((string) ($admin['email'] ?? $admin['username'])) ?>" class="min-w-0 flex-1 rounded-lg border border-slate-400 px-3 py-2 text-xs">
+                                    <button class="rounded-lg border border-sea px-3 py-2 text-xs font-bold text-sea hover:bg-teal-50" aria-label="<?= e('บันทึกรหัสผ่านใหม่ให้ ' . (string) $admin['display_name']) ?>">บันทึก</button>
                                 </form>
                             </td>
                             <td class="px-4 py-4">
@@ -346,7 +364,7 @@ render_header('จัดการผู้ใช้', 'admin');
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="<?= $isTambonAdmin ? 'revoke_tambon_admin' : 'revoke_admin' ?>">
                                     <input type="hidden" name="admin_id" value="<?= (int) $admin['id'] ?>">
-                                    <button class="text-xs font-bold text-red-600 hover:underline">ถอนสิทธิ์</button>
+                                    <button class="text-xs font-bold text-red-700 hover:underline" aria-label="<?= e('ถอนสิทธิ์ผู้ดูแลของ ' . (string) $admin['display_name']) ?>">ถอนสิทธิ์</button>
                                 </form>
                                 <?php endif; ?>
                             </td>
@@ -359,7 +377,10 @@ render_header('จัดการผู้ใช้', 'admin');
     </div>
 
     <section class="mt-8 rounded-lg border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="tambon-admin-title">
-        <h2 id="tambon-admin-title" class="text-xl font-extrabold">ผู้ดูแลระดับตำบล<?php render_help_tooltip('ขอบเขตสิทธิ์ครู / ผู้ดูแลระดับตำบล', 'ใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรเฉพาะตำบลที่ได้รับมอบหมาย และอ่านคู่มือสำหรับครูในศูนย์ช่วยเหลือได้', 'admin-users'); ?></h2>
+        <div class="flex flex-wrap items-center gap-2">
+            <h2 id="tambon-admin-title" class="text-xl font-extrabold">ผู้ดูแลระดับตำบล</h2>
+            <?php render_help_tooltip('ขอบเขตสิทธิ์ครู / ผู้ดูแลระดับตำบล', 'ใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรเฉพาะตำบลที่ได้รับมอบหมาย และอ่านคู่มือสำหรับครูในศูนย์ช่วยเหลือได้', 'admin-users'); ?>
+        </div>
         <p class="mt-1 text-sm text-slate-600">ผู้ดูแลตำบลใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย ผู้ดูแลเว็บไซต์ตรวจและเผยแพร่หลักสูตร</p>
         <div class="mt-4 grid gap-5 lg:grid-cols-[360px_1fr]">
             <form method="post" class="rounded-lg border border-slate-200 p-4">
@@ -474,7 +495,7 @@ render_header('จัดการผู้ใช้', 'admin');
                 <div><span>เกียรติบัตร</span><strong><?= (int) $selectedUser['certificate_count'] ?></strong><small>ใบที่เปิดดูได้</small></div>
             </div>
             <?php if ($selectedUserCourses): ?>
-                <div class="overflow-x-auto">
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="<?= e('ตารางประวัติการเรียนของ ' . (string) $selectedUser['display_name']) ?>">
                     <table class="attempt-table admin-user-course-table">
                         <thead>
                             <tr><th>หลักสูตร</th><th>สถานะ</th><th>คะแนนหลังเรียน</th><th>อัปเดตล่าสุด</th><th>เกียรติบัตร</th></tr>
@@ -495,7 +516,7 @@ render_header('จัดการผู้ใช้', 'admin');
                                     <td class="text-slate-500"><?= e((string) $courseAttempt['updated_at']) ?></td>
                                     <td>
                                         <?php if ($hasCertificate): ?>
-                                            <a class="attempt-certificate-link" href="../certificate_view.php?code=<?= e(rawurlencode($certificateCode)) ?>" target="_blank" rel="noopener" aria-label="ดูเกียรติบัตรหลักสูตร <?= e((string) $courseAttempt['course_title']) ?> ของ <?= e((string) $selectedUser['display_name']) ?> (เปิดแท็บใหม่)">ดูเกียรติบัตร</a>
+                                            <a class="attempt-certificate-link" href="../certificate_view.php?code=<?= e(rawurlencode($certificateCode)) ?>" target="_blank" rel="noopener noreferrer" aria-label="ดูเกียรติบัตรหลักสูตร <?= e((string) $courseAttempt['course_title']) ?> ของ <?= e((string) $selectedUser['display_name']) ?> (เปิดแท็บใหม่)">ดูเกียรติบัตร</a>
                                         <?php else: ?>
                                             <span class="attempt-certificate-empty">ยังไม่มี</span>
                                         <?php endif; ?>
@@ -512,21 +533,24 @@ render_header('จัดการผู้ใช้', 'admin');
     <?php endif; ?>
 
     <div class="admin-user-list-panel">
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto" tabindex="0" role="region" aria-label="ตารางบัญชีผู้เรียน">
             <table class="admin-user-list-table">
                 <thead>
                     <tr><th>ชื่อผู้เรียน</th><th>ประเภท / บัญชี</th><th>กลุ่มเรียน / ระดับ</th><th>สรุปการเรียน</th><th>จัดการรหัสผ่าน</th><th>จัดการ</th></tr>
                 </thead>
                 <tbody>
                 <?php foreach ($users as $user): ?>
+                    <?php $uName = (string) $user['display_name']; ?>
                     <tr>
                         <td>
                             <form method="post" class="admin-user-name-form">
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="action" value="save_user_name">
                                 <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
-                                <input name="display_name" required value="<?= e((string) $user['display_name']) ?>" aria-label="ชื่อผู้เรียน <?= e((string) $user['display_name']) ?>">
-                                <button>บันทึกชื่อ</button>
+                                <?php foreach ($userListParams as $rk => $rv): ?><?php if ((string) $rv !== ''): ?><input type="hidden" name="return_<?= e((string) $rk) ?>" value="<?= e((string) $rv) ?>"><?php endif; ?><?php endforeach; ?>
+                                <input type="hidden" name="return_anchor" value="learner-list">
+                                <input name="display_name" required value="<?= e($uName) ?>" aria-label="ชื่อผู้เรียน <?= e($uName) ?>">
+                                <button aria-label="<?= e('บันทึกชื่อของ ' . $uName) ?>">บันทึกชื่อ</button>
                             </form>
                         </td>
                         <td>
@@ -541,7 +565,7 @@ render_header('จัดการผู้ใช้', 'admin');
                                 <strong class="admin-user-group-name"><?= e((string) ($user['skr_class_name'] ?: 'ไม่ระบุกลุ่มเรียน')) ?></strong>
                                 <span class="admin-user-account-line"><?= e((string) ($user['skr_level_name'] ?: 'ไม่ระบุระดับ')) ?></span>
                             <?php else: ?>
-                                <span class="text-slate-400">-</span>
+                                <span class="text-slate-600">-</span>
                             <?php endif; ?>
                         </td>
                         <td>
@@ -550,7 +574,7 @@ render_header('จัดการผู้ใช้', 'admin');
                                 <span><strong><?= (int) $user['completed_course_count'] ?></strong> จบและผ่าน</span>
                                 <span><strong><?= (int) $user['certificate_count'] ?></strong> เกียรติบัตร</span>
                             </div>
-                            <a class="admin-user-detail-link" href="<?= e(admin_users_url($userListParams + ['view_user' => (int) $user['id']])) ?>#learner-detail">ดูประวัติรายคน</a>
+                            <a class="admin-user-detail-link" href="<?= e(admin_users_url($userListParams + ['view_user' => (int) $user['id']])) ?>#learner-detail" aria-label="<?= e('ดูประวัติการเรียนของ ' . $uName) ?>">ดูประวัติรายคน</a>
                         </td>
                         <td>
                             <?php if ($user['role'] !== 'learner'): ?>
@@ -560,11 +584,13 @@ render_header('จัดการผู้ใช้', 'admin');
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reset_user_password">
                                     <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
-                                    <input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 6 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้ <?= e((string) $user['display_name']) ?>">
-                                    <button>บันทึก</button>
+                                    <?php foreach ($userListParams as $rk => $rv): ?><?php if ((string) $rv !== ''): ?><input type="hidden" name="return_<?= e((string) $rk) ?>" value="<?= e((string) $rv) ?>"><?php endif; ?><?php endforeach; ?>
+                                    <input type="hidden" name="return_anchor" value="learner-list">
+                                    <input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 6 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้ <?= e($uName) ?>">
+                                    <button aria-label="<?= e('บันทึกรหัสผ่านใหม่ให้ ' . $uName) ?>">บันทึก</button>
                                 </form>
                             <?php else: ?>
-                                <span class="text-xs text-slate-400">จัดการจากระบบ ศกร.</span>
+                                <span class="text-xs text-slate-600">จัดการจากระบบ ศกร.</span>
                             <?php endif; ?>
                         </td>
                         <td>
@@ -573,7 +599,9 @@ render_header('จัดการผู้ใช้', 'admin');
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="action" value="delete_user">
                                 <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
-                                <button class="admin-user-delete-button">ลบ</button>
+                                <?php foreach ($userListParams as $rk => $rv): ?><?php if ((string) $rv !== ''): ?><input type="hidden" name="return_<?= e((string) $rk) ?>" value="<?= e((string) $rv) ?>"><?php endif; ?><?php endforeach; ?>
+                                <input type="hidden" name="return_anchor" value="learner-list">
+                                <button class="admin-user-delete-button" aria-label="<?= e('ลบบัญชีผู้ใช้ ' . $uName) ?>">ลบ</button>
                             </form>
                             <?php endif; ?>
                         </td>

@@ -2,6 +2,7 @@
     --course-ink: var(--aw-text, #173531);
     --course-muted: var(--aw-muted, #4d645f);
     --course-line: var(--aw-line, #d8e5df);
+    --course-control-border: var(--sena-border-control, #6b8482);
     --course-green: var(--aw-green, #0b6b60);
     --course-tint: #edf7f2;
     box-sizing: border-box;
@@ -25,7 +26,7 @@
     margin-top: .35rem;
     font-size: clamp(1.7rem, 2.8vw, 2.2rem);
     font-weight: 700;
-    line-height: 1.25;
+    line-height: 1.35;
 }
 
 .course-editor-back { color: var(--course-green); font-size: .9rem; font-weight: 650; }
@@ -78,16 +79,20 @@
     min-width: 0;
     min-height: 44px;
     padding: .6rem .75rem;
-    border: 1px solid var(--course-line);
+    border: 1px solid var(--course-control-border);
     border-radius: 8px;
     background: white;
     font: inherit;
     color: var(--course-ink);
 }
 
+.course-editor-field :is(input, textarea, select)[aria-invalid="true"] {
+    border-color: var(--sena-danger, #b91c1c);
+}
+
 .course-editor-field textarea { min-height: 8rem; resize: vertical; }
 .course-editor-field select { padding-inline-end: 1.5rem; overflow: hidden; text-overflow: ellipsis; }
-.course-editor-field input::placeholder { color: #627772; }
+.course-editor-field :is(input, textarea)::placeholder { color: var(--sena-placeholder, #526870); opacity: 1; }
 
 .course-editor-certificate, .course-editor-choice-list {
     display: grid;
@@ -150,7 +155,7 @@
     cursor: pointer;
 }
 .course-editor-field input::file-selector-button:hover { background: #dcefe6; }
-.course-cover-clear { min-height: 36px; justify-self: start; color: var(--course-green); font-size: .86rem; font-weight: 650; }
+.course-cover-clear { min-height: 44px; padding: .35rem .5rem; justify-self: start; color: var(--course-green); font-size: .86rem; font-weight: 600; }
 .course-cover-clear:hover { text-decoration: underline; text-underline-offset: .2em; }
 
 .course-editor-access { min-width: 0; padding: 0; border: 0; }
@@ -233,6 +238,6 @@
 }
 
 @media (max-width: 899px) {
-    .course-editor-cover-jump { display: inline-flex; align-items: center; min-height: 36px; color: var(--course-green); font-size: .85rem; font-weight: 700; }
+    .course-editor-cover-jump { display: inline-flex; align-items: center; min-height: 44px; color: var(--course-green); font-size: .85rem; font-weight: 700; }
     .course-editor-cover-jump:hover { text-decoration: underline; text-underline-offset: .2em; }
 }

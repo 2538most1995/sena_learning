@@ -170,9 +170,10 @@ foreach (['upload_max_filesize' => 'ต่อไฟล์', 'post_max_size' => '
         $coverLimits[] = $label . ' ' . $limit;
     }
 }
-render_header($pageTitle, 'admin');
+render_header($pageTitle, 'admin', '', [
+    'head_html' => '<link rel="stylesheet" href="' . e($base) . '/assets/css/course-form.css?v=' . filemtime(__DIR__ . '/../assets/css/course-form.css') . '">',
+]);
 ?>
-<link rel="stylesheet" href="<?= e($base) ?>/assets/css/course-form.css?v=<?= filemtime(__DIR__ . '/../assets/css/course-form.css') ?>">
 <section class="course-editor" aria-labelledby="course-editor-title">
     <header class="course-editor-header">
         <div>
@@ -185,7 +186,7 @@ render_header($pageTitle, 'admin');
         <?php endif; ?>
     </header>
 
-    <form method="post" enctype="multipart/form-data" class="course-editor-form">
+    <form method="post" enctype="multipart/form-data" class="course-editor-form" data-disable-on-submit>
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <section class="course-editor-panel course-editor-details" aria-labelledby="course-details-title">
             <h2 id="course-details-title">ข้อมูลหลักสูตร</h2>
@@ -209,7 +210,10 @@ render_header($pageTitle, 'admin');
                 <p class="course-editor-hint">ตำบลที่รับผิดชอบ <strong><?= e($tambonAreas[$managerTambonId]) ?></strong> · ผู้ดูแลเว็บไซต์ตรวจและเผยแพร่ฉบับร่าง</p>
             <?php else: ?>
             <div class="course-editor-field">
-                <label for="tambon_id">ตำบลที่รับผิดชอบ <?php render_help_tooltip('ตำบลที่รับผิดชอบ', 'มอบหมายหลักสูตรให้ผู้ดูแลระดับตำบลแก้ไขรายละเอียดและภาพปกฉบับร่างได้ ก่อนผู้ดูแลเว็บไซต์ตรวจและเผยแพร่', 'admin-course'); ?></label>
+                <div class="flex items-center gap-1.5">
+                    <label for="tambon_id">ตำบลที่รับผิดชอบ</label>
+                    <?php render_help_tooltip('ตำบลที่รับผิดชอบ', 'มอบหมายหลักสูตรให้ผู้ดูแลระดับตำบลแก้ไขรายละเอียดและภาพปกฉบับร่างได้ ก่อนผู้ดูแลเว็บไซต์ตรวจและเผยแพร่', 'admin-course'); ?>
+                </div>
                 <select id="tambon_id" name="tambon_id" aria-describedby="course-tambon-hint">
                     <option value="">ส่วนกลาง</option>
                     <?php foreach ($tambonAreas as $areaId => $areaName): ?>
@@ -224,7 +228,10 @@ render_header($pageTitle, 'admin');
                     <input id="certificate_title" name="certificate_title" maxlength="255" required value="<?= e($course['certificate_title']) ?>">
                 </div>
                 <div class="course-editor-field">
-                    <label for="pass_percent">เกณฑ์ผ่าน (%) <?php render_help_tooltip('เกณฑ์ผ่าน (%)', 'ผู้เรียนต้องเรียนครบตามลำดับและได้คะแนนข้อสอบรวมไม่ต่ำกว่าเกณฑ์นี้จึงจะออกเกียรติบัตรได้', 'admin-course'); ?></label>
+                    <div class="flex items-center gap-1.5">
+                        <label for="pass_percent">เกณฑ์ผ่าน (%)</label>
+                        <?php render_help_tooltip('เกณฑ์ผ่าน (%)', 'ผู้เรียนต้องเรียนครบตามลำดับและได้คะแนนข้อสอบรวมไม่ต่ำกว่าเกณฑ์นี้จึงจะออกเกียรติบัตรได้', 'admin-course'); ?>
+                    </div>
                     <input id="pass_percent" name="pass_percent" type="number" min="0" max="100" step="0.01" value="<?= e((string) $course['pass_percent']) ?>">
                 </div>
             </div>
@@ -268,7 +275,11 @@ render_header($pageTitle, 'admin');
         <section class="course-editor-panel course-editor-publishing" aria-labelledby="course-publishing-title">
             <h2 id="course-publishing-title">การเข้าเรียนและการเผยแพร่</h2>
             <fieldset class="course-editor-access">
-                <legend>สิทธิ์การเข้าเรียน <?php render_help_tooltip('สิทธิ์การเข้าเรียน', 'สาธารณะ: กรอกชื่อ–นามสกุลแล้วเรียนได้ทันที · ต้องเข้าสู่ระบบ: ใช้บัญชีนักศึกษา ศกร. หรือบัญชีประชาชนทั่วไป', 'admin-course'); ?></legend>
+                <legend>สิทธิ์การเข้าเรียน</legend>
+                <div class="mb-2 flex items-center gap-1.5">
+                    <span class="course-editor-hint">เลือกว่าผู้เรียนต้องเข้าสู่ระบบก่อนเรียนหรือไม่</span>
+                    <?php render_help_tooltip('สิทธิ์การเข้าเรียน', 'สาธารณะ: กรอกชื่อ–นามสกุลแล้วเรียนได้ทันที · ต้องเข้าสู่ระบบ: ใช้บัญชีนักศึกษา ศกร. หรือบัญชีประชาชนทั่วไป', 'admin-course'); ?>
+                </div>
                 <div class="course-editor-choice-list">
                     <label class="course-editor-choice">
                         <input type="radio" name="access_mode" value="public" required <?= $accessMode === 'public' ? 'checked' : '' ?>>

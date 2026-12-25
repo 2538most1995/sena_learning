@@ -140,9 +140,10 @@ $listQuery = $filters + ($page > 1 ? ['page' => $page] : []);
 $tabLabel = $tab === 'categories' ? 'หมวดหมู่' : 'บทความและ FAQ';
 $canCreate = $tab === 'categories' || $categories !== [];
 
-render_header('จัดการศูนย์ช่วยเหลือ', 'admin');
+render_header('จัดการศูนย์ช่วยเหลือ', 'admin', '', [
+    'head_html' => '<link rel="stylesheet" href="' . e($base) . '/assets/css/help-center-admin.css?v=' . filemtime(__DIR__ . '/../assets/css/help-center-admin.css') . '">',
+]);
 ?>
-<link rel="stylesheet" href="<?= e($base) ?>/assets/css/help-center-admin.css?v=<?= filemtime(__DIR__ . '/../assets/css/help-center-admin.css') ?>">
 <section class="help-cms" aria-labelledby="help-cms-title">
     <header class="help-cms-hero">
         <div>
@@ -453,7 +454,7 @@ render_header('จัดการศูนย์ช่วยเหลือ', 'a
 
                     <details class="help-cms-panel help-cms-delete">
                         <summary><?= admin_workspace_icon('trash') ?> ลบ<?= $tab === 'categories' ? 'หมวดหมู่' : 'เนื้อหา' ?>นี้</summary>
-                        <form method="post" action="<?= e(help_cms_url($listQuery)) ?>">
+                        <form method="post" action="<?= e(help_cms_url($listQuery)) ?>" data-disable-on-submit>
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                             <input type="hidden" name="id" value="<?= (int) $selected['id'] ?>">
                             <input type="hidden" name="version" value="<?= (int) $selected['version'] ?>">

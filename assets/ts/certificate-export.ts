@@ -145,6 +145,7 @@
 
         try {
             const variants = [[2560, .82], [2304, .78], [2048, .76], [1800, .72], [1600, .68], [1440, .64], [1280, .60]];
+            let smallest: Blob | null = null;
             for (const [width, quality] of variants) {
                 scaled.width = Math.min(canvas.width, width);
                 scaled.height = Math.round(scaled.width * canvas.height / canvas.width);
@@ -159,13 +160,15 @@
                 pdf.addImage(scaled.toDataURL('image/jpeg', quality), 'JPEG',
                     (pageWidth - drawWidth) / 2, (pageHeight - drawHeight) / 2, drawWidth, drawHeight);
                 const blob = pdf.output('blob');
+                if (!smallest || blob.size < smallest.size) smallest = blob;
                 if (blob.size <= 1_000_000) return blob;
             }
+            if (smallest) return smallest;
         } finally {
             scaled.width = 0;
             scaled.height = 0;
         }
-        throw new Error('ไฟล์ PDF มีขนาดเกิน 1 MB กรุณาบันทึกเป็นรูป PNG');
+        throw new Error('สร้างไฟล์ PDF ไม่สำเร็จ กรุณาบันทึกเป็นรูป PNG');
     }
 
     async function generate(kind: ExportKind, canvasSheet: HTMLElement): Promise<Blob> {
@@ -369,6 +372,25 @@
         }
     });
 
+    if (dialog && hasDialog && !('closedBy' in HTMLDialogElement.prototype)) {
+        const outside = (event: PointerEvent) => {
+            const rect = dialog.getBoundingClientRect();
+            return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+        };
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', (event) => {
+            pressedOutside = outside(event);
+        });
+        dialog.addEventListener('pointercancel', () => {
+            pressedOutside = false;
+        });
+        dialog.addEventListener('pointerup', (event) => {
+            const shouldClose = pressedOutside && outside(event);
+            pressedOutside = false;
+            if (shouldClose) dialog.close();
+        });
+    }
+
     dialog?.addEventListener('close', () => {
         fileImage?.removeAttribute('src');
         fileDownload?.removeAttribute('href');
@@ -376,9 +398,9 @@
         if (offeredUrl) releaseUrl(offeredUrl);
         offeredUrl = null;
         offeredFile = null;
-        opener?.focus();
+        (opener ?? buttons[0])?.focus();
         opener = null;
     });
 
-    if (page.dataset.autoDownload === 'true') void exportFile('pdf', null);
+    if (page.dataset.autoDownload === 'true') void exportFile('pdf', buttons.find((b) => b.dataset.certificateExport === 'pdf') ?? null);
 })();

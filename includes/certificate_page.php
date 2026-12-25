@@ -3,6 +3,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/certificate_renderer.php';
 
+function certificate_fonts_head_html(): string
+{
+    return '<link rel="preconnect" href="https://fonts.googleapis.com">' . "\n"
+        . '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' . "\n"
+        . '<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&amp;family=Charm:wght@400;700&amp;family=Mitr:wght@300;400;500;600&amp;family=Chakra+Petch:wght@300;400;500;600;700&amp;family=Sriracha&amp;display=swap" rel="stylesheet">';
+}
+
 function certificate_action_icon(string $action): string
 {
     $path = match ($action) {
@@ -32,7 +39,6 @@ function render_certificate_page(
         'openExternalBrowser' => '1',
     ], '', '&', PHP_QUERY_RFC3986);
     ?>
-    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&amp;family=Charm:wght@400;700&amp;family=Mitr:wght@300;400;500;600&amp;family=Chakra+Petch:wght@300;400;500;600;700&amp;family=Sriracha&amp;display=swap" rel="stylesheet">
     <section class="certificate-page mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8"
         data-certificate-page data-asset-root="<?= e($assets) ?>"
         data-certificate-name="<?= e((string) $certificate['learner_name']) ?>"
@@ -91,18 +97,18 @@ function render_certificate_page(
             </div>
         </div>
 
-        <dialog class="certificate-file-dialog no-print" data-certificate-dialog
+        <dialog class="certificate-file-dialog no-print" closedby="any" data-certificate-dialog
             aria-labelledby="certificate-file-title" aria-describedby="certificate-file-description">
             <form method="dialog" class="certificate-file-heading">
                 <h2 id="certificate-file-title">บันทึกเกียรติบัตร</h2>
                 <button type="submit" class="certificate-button certificate-button-neutral">ปิด</button>
             </form>
             <p id="certificate-file-description">บันทึกหรือแชร์ไฟล์ หากปุ่มดาวน์โหลดใช้ไม่ได้ ให้เปิดไฟล์แล้วบันทึกจากเบราว์เซอร์</p>
-            <img data-certificate-file-image alt="รูปเกียรติบัตรสำหรับบันทึก" hidden>
+            <img data-certificate-file-image width="1024" height="724" alt="รูปเกียรติบัตรสำหรับบันทึก" hidden>
             <div class="certificate-file-actions">
                 <button type="button" class="certificate-button certificate-button-primary" data-certificate-share hidden>บันทึกลงเครื่อง / แชร์</button>
                 <a class="certificate-button certificate-button-outline" data-certificate-file-download>ดาวน์โหลดไฟล์</a>
-                <a class="certificate-button certificate-button-neutral" data-certificate-file-open target="_blank" rel="noopener">เปิดไฟล์ในแท็บใหม่</a>
+                <a class="certificate-button certificate-button-neutral" data-certificate-file-open target="_blank" rel="noopener noreferrer">เปิดไฟล์ในแท็บใหม่</a>
                 <a class="certificate-button certificate-button-outline" data-certificate-file-external href="<?= e($externalUrl) ?>" rel="noreferrer" hidden>
                     <?= certificate_action_icon('external') ?><span>เปิดใน Safari / Chrome</span>
                 </a>

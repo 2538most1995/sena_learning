@@ -150,7 +150,7 @@ render_header('จัดการการเรียนรู้', 'admin');
                         <div class="workspace-course-main">
                             <div class="workspace-course-cover">
                                 <?php if ($cover !== ''): ?>
-                                    <img src="<?= e($cover) ?>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+                                    <img src="<?= e($cover) ?>" alt="" width="120" height="68" loading="lazy" decoding="async" referrerpolicy="no-referrer">
                                 <?php else: ?><?= admin_workspace_icon('book') ?><?php endif; ?>
                             </div>
                             <div class="workspace-course-name">
@@ -181,22 +181,23 @@ render_header('จัดการการเรียนรู้', 'admin');
                             <li><a href="attempts.php?course_id=<?= $id ?>&amp;audience=all"><?= (int) $course['learner_count'] ?> ผู้เรียน <span aria-hidden="true">↗</span></a></li>
                         </ul>
 
-                        <div class="workspace-course-actions" role="group" aria-label="จัดการหลักสูตร">
-                            <a class="workspace-action is-edit" href="course_form.php?id=<?= $id ?>"><?= admin_workspace_icon('edit') ?> แก้ไข</a>
-                            <a class="workspace-action is-order" href="lessons.php?course_id=<?= $id ?>"><?= admin_workspace_icon('list') ?> จัดลำดับ</a>
-                            <a class="workspace-action is-quiz" href="questions.php?course_id=<?= $id ?>"><?= admin_workspace_icon('quiz') ?> ข้อสอบ</a>
-                            <a class="workspace-action is-award" href="certificate_settings.php?course_id=<?= $id ?>"><?= admin_workspace_icon('award') ?> เกียรติบัตร</a>
+                        <div class="workspace-course-actions" role="group" aria-label="<?= e('จัดการหลักสูตร ' . $course['title']) ?>">
+                            <a class="workspace-action is-edit" href="course_form.php?id=<?= $id ?>" aria-label="<?= e('แก้ไขหลักสูตร ' . $course['title']) ?>"><?= admin_workspace_icon('edit') ?> แก้ไข</a>
+                            <a class="workspace-action is-order" href="lessons.php?course_id=<?= $id ?>" aria-label="<?= e('จัดลำดับบทเรียน ' . $course['title']) ?>"><?= admin_workspace_icon('list') ?> จัดลำดับ</a>
+                            <a class="workspace-action is-quiz" href="questions.php?course_id=<?= $id ?>" aria-label="<?= e('จัดการข้อสอบ ' . $course['title']) ?>"><?= admin_workspace_icon('quiz') ?> ข้อสอบ</a>
+                            <a class="workspace-action is-award" href="certificate_settings.php?course_id=<?= $id ?>" aria-label="<?= e('ตั้งค่าเกียรติบัตร ' . $course['title']) ?>"><?= admin_workspace_icon('award') ?> เกียรติบัตร</a>
                             <button class="workspace-action is-share" type="button" data-course-share data-course-title="<?= e($course['title']) ?>"
-                                data-course-url="<?= e(course_share_url($id)) ?>" data-course-published="<?= $isPublished ? '1' : '0' ?>">
+                                data-course-url="<?= e(course_share_url($id)) ?>" data-course-published="<?= $isPublished ? '1' : '0' ?>"
+                                aria-label="<?= e('แชร์หลักสูตร ' . $course['title']) ?>">
                                 <?= admin_workspace_icon('share') ?> แชร์
                             </button>
                             <details class="workspace-more">
-                                <summary class="workspace-action"><?= admin_workspace_icon('more') ?> เพิ่มเติม</summary>
+                                <summary class="workspace-action" aria-label="<?= e('ตัวเลือกเพิ่มเติมของหลักสูตร ' . $course['title']) ?>"><?= admin_workspace_icon('more') ?> เพิ่มเติม</summary>
                                 <form method="post" onsubmit="return confirm(<?= e($deleteMessageJson ?: '""') ?>)">
                                     <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
                                     <input type="hidden" name="action" value="delete_course">
                                     <input type="hidden" name="course_id" value="<?= $id ?>">
-                                    <button class="workspace-action is-danger" type="submit"><?= admin_workspace_icon('trash') ?> ลบหลักสูตร</button>
+                                    <button class="workspace-action is-danger" type="submit" aria-label="<?= e('ลบหลักสูตร ' . $course['title']) ?>"><?= admin_workspace_icon('trash') ?> ลบหลักสูตร</button>
                                 </form>
                             </details>
                         </div>
@@ -206,7 +207,7 @@ render_header('จัดการการเรียนรู้', 'admin');
         <?php endif; ?>
     </section>
 </section>
-<dialog id="course-share-dialog" class="course-share-dialog" aria-labelledby="course-share-title" aria-describedby="course-share-description">
+<dialog id="course-share-dialog" class="course-share-dialog" closedby="any" aria-labelledby="course-share-title" aria-describedby="course-share-description">
     <div class="course-share-dialog__header">
         <div>
             <h2 id="course-share-title">แชร์หลักสูตร</h2>
@@ -225,7 +226,7 @@ render_header('จัดการการเรียนรู้', 'admin');
                 <div class="course-share-dialog__actions">
                     <button type="button" class="course-share-primary" id="copy-course-share">คัดลอกลิงก์</button>
                     <button type="button" class="course-share-secondary" id="native-course-share">แชร์ลิงก์</button>
-                    <a class="course-share-secondary" id="open-course-share" href="#" target="_blank" rel="noopener">เปิดหน้าหลักสูตร ↗</a>
+                    <a class="course-share-secondary" id="open-course-share" href="#" target="_blank" rel="noopener noreferrer">เปิดหน้าหลักสูตร ↗</a>
                 </div>
                 <p id="course-share-status" class="course-share-dialog__status" role="status" aria-live="polite"></p>
             </div>

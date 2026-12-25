@@ -1,14 +1,15 @@
 .home-builder {
-    --builder-ink: #182942;
-    --builder-muted: #495b71;
-    --builder-line: #ccd8e1;
-    --builder-teal: #0b675e;
+    --builder-ink: var(--sena-ink, #182942);
+    --builder-muted: var(--sena-muted, #495b71);
+    --builder-line: var(--sena-border, #ccd8e1);
+    --builder-control-border: var(--sena-border-control, #6b8482);
+    --builder-teal: var(--sena-brand, #0d6c64);
     --builder-blue: #263c77;
     --builder-surface: #f4f7fc;
     max-width: 1440px;
     padding: clamp(.8rem, 3vw, 2rem);
     color: var(--builder-ink);
-    font-family: Anuphan, sans-serif;
+    font-family: var(--sena-font-sans, Anuphan, system-ui, sans-serif);
 }
 
 .home-builder :where(button, input, select, a, summary):focus-visible {
@@ -36,8 +37,8 @@
 .builder-heading h1 {
     margin: .25rem 0;
     font-size: clamp(1.7rem, 3.5vw, 2.6rem);
-    font-weight: 750;
-    line-height: 1.25;
+    font-weight: 700;
+    line-height: 1.35;
 }
 
 .builder-heading p { color: #e0eaf4; }
@@ -70,10 +71,10 @@
     color: #065349;
     background: #d9f3e7;
     font-size: .8rem;
-    font-weight: 750;
+    font-weight: 700;
 }
 
-.builder-live a { padding: 0 .05rem; min-height: 32px; }
+.builder-live a { display: inline-flex; align-items: center; padding: 0 .15rem; min-height: 44px; }
 .builder-navigation {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -123,7 +124,7 @@
     padding: 0 .25rem;
     color: var(--builder-blue);
     font-size: 1.1rem;
-    font-weight: 750;
+    font-weight: 700;
 }
 
 .builder-template-grid {
@@ -155,7 +156,7 @@
 .builder-template:hover { border-color: var(--thumb-accent); }
 .builder-template:has(:checked) { background: var(--thumb-bg); border-color: var(--thumb-accent); box-shadow: inset 0 0 0 1px var(--thumb-accent); }
 .builder-template:has(:focus-visible) { outline: 3px solid var(--builder-blue); outline-offset: 2px; }
-.builder-template-name { display: flex; align-items: flex-start; gap: .35rem; font-size: .875rem; line-height: 1.3; font-weight: 750; overflow-wrap: anywhere; }
+.builder-template-name { display: flex; align-items: flex-start; gap: .35rem; font-size: .875rem; line-height: 1.38; font-weight: 700; overflow-wrap: anywhere; }
 .builder-template-name :is(.builder-icon, .admin-icon) { color: var(--thumb-ink); width: 1rem; height: 1rem; }
 .builder-template-description { font-size: .81rem; line-height: 1.42; color: var(--builder-muted); overflow-wrap: anywhere; }
 .builder-template-selected { display: none; }
@@ -261,15 +262,15 @@
 .builder-section-switch input:checked + .builder-switch .builder-switch-track::before { background: #fff; }
 .builder-section-switch input:checked + .builder-switch .builder-switch-on { display: inline; }
 .builder-section-switch input:focus-visible + .builder-switch .builder-switch-track { outline: 3px solid var(--builder-blue); outline-offset: 2px; }
-.builder-drag { padding: .3rem .45rem; font-size: 1.2rem; color: var(--builder-muted); cursor: grab; touch-action: none; user-select: none; }
+.builder-drag { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: .25rem; font-size: 1.2rem; color: var(--builder-muted); cursor: grab; touch-action: none; user-select: none; }
 .is-dragging .builder-drag { cursor: grabbing; }
 
-.builder-move { display: flex; gap: .2rem; }
+.builder-move { display: flex; gap: .25rem; }
 .builder-move button, .builder-device-controls button {
-    min-width: 36px;
+    min-width: 44px;
     min-height: 44px;
     padding: .15rem .45rem;
-    border: 1px solid var(--builder-line);
+    border: 1px solid var(--builder-control-border);
     border-radius: 7px;
     background: white;
     font-weight: 700;
@@ -277,13 +278,13 @@
 .builder-move button[aria-disabled=true] { opacity: .44; cursor: default; }
 
 .builder-theme { display: grid; gap: .75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.builder-theme label { display: grid; gap: .25rem; min-width: 0; font-weight: 650; font-size: .875rem; }
+.builder-theme label { display: grid; gap: .25rem; min-width: 0; font-weight: 600; font-size: .875rem; }
 .builder-theme :is(input, select) {
     width: 100%;
     min-width: 0;
     min-height: 44px;
     padding: .35rem .5rem;
-    border: 1px solid var(--builder-line);
+    border: 1px solid var(--builder-control-border);
     border-radius: 8px;
     background: white;
     color: var(--builder-ink);
@@ -302,8 +303,27 @@
     box-shadow: 0 6px 20px #18294222;
 }
 .builder-save-state { overflow-wrap: anywhere; }
-#builder-edit-status { color: var(--builder-ink); font-size: .9rem; font-weight: 750; }
+#builder-edit-status { color: var(--builder-ink); font-size: .9rem; font-weight: 700; }
 #builder-publish-help { color: var(--builder-muted); font-size: .8rem; }
+
+.builder-publish-confirm { position: relative; }
+.builder-publish-confirm summary { list-style: none; cursor: pointer; }
+.builder-publish-confirm summary::-webkit-details-marker { display: none; }
+.builder-publish-popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + .5rem);
+    z-index: 20;
+    width: min(20rem, calc(100vw - 2rem));
+    padding: .85rem;
+    border: 1px solid var(--builder-control-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, .18);
+    display: grid;
+    gap: .55rem;
+}
+.builder-publish-popover p { margin: 0; font-size: .84rem; color: var(--builder-ink); line-height: 1.5; }
 
 .builder-button {
     display: inline-flex;
@@ -312,7 +332,7 @@
     min-height: 44px;
     gap: .35rem;
     padding: .5rem .85rem;
-    font-weight: 720;
+    font-weight: 700;
     color: var(--builder-teal);
     background: white;
     border: 1px solid #93c0b4;
@@ -355,7 +375,7 @@
     .builder-live-status { grid-column: 1 / -1; }
     .builder-navigation a { flex-direction: column; gap: .15rem; min-height: 54px; padding: .25rem .05rem; font-size: .75rem; }
     .builder-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .builder-move button { min-width: 41px; }
+    .builder-move button { min-width: 44px; }
     .builder-sections li { gap: .3rem; }
     .builder-device-controls button { flex-direction: column; gap: .1rem; min-height: 48px; }
     .builder-history-actions { flex-wrap: wrap; }

@@ -60,8 +60,8 @@ function render_quiz_form_notice(array $missing): void
     ?>
     <div data-quiz-notice role="alert" tabindex="-1" class="mb-6 rounded-xl border border-red-300 bg-red-50 p-4 text-red-800" <?= !$missing ? 'hidden' : '' ?>>
         <p>ยังตอบไม่ครบ กรุณาตอบข้อที่เหลือ คำตอบเดิมยังอยู่</p>
-        <div data-quiz-missing><?php foreach ($missing as $id => $number): ?>
-            <a class="mr-3 underline" href="#quiz-question-<?= (int) $id ?>">ข้อที่ <?= (int) $number ?></a>
+        <div data-quiz-missing class="mt-2 flex flex-wrap gap-1"><?php foreach ($missing as $id => $number): ?>
+            <a class="inline-flex min-h-[36px] items-center px-2 mr-2 underline" href="#quiz-question-<?= (int) $id ?>">ข้อที่ <?= (int) $number ?></a>
         <?php endforeach; ?></div>
     </div>
     <?php

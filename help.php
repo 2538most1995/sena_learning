@@ -61,8 +61,16 @@ if ($entry) {
     }
 }
 
-render_header($entry['title'] ?? 'วิธีใช้งานและศูนย์ช่วยเหลือ', 'help', $print ? 'hc-print-route' : '');
-help_load_view_assets(true);
+$helpMetaDesc = $entry
+    ? (trim((string) $entry['summary']) !== '' ? (string) $entry['summary'] : 'คู่มือการใช้งาน ' . (string) $entry['title'] . ' ของระบบ SENA Learning')
+    : 'คู่มือการใช้งาน ขั้นตอนเข้าเรียน ทำแบบทดสอบ รับเกียรติบัตร และคำถามที่พบบ่อยของ SENA Learning สกร.ระดับอำเภอเสนา';
+$helpCanonical = APP_URL . '/help.php' . ($entry ? '?article=' . rawurlencode((string) $entry['slug']) : '');
+render_header($entry['title'] ?? 'วิธีใช้งานและศูนย์ช่วยเหลือ', 'help', $print ? 'hc-print-route' : '', [
+    'meta_description' => $helpMetaDesc,
+    'canonical' => $notFound ? '' : $helpCanonical,
+    'noindex' => $notFound || $preview || $print,
+    'head_html' => '<script defer src="' . e($base) . '/assets/js/help-center.js?v=' . filemtime(__DIR__ . '/assets/js/help-center.js') . '"></script>',
+]);
 ?>
 <div class="hc-page">
     <div class="hc-shell">
@@ -92,7 +100,7 @@ help_load_view_assets(true);
                     <?php if ($preview && ($entry['status'] ?? '') !== 'published'): ?>
                         <p class="hc-draft-banner hc-no-print" role="status">กำลังดูตัวอย่างฉบับร่าง (เห็นเฉพาะผู้ดูแลเว็บไซต์เท่านั้น)</p>
                     <?php endif; ?>
-                    <div data-help-pdf-content data-help-pdf-filename="<?= e($entry['slug']) ?>">
+                    <div data-help-pdf-content data-help-pdf-filename="<?= e($entry['slug']) ?>" data-asset-root="<?= e($base) ?>/assets">
                         <p class="hc-kicker"><?= e($entry['category_title']) ?></p>
                         <h1><?= e($entry['title']) ?></h1>
                         <?php if ($entry['summary'] !== ''): ?><p class="hc-lead"><?= e($entry['summary']) ?></p><?php endif; ?>
@@ -108,7 +116,7 @@ help_load_view_assets(true);
                             <?php endif; ?>
                         <?php endforeach; ?>
                         <div class="hc-prose"><?= $entry['body_html'] ?></div>
-                        <p class="hc-article-credit"><?= APP_NAME ?> · พัฒนาระบบโดย <?= e(SENA_DEVELOPER_CREDIT) ?></p>
+                        <p class="hc-article-credit hc-print-only"><?= APP_NAME ?> · พัฒนาระบบโดย <?= e(SENA_DEVELOPER_CREDIT) ?></p>
                     </div>
                     <?php if ($video !== null && !$print): ?>
                         <section class="hc-article-video hc-no-print" aria-label="วิดีโอประกอบคู่มือ">
@@ -294,15 +302,6 @@ help_load_view_assets(true);
             <?php endif; ?>
             <?php render_help_tour(); ?>
         <?php endif; ?>
-        <footer class="hc-credit-card hc-no-print" aria-label="ผู้พัฒนาระบบ">
-            <strong><?= APP_NAME ?> Help Center</strong>
-            <span>พัฒนาและออกแบบระบบโดย <strong><?= e(SENA_DEVELOPER_CREDIT) ?></strong></span>
-        </footer>
     </div>
 </div>
-
-<?php if ($entry && !$print): ?>
-<script defer src="<?= e($base) ?>/assets/vendor/html2canvas-1.4.1.min.js"></script>
-<script defer src="<?= e($base) ?>/assets/vendor/jspdf-2.5.1.umd.min.js"></script>
-<?php endif; ?>
 <?php render_footer(); ?>

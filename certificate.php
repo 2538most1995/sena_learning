@@ -20,7 +20,10 @@ if (!$certificateAttempt || $certificateAttempt['status'] !== 'passed') {
 $attempt = $certificateAttempt;
 $settings = get_certificate_settings((int) $attempt['course_id']);
 
-render_header('เกียรติบัตร', 'learn', 'certificate-view-page');
+render_header('เกียรติบัตร', 'learn', 'certificate-view-page', [
+    'head_html' => certificate_fonts_head_html(),
+    'noindex' => true,
+]);
 
 render_certificate_page($settings, $attempt, $backUrl, $backLabel);
 render_footer();

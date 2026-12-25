@@ -25,6 +25,7 @@ $driveLinkError = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
+        require_valid_csrf_token();
         $action = (string) post('action');
 
         if ($action === 'reorder') {
@@ -103,6 +104,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->execute([(int) $sections[$swapIndex]['sort_order'], $sectionId, $courseId]);
                 $stmt->execute([(int) $sections[$index]['sort_order'], (int) $sections[$swapIndex]['id'], $courseId]);
             }
+        } elseif ($action === 'move_item') {
+            $itemId = (int) post('item_id');
+            $direction = post('direction') === 'up' ? -1 : 1;
+            $itemStmt = db()->prepare('SELECT id, section_id FROM curriculum_items WHERE id = ? AND course_id = ?');
+            $itemStmt->execute([$itemId, $courseId]);
+            $targetItem = $itemStmt->fetch();
+            if ($targetItem) {
+                $listStmt = db()->prepare('SELECT id FROM curriculum_items WHERE course_id = ? AND section_id = ? ORDER BY sort_order ASC, id ASC');
+                $listStmt->execute([$courseId, (int) $targetItem['section_id']]);
+                $orderedIds = array_map('intval', array_column($listStmt->fetchAll(), 'id'));
+                $index = array_search($itemId, $orderedIds, true);
+                $swapIndex = $index === false ? -1 : $index + $direction;
+                if ($index !== false && isset($orderedIds[$swapIndex])) {
+                    [$orderedIds[$index], $orderedIds[$swapIndex]] = [$orderedIds[$swapIndex], $orderedIds[$index]];
+                    $update = db()->prepare('UPDATE curriculum_items SET sort_order = ?, updated_at = NOW() WHERE id = ? AND course_id = ?');
+                    foreach ($orderedIds as $pos => $orderedId) {
+                        $update->execute([($pos + 1) * 10, $orderedId, $courseId]);
+                    }
+                    flash('ปรับลำดับรายการแล้ว');
+                }
+            }
         } elseif ($action === 'toggle_requirement') {
             db()->prepare('UPDATE curriculum_items SET requires_previous = ? WHERE id = ? AND course_id = ?')
                 ->execute([isset($_POST['requires_previous']) ? 1 : 0, (int) post('item_id'), $courseId]);
@@ -126,7 +148,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             flash('นำรายการออกจากลำดับแล้ว');
         } elseif ($action === 'save_lesson') {
-            require_valid_csrf_token();
             $title = trim((string) post('title'));
             $contentType = (string) post('content_type', 'html');
             $content = trim((string) post('content'));
@@ -135,6 +156,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($contentType === 'google_drive' && google_drive_preview_url($content) === null) {
                 $driveLinkError = 'กรุณาวางลิงก์แชร์ของไฟล์จาก Google Drive หรือ Google Docs, Sheets และ Slides';
                 throw new RuntimeException($driveLinkError);
+            }
+            if ($contentType === 'link') {
+                $content = normalize_lesson_link_url($content);
+                if ($content === '') {
+                    throw new RuntimeException('กรุณากรอก URL ลิงก์ที่ขึ้นต้นด้วย http:// หรือ https://');
+                }
             }
             if ($title === '' || $content === '' || !isset($lessonLabels[$contentType])) {
                 throw new RuntimeException('กรุณากรอกข้อมูลบทเรียนหรือสื่อให้ครบ');
@@ -274,12 +301,18 @@ render_header('จัดลำดับบทเรียนและสื่�
             <div class="curriculum-board curriculum-section-board">
                 <div class="curriculum-board-header">
                     <div>
-                        <span class="curriculum-section-dot"></span>
-                        <strong>ส่วนที่ <?= $sectionIndex + 1 ?> · <?= e($section['title']) ?></strong>
+                        <span class="curriculum-section-dot" aria-hidden="true"></span>
+                        <h2 class="inline text-base font-extrabold text-ink">ส่วนที่ <?= $sectionIndex + 1 ?> · <?= e($section['title']) ?></h2>
                     </div>
                     <div class="curriculum-section-actions">
                         <span><?= count($sectionItems) ?> รายการ</span>
-                        <form method="post"><input type="hidden" name="action" value="move_section"><input type="hidden" name="section_id" value="<?= (int) $section['id'] ?>"><button name="direction" value="up" title="เลื่อนส่วนขึ้น">↑</button><button name="direction" value="down" title="เลื่อนส่วนลง">↓</button></form>
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="move_section">
+                            <input type="hidden" name="section_id" value="<?= (int) $section['id'] ?>">
+                            <button type="submit" name="direction" value="up" title="เลื่อนส่วนขึ้น" aria-label="<?= e('เลื่อนส่วน ' . $section['title'] . ' ขึ้น') ?>"<?= $sectionIndex === 0 ? ' disabled' : '' ?>>↑</button>
+                            <button type="submit" name="direction" value="down" title="เลื่อนส่วนลง" aria-label="<?= e('เลื่อนส่วน ' . $section['title'] . ' ลง') ?>"<?= $sectionIndex === count($sections) - 1 ? ' disabled' : '' ?>>↓</button>
+                        </form>
                         <a href="lessons.php?course_id=<?= $courseId ?>&panel=section&edit=<?= (int) $section['id'] ?>">แก้ไขส่วน</a>
                     </div>
                 </div>
@@ -304,11 +337,11 @@ render_header('จัดลำดับบทเรียนและสื่�
                         }
                         ?>
                         <article class="curriculum-row <?= $isQuizSet ? 'is-question' : '' ?>" draggable="true" data-item-id="<?= (int) $item['id'] ?>">
-                            <span class="curriculum-drag" title="ลากเพื่อจัดลำดับ">⋮⋮</span>
+                            <span class="curriculum-drag" title="ลากเพื่อจัดลำดับ" aria-hidden="true">⋮⋮</span>
                             <span class="curriculum-order"><?= $index + 1 ?></span>
-                            <span class="curriculum-type-icon <?= $isQuizSet ? 'is-question' : '' ?>">
-                                <?php if ($isQuizSet): ?><svg viewBox="0 0 24 24"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="3.75" width="16" height="16.5" rx="2"/></svg>
-                                <?php else: ?><svg viewBox="0 0 24 24"><path d="m9.25 8 6 4-6 4V8Z"/><rect x="3.75" y="5.25" width="16.5" height="13.5" rx="2"/></svg><?php endif; ?>
+                            <span class="curriculum-type-icon <?= $isQuizSet ? 'is-question' : '' ?>" aria-hidden="true">
+                                <?php if ($isQuizSet): ?><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="3.75" width="16" height="16.5" rx="2"/></svg>
+                                <?php else: ?><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.25 8 6 4-6 4V8Z"/><rect x="3.75" y="5.25" width="16.5" height="13.5" rx="2"/></svg><?php endif; ?>
                             </span>
                             <div class="curriculum-row-copy">
                                 <strong><?= e($item['title']) ?></strong>
@@ -317,22 +350,32 @@ render_header('จัดลำดับบทเรียนและสื่�
                             <div class="curriculum-row-controls">
                                 <?php if ($isQuizSet): ?>
                                     <form method="post" class="curriculum-role-form">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="action" value="set_quiz_role">
                                         <input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>">
-                                        <select name="quiz_role" class="curriculum-role-select <?= $effectiveQuizRole === 'pre' ? 'is-pre' : 'is-post' ?>" aria-label="ประเภทชุดข้อสอบ" onchange="this.form.submit()">
+                                        <select name="quiz_role" class="curriculum-role-select <?= $effectiveQuizRole === 'pre' ? 'is-pre' : 'is-post' ?>" aria-label="<?= e('ประเภทชุดข้อสอบ ' . $item['title']) ?>" onchange="this.form.submit()">
                                             <option value="auto" <?= $configuredQuizRole === 'auto' ? 'selected' : '' ?>>อัตโนมัติ (<?= $effectiveQuizRole === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน' ?>)</option>
                                             <option value="pre" <?= $configuredQuizRole === 'pre' ? 'selected' : '' ?>>ก่อนเรียน (ไม่คิดเกียรติบัตร)</option>
                                             <option value="post" <?= $configuredQuizRole === 'post' ? 'selected' : '' ?>>หลังเรียน (คิดเกียรติบัตร)</option>
                                         </select>
                                     </form>
                                 <?php endif; ?>
-                                <form method="post" class="curriculum-switch-form"><input type="hidden" name="action" value="toggle_requirement"><input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>"><label class="curriculum-switch"><span>ต้องเรียนก่อน</span><input type="checkbox" name="requires_previous" value="1" <?= (int) $item['requires_previous'] === 1 ? 'checked' : '' ?> onchange="this.form.submit()"><i></i></label></form>
-                                <?php if ($isQuizSet): ?>
-                                    <a class="curriculum-icon-button" href="questions.php?course_id=<?= $courseId ?>&set_id=<?= (int) $item['quiz_set_id'] ?>" title="จัดการชุดข้อสอบ"><svg viewBox="0 0 24 24"><path d="m14.5 5.5 4 4M5 19l3.7-.8L19 7.9a1.4 1.4 0 0 0 0-2l-.9-.9a1.4 1.4 0 0 0-2 0L5.8 15.3 5 19Z"/></svg></a>
-                                <?php else: ?>
-                                    <a class="curriculum-icon-button" href="lessons.php?course_id=<?= $courseId ?>&panel=lesson&section_id=<?= (int) $section['id'] ?>&edit=<?= (int) $item['lesson_id'] ?>" title="แก้ไข"><svg viewBox="0 0 24 24"><path d="m14.5 5.5 4 4M5 19l3.7-.8L19 7.9a1.4 1.4 0 0 0 0-2l-.9-.9a1.4 1.4 0 0 0-2 0L5.8 15.3 5 19Z"/></svg></a>
+                                <form method="post" class="curriculum-switch-form"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="toggle_requirement"><input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>"><label class="curriculum-switch"><span>ต้องเรียนก่อน</span><input type="checkbox" name="requires_previous" value="1" <?= (int) $item['requires_previous'] === 1 ? 'checked' : '' ?> onchange="this.form.submit()"><i></i></label></form>
+                                <?php if (count($sectionItems) > 1): ?>
+                                <form method="post" class="inline-flex items-center gap-1">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="move_item">
+                                    <input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>">
+                                    <button type="submit" name="direction" value="up" class="curriculum-icon-button" title="เลื่อนขึ้น" aria-label="<?= e('เลื่อน ' . $item['title'] . ' ขึ้น') ?>"<?= $index === 0 ? ' disabled' : '' ?>>↑</button>
+                                    <button type="submit" name="direction" value="down" class="curriculum-icon-button" title="เลื่อนลง" aria-label="<?= e('เลื่อน ' . $item['title'] . ' ลง') ?>"<?= $index === count($sectionItems) - 1 ? ' disabled' : '' ?>>↓</button>
+                                </form>
                                 <?php endif; ?>
-                                <form method="post" onsubmit="return confirm('ยืนยันการนำรายการนี้ออกจากลำดับ?')"><input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>"><button class="curriculum-icon-button is-danger" title="ลบ"><svg viewBox="0 0 24 24"><path d="M4.75 7.25h14.5M9 7.25v-2h6v2m-8.5 0 .75 12h9.5l.75-12M10 10.5v5.5m4-5.5v5.5"/></svg></button></form>
+                                <?php if ($isQuizSet): ?>
+                                    <a class="curriculum-icon-button" href="questions.php?course_id=<?= $courseId ?>&set_id=<?= (int) $item['quiz_set_id'] ?>" title="จัดการชุดข้อสอบ" aria-label="<?= e('จัดการชุดข้อสอบ ' . $item['title']) ?>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M5 19l3.7-.8L19 7.9a1.4 1.4 0 0 0 0-2l-.9-.9a1.4 1.4 0 0 0-2 0L5.8 15.3 5 19Z"/></svg></a>
+                                <?php else: ?>
+                                    <a class="curriculum-icon-button" href="lessons.php?course_id=<?= $courseId ?>&panel=lesson&section_id=<?= (int) $section['id'] ?>&edit=<?= (int) $item['lesson_id'] ?>" title="แก้ไข" aria-label="<?= e('แก้ไขบทเรียน ' . $item['title']) ?>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M5 19l3.7-.8L19 7.9a1.4 1.4 0 0 0 0-2l-.9-.9a1.4 1.4 0 0 0-2 0L5.8 15.3 5 19Z"/></svg></a>
+                                <?php endif; ?>
+                                <form method="post" onsubmit="return confirm('ยืนยันการนำรายการนี้ออกจากลำดับ?')"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>"><button type="submit" class="curriculum-icon-button is-danger" title="ลบ" aria-label="<?= e('นำ ' . $item['title'] . ' ออกจากลำดับ') ?>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.75 7.25h14.5M9 7.25v-2h6v2m-8.5 0 .75 12h9.5l.75-12M10 10.5v5.5m4-5.5v5.5"/></svg></button></form>
                             </div>
                         </article>
                     <?php endforeach; ?>
@@ -370,6 +413,7 @@ render_header('จัดลำดับบทเรียนและสื่�
                 <a class="quiz-picker-close" href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></a>
             </header>
             <form method="post" class="quiz-picker-form" data-quiz-picker-form>
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="action" value="place_quiz_set">
                 <input type="hidden" name="section_id" value="<?= $selectedSectionId ?>">
                 <?php if ($availableQuizSets): ?>
@@ -483,8 +527,9 @@ render_header('จัดลำดับบทเรียนและสื่�
                 <a class="quiz-picker-close" href="lessons.php?course_id=<?= $courseId ?>" aria-label="ปิด"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></a>
             </header>
             <?php if ($panel === 'section'): ?>
-                <?php if ($editingSection): ?><form method="post" id="section-delete-form" hidden onsubmit="return confirm('ยืนยันการลบส่วนนี้?')"><input type="hidden" name="action" value="delete_section"><input type="hidden" name="section_id" value="<?= (int) $editingSection['id'] ?>"></form><?php endif; ?>
+                <?php if ($editingSection): ?><form method="post" id="section-delete-form" hidden onsubmit="return confirm('ยืนยันการลบส่วนนี้?')"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="delete_section"><input type="hidden" name="section_id" value="<?= (int) $editingSection['id'] ?>"></form><?php endif; ?>
                 <form method="post" class="quiz-picker-form curriculum-modal-form" data-section-form>
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="save_section">
                     <input type="hidden" name="section_id" value="<?= (int) ($editingSection['id'] ?? 0) ?>">
                     <div class="curriculum-modal-body">
@@ -576,7 +621,10 @@ render_header('จัดลำดับบทเรียนและสื่�
                         </div>
                         <div class="curriculum-video-settings" data-video-settings hidden>
                             <div class="curriculum-video-settings-heading">
-                                <strong>ตั้งค่าวิดีโอ<?php render_help_tooltip('การติดตามวิดีโอและป้องกันการข้าม', 'วิดีโอ URL และ YouTube Embed จะบันทึกเรียนจบอัตโนมัติเมื่อเล่นจนจบ หากปิดการกรอ ผู้เรียนย้อนดูได้แต่ข้ามช่วงที่ยังไม่ดูไม่ได้', 'admin-curriculum'); ?></strong>
+                                <div class="flex items-center gap-1.5">
+                                    <strong>ตั้งค่าวิดีโอ</strong>
+                                    <?php render_help_tooltip('การติดตามวิดีโอและป้องกันการข้าม', 'วิดีโอ URL และ YouTube Embed จะบันทึกเรียนจบอัตโนมัติเมื่อเล่นจนจบ หากปิดการกรอ ผู้เรียนย้อนดูได้แต่ข้ามช่วงที่ยังไม่ดูไม่ได้', 'admin-curriculum'); ?>
+                                </div>
                                 <span>วิดีโอ URL และ YouTube Embed ตรวจเวลาได้อัตโนมัติ ส่วน Embed อื่นกรอกเวลาเองได้</span>
                             </div>
                             <label class="quiz-picker-check">
@@ -608,14 +656,20 @@ render_header('จัดลำดับบทเรียนและสื่�
 </section>
 <script>
 (() => {
+    const csrfToken = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const lists = [...document.querySelectorAll('.curriculum-list')];
     let dragging = null;
     const save = async () => {
         const locations = lists.flatMap((list) => [...list.querySelectorAll('.curriculum-row')].map((row) => ({ id: Number(row.dataset.itemId), section_id: Number(list.dataset.sectionId) })));
         const form = new FormData();
+        form.append('csrf_token', csrfToken);
         form.append('action', 'reorder');
         form.append('item_locations', JSON.stringify(locations));
-        const response = await fetch(window.location.href, { method: 'POST', body: form });
+        const response = await fetch(window.location.href, {
+            method: 'POST',
+            body: form,
+            headers: { 'X-CSRF-Token': csrfToken }
+        });
         if (response.ok) window.location.reload();
     };
     document.querySelectorAll('.curriculum-row').forEach((row) => {
@@ -752,6 +806,20 @@ render_header('จัดลำดับบทเรียนและสื่�
     });
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') window.location.href = picker.dataset.closeHref;
+        if (event.key === 'Tab') {
+            const focusable = [...picker.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.closest('[hidden]'));
+            if (focusable.length) {
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        }
         if (event.key === '/' && document.activeElement !== search && search) {
             event.preventDefault();
             search.focus();
@@ -785,6 +853,20 @@ render_header('จัดลำดับบทเรียนและสื่�
     };
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') close();
+        if (event.key === 'Tab') {
+            const focusable = [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.closest('[hidden]'));
+            if (focusable.length) {
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        }
     });
     document.querySelectorAll('.quiz-picker-close, .curriculum-drawer-backdrop, .curriculum-modal .quiz-picker-link.is-muted').forEach((link) => link.addEventListener('click', (event) => {
         if (!dirty) return;

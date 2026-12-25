@@ -1,0 +1,39 @@
+/* Shared primitive & semantic design tokens for SENA Learning */
+:root {
+    /* Brand & semantic palette (WCAG 2.2 AA verified on #ffffff) */
+    --sena-brand: #0d6c64;         /* 6.08:1 on #fff */
+    --sena-brand-dark: #08524c;    /* 8.85:1 on #fff */
+    --sena-brand-deep: #092a33;
+    --sena-brand-tint: #ebf7f4;
+    --sena-brand-line: #b7d7d0;
+
+    /* Neutrals */
+    --sena-ink: #102b31;           /* 14.7:1 on #fff */
+    --sena-muted: #425b63;         /* 7.05:1 on #fff */
+    --sena-placeholder: #526870;   /* 5.83:1 on #fff */
+    --sena-bg: #f5f9f7;
+    --sena-surface: #ffffff;
+    --sena-line: #d6e4e1;
+    --sena-border-control: #6b8482;/* 3.90:1 on #fff (WCAG 1.4.11 pass) */
+
+    /* Feedback */
+    --sena-success: #166534;
+    --sena-success-bg: #ecfdf5;
+    --sena-warning: #92400e;
+    --sena-warning-bg: #fffbeb;
+    --sena-danger: #b91c1c;
+    --sena-danger-bg: #fef2f2;
+
+    /* Focus & elevation */
+    --sena-focus: #0a776e;
+    --sena-shadow-sm: 0 2px 6px rgba(16, 43, 49, 0.05);
+    --sena-shadow-md: 0 12px 28px rgba(16, 43, 49, 0.09);
+
+    /* Radii & typography */
+    --sena-radius-sm: 8px;
+    --sena-radius-md: 12px;
+    --sena-radius-lg: 18px;
+    --sena-font-sans: 'Anuphan', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+    --sena-lh-heading: 1.35;
+    --sena-lh-body: 1.6;
+}

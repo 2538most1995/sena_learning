@@ -15,6 +15,7 @@ $retryRequested = get_int('retry') === 1;
 $submittedAnswers = is_array($_POST['answers'] ?? null) ? $_POST['answers'] : [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
+        require_valid_csrf_token();
         $item = curriculum_item_for_attempt($attempt, (int) post('item_id'));
         if (!$item || (int) $item['is_accessible'] !== 1) {
             throw new RuntimeException('กรุณาเรียนรายการก่อนหน้าให้ครบก่อน');
@@ -161,10 +162,10 @@ function lesson_icon(string $icon): string
     return '<svg class="learner-lesson-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $path . '</svg>';
 }
 
-render_header('บทเรียน', 'learn');
+render_header('บทเรียน', 'learn', '', ['noindex' => true]);
 ?>
 <section class="learner-curriculum-page">
-    <aside class="learner-curriculum-sidebar">
+    <aside class="learner-curriculum-sidebar" aria-label="สารบัญบทเรียน">
         <div class="learner-topbar-head">
             <div class="learner-topbar-title">
                 <a href="index.php" class="learner-course-back"><?= lesson_icon('back') ?> กลับหน้าเรียน</a>
@@ -205,7 +206,8 @@ render_header('บทเรียน', 'learn');
                             ?>
                             <li class="learner-stepper-item<?= $stepStateClass ?>">
                                 <?php if ($isLocked): ?>
-                                    <div class="learner-stepper-node" title="<?= e($stepTitle) ?>" aria-label="<?= e($stepTitle) ?>" aria-disabled="true">
+                                    <div class="learner-stepper-node" title="<?= e($stepTitle) ?>">
+                                        <span class="sr-only"><?= e($stepTitle) ?></span>
                                 <?php else: ?>
                                     <a class="learner-stepper-node" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $item['id']])) ?>" title="<?= e($stepTitle) ?>" aria-label="<?= e($stepTitle) ?>"<?= $isSelected ? ' aria-current="step"' : '' ?>>
                                 <?php endif; ?>
@@ -337,6 +339,7 @@ render_header('บทเรียน', 'learn');
                         <?php endif; ?>
                         <form method="post" action="<?= e(attempt_url('lesson.php', $attempt, $formParams)) ?>" class="learner-inline-quiz" data-quiz-form novalidate>
                             <?php render_quiz_form_notice($missing); ?>
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                             <input type="hidden" name="action" value="answer_quiz_set">
                             <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
                             <div class="grid gap-6">
@@ -350,7 +353,8 @@ render_header('บทเรียน', 'learn');
                                         <legend class="text-sm font-bold text-slate-700">ข้อที่ <?= $index + 1 ?></legend>
                                         <h3 class="learner-quiz-prompt"><?= e($question['prompt']) ?></h3>
                                         <?php if ($question['question_type'] === 'short_answer'): ?>
-                                            <input aria-label="คำตอบข้อที่ <?= $index + 1 ?>" value="<?= e(is_scalar($given) ? (string) $given : '') ?>" name="answers[<?= (int) $question['id'] ?>]" required placeholder="พิมพ์คำตอบของคุณ" class="mt-4 w-full rounded-lg border border-slate-300 p-4 focus:border-sea focus:outline-none focus:ring-1 focus:ring-sea">
+                                            <label class="sr-only" for="short-answer-<?= (int) $question['id'] ?>">คำตอบข้อที่ <?= $index + 1 ?></label>
+                                            <input id="short-answer-<?= (int) $question['id'] ?>" value="<?= e(is_scalar($given) ? (string) $given : '') ?>" name="answers[<?= (int) $question['id'] ?>]" required placeholder="พิมพ์คำตอบของคุณ" class="mt-4 w-full rounded-lg border border-slate-400 p-4">
                                         <?php else: ?>
                                             <div class="mt-4 grid gap-3">
                                                 <?php foreach ($choices as $choice): ?>
@@ -442,7 +446,7 @@ render_header('บทเรียน', 'learn');
                             . ' data-known-duration="' . e(number_format((float) ($videoWatchState['duration_seconds'] ?? 0.0), 2, '.', '')) . '"';
                         ?>
                         <?php if ($usesYoutubePlayer): ?><div<?= !$allowSeek ? ' class="locked-youtube-player"' : '' ?> data-youtube-lesson="<?= (int) $selected['lesson_id'] ?>" data-allow-seek="<?= $allowSeek ? '1' : '0' ?>"<?= $watchDataAttrs ?>><?php if (!$allowSeek): ?><div class="locked-youtube-stage"><?php endif; ?><?php endif; ?>
-                        <?= $selected['content'] ?>
+                        <?= sanitize_lesson_embed((string) $selected['content']) ?>
                         <?php if ($usesYoutubePlayer && !$allowSeek): ?>
                         </div>
                         <?php render_locked_video_controls($videoWatchState ?? [], true); ?>
@@ -459,12 +463,17 @@ render_header('บทเรียน', 'learn');
                             <?php endif; ?>
                         </div>
                     <?php elseif ($selected['content_type'] === 'link'): ?>
+                        <?php $safeLessonLink = normalize_lesson_link_url((string) $selected['content']); ?>
                         <div class="learner-link-card">
-                            <p>เปิดสื่อการเรียนรู้ในแท็บใหม่ แล้วกลับมากดยืนยันเมื่อเรียนจบ</p>
-                            <a target="_blank" rel="noopener" href="<?= e($selected['content']) ?>">เปิดสื่อการเรียนรู้ ↗</a>
+                            <?php if ($safeLessonLink !== ''): ?>
+                                <p>เปิดสื่อการเรียนรู้ในแท็บใหม่ แล้วกลับมากดยืนยันเมื่อเรียนจบ</p>
+                                <a target="_blank" rel="noopener noreferrer" href="<?= e($safeLessonLink) ?>">เปิดสื่อการเรียนรู้ ↗</a>
+                            <?php else: ?>
+                                <p>ลิงก์สื่อการเรียนรู้นี้ไม่ถูกต้อง กรุณาติดต่อผู้สอนเพื่อตรวจสอบลิงก์</p>
+                            <?php endif; ?>
                         </div>
                     <?php else: ?>
-                        <?= $selected['content'] ?>
+                        <?= sanitize_lesson_html((string) $selected['content']) ?>
                     <?php endif; ?>
 
                     <?php if (lesson_requires_video_completion($selected)): ?>
@@ -483,7 +492,7 @@ render_header('บทเรียน', 'learn');
                         }
                         $isResumedSession = $initialCur >= 2.0;
                         ?>
-                        <div class="learner-video-note<?= $isLessonDone ? ' is-completed' : '' ?>" data-video-status-box data-lesson-completed="<?= $isLessonDone ? '1' : '0' ?>">
+                        <div class="learner-video-note<?= $isLessonDone ? ' is-completed' : '' ?>" data-video-status-box data-lesson-completed="<?= $isLessonDone ? '1' : '0' ?>" role="status" aria-live="polite">
                             <div class="learner-video-note-head">
                                 <div class="learner-video-note-title-group">
                                     <strong data-video-status-title><?= $isLessonDone ? 'ดูวิดีโอนี้จบแล้ว' : 'ดูวิดีโอให้จบเพื่อปลดล็อกรายการถัดไป' ?></strong>
@@ -516,20 +525,21 @@ render_header('บทเรียน', 'learn');
                         <?php if ($isDriveLesson): ?>
                             <div class="learner-video-note" data-drive-note>
                                 <strong>สื่อจาก Google Drive</strong>
-                                <span data-drive-timer-text>
+                                <span data-drive-timer-text role="status" aria-live="polite">
                                     <?= $driveRequiredSeconds > 0
                                         ? 'กำลังนับเวลาเรียนอัตโนมัติ (สื่อ Google Drive ไม่รองรับการตรวจจับจบวิดีโอโดยตรง)'
                                         : 'เมื่อดูสื่อจาก Google Drive จบแล้ว กดปุ่มด้านล่างเพื่อไปบทเรียนถัดไป' ?>
                                 </span>
                             </div>
                         <?php endif; ?>
-                        <form method="post" class="learner-complete-action"<?= $driveRequiredSeconds > 0 ? ' data-drive-auto-complete="' . $driveRequiredSeconds . '"' : '' ?>>
+                        <form method="post" class="learner-complete-action" data-disable-on-submit<?= $driveRequiredSeconds > 0 ? ' data-drive-auto-complete="' . $driveRequiredSeconds . '"' : '' ?>>
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                             <input type="hidden" name="action" value="complete_lesson">
                             <input type="hidden" name="item_id" value="<?= (int) $selected['id'] ?>">
                             <button type="submit" data-drive-complete-btn><?= $isDriveLesson ? 'ดูจบแล้ว ไปบทเรียนถัดไป' : 'เรียนจบแล้ว ไปขั้นต่อไป' ?></button>
                         </form>
                     <?php elseif ($summary['ready']): ?>
-                        <a href="<?= e(attempt_url('lesson.php', $attempt)) ?>" class="learner-course-back">ดูสรุปผลการเรียน</a>
+                        <a href="<?= e(attempt_url('result.php', $attempt)) ?>" class="learner-course-back">ดูสรุปผลการเรียน</a>
                     <?php endif; ?>
                 <?php endif; ?>
             </article>
@@ -733,21 +743,55 @@ render_header('บทเรียน', 'learn');
         return { token, currentPosition, maxPosition, watchedSeconds, durationSeconds };
     };
 
-    const endpoint = <?= json_encode(attempt_url('mark_lesson.php', $attempt), JSON_UNESCAPED_SLASHES) ?>;
+    const endpoint = <?= json_encode(attempt_url('mark_lesson.php', $attempt), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const csrfToken = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const completingLessons = new Set();
-    const markComplete = async (lessonId, evidence = {}) => {
+
+    const clearRetryButton = () => {
+        statusBox?.querySelector('[data-video-retry]')?.remove();
+    };
+    const showRetryButton = (lessonId, evidence, onSuccess) => {
+        if (!statusBox) return;
+        clearRetryButton();
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.videoRetry = '1';
+        btn.className = 'mt-3 inline-flex min-h-[44px] items-center rounded-lg bg-sea px-4 py-2 text-sm font-bold text-white hover:bg-teal-700';
+        btn.textContent = 'ลองบันทึกอีกครั้ง';
+        btn.addEventListener('click', () => {
+            btn.disabled = true;
+            markComplete(lessonId, evidence, onSuccess);
+        });
+        statusBox.append(btn);
+    };
+
+    const fetchWithTimeout = (url, options, timeoutMs) => {
+        if (typeof AbortController === 'undefined') {
+            return fetch(url, options);
+        }
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+        return fetch(url, { ...options, signal: controller.signal }).finally(() => window.clearTimeout(timer));
+    };
+
+    const markComplete = async (lessonId, evidence = {}, onSuccess = null) => {
         if (completingLessons.has(lessonId)) return false;
         completingLessons.add(lessonId);
+        clearRetryButton();
         setVideoStatus('กำลังบันทึกความคืบหน้า...', 'ระบบกำลังปลดล็อกและเปิดบทเรียนถัดไป');
         const form = new FormData();
+        form.append('csrf_token', csrfToken);
         form.append('lesson_id', String(lessonId));
         Object.entries(evidence).forEach(([key, value]) => form.append(key, String(value ?? '')));
         try {
-            const response = await fetch(endpoint, {
+            const response = await fetchWithTimeout(endpoint, {
                 method: 'POST',
                 body: form,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': csrfToken
+                }
+            }, 15000);
             const contentType = String(response.headers.get('content-type') || '');
             if (response.redirected || !contentType.includes('application/json')) {
                 clearLocalSessionProgress(lessonId, evidence.watch_token || '');
@@ -756,6 +800,7 @@ render_header('บทเรียน', 'learn');
             }
             const result = await response.json().catch(() => ({ ok: false, message: 'ไม่สามารถอ่านผลการบันทึกได้' }));
             if (response.ok && result.ok) {
+                if (typeof onSuccess === 'function') onSuccess();
                 clearLocalSessionProgress(lessonId, evidence.watch_token || '');
                 if (result.next_url) {
                     window.location.href = result.next_url;
@@ -770,9 +815,11 @@ render_header('บทเรียน', 'learn');
                 return false;
             }
             setVideoStatus('ยังไม่สามารถบันทึกการดูวิดีโอได้', result.message || 'กรุณาดูวิดีโอให้ครบอีกครั้ง', { isWarning: true });
+            showRetryButton(lessonId, evidence, onSuccess);
             return false;
         } catch (error) {
-            setVideoStatus('การเชื่อมต่อขัดข้อง', 'ไม่สามารถส่งผลการดูวิดีโอได้ กรุณาลองใหม่', { isWarning: true });
+            setVideoStatus('การเชื่อมต่อขัดข้อง', 'ไม่สามารถส่งผลการดูวิดีโอได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดลองบันทึกอีกครั้ง', { isWarning: true });
+            showRetryButton(lessonId, evidence, onSuccess);
             return false;
         } finally {
             completingLessons.delete(lessonId);
@@ -788,11 +835,18 @@ render_header('บทเรียน', 'learn');
             let remaining = requiredSeconds;
             let submitted = false;
             completeBtn.disabled = true;
+            driveAutoForm.addEventListener('submit', (event) => {
+                if (submitted) {
+                    event.preventDefault();
+                    return;
+                }
+                submitted = true;
+                completeBtn.disabled = true;
+            });
             const renderTimer = () => {
                 if (remaining <= 0) {
                     if (timerText) timerText.textContent = 'ครบเวลาเรียนแล้ว กำลังไปบทเรียนถัดไป...';
-                    completeBtn.disabled = false;
-                    completeBtn.textContent = 'ดูจบแล้ว ไปบทเรียนถัดไป';
+                    completeBtn.textContent = 'กำลังบันทึก...';
                     return;
                 }
                 const mm = Math.floor(remaining / 60);
@@ -809,6 +863,11 @@ render_header('บทเรียน', 'learn');
                     submitted = true;
                     window.clearInterval(timerId);
                     driveAutoForm.submit();
+                    window.setTimeout(() => {
+                        completeBtn.disabled = false;
+                        completeBtn.textContent = 'ดูจบแล้ว ไปบทเรียนถัดไป';
+                        submitted = false;
+                    }, 6000);
                 }
             }, 1000);
         }
@@ -897,6 +956,7 @@ render_header('บทเรียน', 'learn');
 
         const buildForm = (snap) => {
             const form = new FormData();
+            form.append('csrf_token', csrfToken);
             form.append('action', 'sync_progress');
             form.append('lesson_id', String(lessonId));
             form.append('watch_token', watchToken || '');
@@ -933,12 +993,15 @@ render_header('บทเรียน', 'learn');
             }
 
             inFlight = true;
-            fetch(endpoint, {
+            fetchWithTimeout(endpoint, {
                 method: 'POST',
                 body: form,
                 keepalive: useBeacon,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            }).then(async (response) => {
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': csrfToken
+                }
+            }, 10000).then(async (response) => {
                 const contentType = String(response.headers.get('content-type') || '');
                 if (response.redirected || response.status === 401 || response.status === 403 || response.status === 409 || !contentType.includes('application/json')) {
                     const result = contentType.includes('application/json')
@@ -974,17 +1037,23 @@ render_header('บทเรียน', 'learn');
             if (stopped || sessionExpiredLocked || !hasStarted()) return;
             syncNow({ force: true, useBeacon: true });
         };
-
-        document.addEventListener('visibilitychange', () => {
+        const onVisibilityChange = () => {
             if (document.hidden) flushBeforeLeave();
-        });
+        };
+
+        document.addEventListener('visibilitychange', onVisibilityChange);
         window.addEventListener('pagehide', flushBeforeLeave);
         window.addEventListener('beforeunload', flushBeforeLeave);
 
         return {
             syncNow,
             tick,
-            stop: () => { stopped = true; }
+            stop: () => {
+                stopped = true;
+                document.removeEventListener('visibilitychange', onVisibilityChange);
+                window.removeEventListener('pagehide', flushBeforeLeave);
+                window.removeEventListener('beforeunload', flushBeforeLeave);
+            }
         };
     };
 
@@ -1136,7 +1205,10 @@ render_header('บทเรียน', 'learn');
             if (toggleLabel) toggleLabel.textContent = playing ? 'พัก' : 'เล่น';
             if (iconPlay) iconPlay.hidden = playing;
             if (iconPause) iconPause.hidden = !playing;
-            if (toggleBtn) toggleBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+            if (toggleBtn) {
+                toggleBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+                toggleBtn.setAttribute('aria-label', playing ? 'พักวิดีโอ' : 'เล่นวิดีโอ');
+            }
 
             if (iconVolOn) iconVolOn.hidden = muted;
             if (iconVolOff) iconVolOff.hidden = !muted;
@@ -1148,6 +1220,9 @@ render_header('บทเรียน', 'learn');
             if (fsLabel) fsLabel.textContent = isFs ? 'ออกเต็มจอ' : 'เต็มจอ';
             if (iconFsEnter) iconFsEnter.hidden = isFs;
             if (iconFsExit) iconFsExit.hidden = !isFs;
+            if (fullscreenBtn) {
+                fullscreenBtn.setAttribute('aria-label', isFs ? 'ออกจากโหมดเต็มจอ' : 'ขยายวิดีโอเต็มจอ');
+            }
 
             const current = dragging && previewTime !== null ? previewTime : Number(adapter.getCurrentTime()) || 0;
             const duration = Number(adapter.getDuration()) || 0;
@@ -1248,20 +1323,32 @@ render_header('บทเรียน', 'learn');
                 const maxAllowed = Number(adapter.getMaxAllowed()) || 0;
                 const duration = Number(adapter.getDuration()) || 0;
                 if (duration <= 0) return;
-                if (event.key === 'ArrowLeft') {
-                    event.preventDefault();
-                    commitSeek(Math.max(0, current - 5));
-                } else if (event.key === 'ArrowRight') {
-                    event.preventDefault();
-                    const next = Math.min(duration, current + 5);
+                const seekForward = (delta) => {
+                    const next = Math.min(duration, current + delta);
                     if (!adapter.allowSeek && next > maxAllowed + 0.5) {
                         adapter.onSeekBlocked?.(maxAllowed);
                     } else {
                         commitSeek(next);
                     }
+                };
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    commitSeek(Math.max(0, current - 5));
+                } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    seekForward(5);
+                } else if (event.key === 'PageDown') {
+                    event.preventDefault();
+                    commitSeek(Math.max(0, current - 15));
+                } else if (event.key === 'PageUp') {
+                    event.preventDefault();
+                    seekForward(15);
                 } else if (event.key === 'Home') {
                     event.preventDefault();
                     commitSeek(0);
+                } else if (event.key === 'End') {
+                    event.preventDefault();
+                    commitSeek(adapter.allowSeek ? duration : maxAllowed);
                 }
             });
         }
@@ -1457,23 +1544,32 @@ render_header('บทเรียน', 'learn');
                 setVideoStatus('ดูวิดีโอนี้จบแล้ว', 'ดูทบทวนจบแล้ว · สามารถกดเล่นซ้ำหรือกรอไปช่วงที่ต้องการได้');
                 return;
             }
-            syncer.stop();
-            markComplete(lessonId, tracker.evidence(initialState.token));
+            markComplete(lessonId, tracker.evidence(initialState.token), () => syncer.stop());
         });
 
         refreshDisplays();
     });
 
-    const loadYouTubeApi = () => new Promise((resolve) => {
+    const loadYouTubeApi = () => new Promise((resolve, reject) => {
         if (window.YT && window.YT.Player) return resolve();
+        let settled = false;
+        const done = (ok) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            if (ok) resolve();
+            else reject(new Error('youtube_api_unavailable'));
+        };
+        const timer = window.setTimeout(() => done(false), 12000);
         const previousReady = window.onYouTubeIframeAPIReady;
         window.onYouTubeIframeAPIReady = () => {
             if (typeof previousReady === 'function') previousReady();
-            resolve();
+            done(true);
         };
         if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
             const script = document.createElement('script');
             script.src = 'https://www.youtube.com/iframe_api';
+            script.onerror = () => done(false);
             document.head.appendChild(script);
         }
     });
@@ -1647,7 +1743,17 @@ render_header('บทเรียน', 'learn');
 
             Promise.all([ytApiReady, readyPromise]).then(() => {
                 let reviewEndedNotified = false;
+                let pollTimer = null;
+                const stopPolling = () => {
+                    if (pollTimer !== null) {
+                        window.clearInterval(pollTimer);
+                        pollTimer = null;
+                    }
+                };
+                window.addEventListener('pagehide', stopPolling);
+
                 const triggerComplete = (player) => {
+                    stopPolling();
                     const finalDuration = Number(player.getDuration?.()) || durationSeconds;
                     if (finalDuration > 0) durationSeconds = finalDuration;
                     const finalTime = Number(player.getCurrentTime?.()) || durationSeconds;
@@ -1664,11 +1770,10 @@ render_header('บทเรียน', 'learn');
                     if (completionTriggered) return;
                     completionTriggered = true;
                     hasStartedPlayback = true;
-                    syncer.stop();
                     tracker.record(finalTime, true, false, correctingSeek);
                     tracker.finish(durationSeconds || finalTime);
                     refreshDisplays();
-                    markComplete(lessonId, tracker.evidence(initialState.token)).then((ok) => {
+                    markComplete(lessonId, tracker.evidence(initialState.token), () => syncer.stop()).then((ok) => {
                         if (!ok) completionTriggered = false;
                     });
                 };
@@ -1686,6 +1791,47 @@ render_header('บทเรียน', 'learn');
                         refreshDisplays();
                     }, 250);
                     return true;
+                };
+
+                const startPolling = (targetPlayer) => {
+                    if (pollTimer !== null) return;
+                    pollTimer = window.setInterval(() => {
+                        if (!ytReady) return;
+                        const state = targetPlayer.getPlayerState?.();
+                        const reported = Number(targetPlayer.getDuration?.()) || 0;
+                        if (reported > 0) durationSeconds = reported;
+                        const isPlaying = state === YT.PlayerState.PLAYING;
+                        if (isPlaying) {
+                            if (pendingResumePosition !== null) {
+                                const current = Number(targetPlayer.getCurrentTime?.()) || 0;
+                                const target = pendingResumePosition;
+                                pendingResumePosition = null;
+                                if (current < target - 2.0) {
+                                    targetPlayer.seekTo(target, true);
+                                    tracker.syncPosition(target);
+                                }
+                            }
+                            hasStartedPlayback = true;
+                            explicitSeekTime = null;
+                        }
+                        if (hasStartedPlayback) {
+                            const currentTime = Number(targetPlayer.getCurrentTime?.()) || 0;
+                            tracker.record(currentTime, isPlaying, false, correctingSeek);
+                            if (!allowSeek) {
+                                if (typeof targetPlayer.getPlaybackRate === 'function' && targetPlayer.getPlaybackRate() !== 1) {
+                                    targetPlayer.setPlaybackRate(1);
+                                }
+                                correctSeek(targetPlayer);
+                            }
+                            syncer.tick();
+                        }
+                        refreshDisplays();
+                        if (state === YT.PlayerState.ENDED) {
+                            triggerComplete(targetPlayer);
+                        } else if (!isPlaying && state !== YT.PlayerState.BUFFERING) {
+                            stopPolling();
+                        }
+                    }, 250);
                 };
 
                 ytPlayer = new YT.Player(iframeId, {
@@ -1709,42 +1855,9 @@ render_header('บทเรียน', 'learn');
                                 event.target.playVideo?.();
                             }
                             refreshDisplays();
-
-                            window.setInterval(() => {
-                                if (!ytReady) return;
-                                const state = event.target.getPlayerState?.();
-                                const reported = Number(event.target.getDuration?.()) || 0;
-                                if (reported > 0) durationSeconds = reported;
-                                const isPlaying = state === YT.PlayerState.PLAYING;
-                                if (isPlaying) {
-                                    if (pendingResumePosition !== null) {
-                                        const current = Number(event.target.getCurrentTime?.()) || 0;
-                                        const target = pendingResumePosition;
-                                        pendingResumePosition = null;
-                                        if (current < target - 2.0) {
-                                            event.target.seekTo(target, true);
-                                            tracker.syncPosition(target);
-                                        }
-                                    }
-                                    hasStartedPlayback = true;
-                                    explicitSeekTime = null;
-                                }
-                                if (hasStartedPlayback) {
-                                    const currentTime = Number(event.target.getCurrentTime?.()) || 0;
-                                    tracker.record(currentTime, isPlaying, false, correctingSeek);
-                                    if (!allowSeek) {
-                                        if (typeof event.target.getPlaybackRate === 'function' && event.target.getPlaybackRate() !== 1) {
-                                            event.target.setPlaybackRate(1);
-                                        }
-                                        correctSeek(event.target);
-                                    }
-                                    syncer.tick();
-                                }
-                                refreshDisplays();
-                                if (state === YT.PlayerState.ENDED) {
-                                    triggerComplete(event.target);
-                                }
-                            }, 250);
+                            if (event.target.getPlayerState?.() === YT.PlayerState.PLAYING) {
+                                startPolling(event.target);
+                            }
                         },
                         onStateChange: (event) => {
                             if (event.data === YT.PlayerState.PLAYING) {
@@ -1764,13 +1877,16 @@ render_header('บทเรียน', 'learn');
                                 explicitSeekTime = null;
                                 if (!allowSeek && correctSeek(event.target)) {
                                     refreshDisplays();
+                                    startPolling(event.target);
                                     return;
                                 }
                                 tracker.syncIfAllowed(Number(event.target.getCurrentTime?.()) || 0);
                                 refreshDisplays();
+                                startPolling(event.target);
                                 return;
                             }
                             if (event.data === YT.PlayerState.PAUSED) {
+                                stopPolling();
                                 const pausedTime = Number(event.target.getCurrentTime?.()) || 0;
                                 if (allowSeek && pausedTime > 0.5) {
                                     hasStartedPlayback = true;
@@ -1800,10 +1916,18 @@ render_header('บทเรียน', 'learn');
                         }
                     }
                 });
+            }).catch(() => {
+                setVideoStatus(
+                    'ไม่สามารถเชื่อมต่อตัวเล่นวิดีโอ YouTube ได้',
+                    'กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือปิดตัวบล็อกสคริปต์แล้วรีเฟรชหน้านี้อีกครั้ง',
+                    { isWarning: true }
+                );
             });
         });
     }
 })();
 </script>
-<script src="assets/js/quiz-form.js" defer></script>
+<?php if ($selected && $selected['item_type'] === 'quiz_set'): ?>
+<script src="assets/js/quiz-form.js?v=<?= filemtime(__DIR__ . '/assets/js/quiz-form.js') ?>" defer></script>
+<?php endif; ?>
 <?php render_footer(); ?>

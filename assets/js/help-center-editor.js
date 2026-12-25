@@ -12,7 +12,12 @@
     const updateFormats = () => {
         for (const button of formatButtons) {
             if (button.hasAttribute('aria-pressed')) {
-                button.setAttribute('aria-pressed', String(document.queryCommandState(button.dataset.command ?? '')));
+                try {
+                    button.setAttribute('aria-pressed', String(document.queryCommandState(button.dataset.command ?? '')));
+                }
+                catch {
+                    button.setAttribute('aria-pressed', 'false');
+                }
             }
         }
     };
@@ -27,7 +32,12 @@
     if (typeof document.queryCommandSupported === 'function') {
         for (const button of formatButtons) {
             const command = button.dataset.command ?? '';
-            button.hidden = !document.queryCommandSupported(command);
+            try {
+                button.hidden = !document.queryCommandSupported(command);
+            }
+            catch {
+                button.hidden = false;
+            }
             button.addEventListener('mousedown', event => event.preventDefault());
             button.addEventListener('click', () => {
                 editor.focus();
@@ -46,7 +56,30 @@
                         message.hidden = false;
                         return;
                     }
-                    document.execCommand('createLink', false, trimmed);
+                    if (selection && selection.isCollapsed) {
+                        const anchor = document.createElement('a');
+                        anchor.href = trimmed;
+                        anchor.textContent = trimmed;
+                        if (selection.rangeCount) {
+                            const range = selection.getRangeAt(0);
+                            if (editor.contains(range.commonAncestorContainer)) {
+                                range.insertNode(anchor);
+                                range.setStartAfter(anchor);
+                                range.collapse(true);
+                                selection.removeAllRanges();
+                                selection.addRange(range);
+                            }
+                            else {
+                                editor.append(anchor);
+                            }
+                        }
+                        else {
+                            editor.append(anchor);
+                        }
+                    }
+                    else {
+                        document.execCommand('createLink', false, trimmed);
+                    }
                 }
                 else {
                     document.execCommand(command, false, button.dataset.value);
@@ -127,23 +160,56 @@
     const input = upload?.querySelector('input[type="file"]');
     const alt = upload?.querySelector('input[name="image_alt"]');
     const preview = upload?.querySelector('[data-help-image-preview]');
-    if (!input || !alt || !preview)
+    if (!upload || !input || !alt || !preview)
         return;
+    let errorBox = upload.querySelector('[data-help-image-error]');
+    if (!errorBox) {
+        errorBox = document.createElement('p');
+        errorBox.dataset.helpImageError = '';
+        errorBox.className = 'help-cms-editor-message';
+        errorBox.setAttribute('role', 'alert');
+        errorBox.hidden = true;
+        input.insertAdjacentElement('afterend', errorBox);
+    }
+    const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+    const allowedExt = /\.(png|jpe?g|webp)$/i;
+    const maxBytes = 2 * 1024 * 1024;
     let imageUrl = null;
     input.addEventListener('change', () => {
-        if (imageUrl)
-            URL.revokeObjectURL(imageUrl);
-        const file = input.files?.[0];
-        alt.required = Boolean(file);
-        imageUrl = file && ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 2 * 1024 * 1024
-            ? URL.createObjectURL(file)
-            : null;
         if (imageUrl) {
-            preview.src = imageUrl;
+            URL.revokeObjectURL(imageUrl);
+            imageUrl = null;
         }
-        else {
+        const file = input.files?.[0];
+        if (!file) {
+            alt.required = false;
+            input.removeAttribute('aria-invalid');
+            errorBox.textContent = '';
+            errorBox.hidden = true;
             preview.removeAttribute('src');
+            preview.hidden = true;
+            return;
         }
-        preview.hidden = imageUrl === null;
+        const typeOk = file.type ? allowedTypes.has(file.type) : allowedExt.test(file.name);
+        const sizeOk = file.size <= maxBytes;
+        if (!typeOk || !sizeOk) {
+            alt.required = false;
+            input.value = '';
+            input.setAttribute('aria-invalid', 'true');
+            errorBox.textContent = !typeOk
+                ? 'รองรับเฉพาะไฟล์ภาพ PNG, JPG หรือ WebP เท่านั้น'
+                : 'ไฟล์ภาพต้องมีขนาดไม่เกิน 2 MB';
+            errorBox.hidden = false;
+            preview.removeAttribute('src');
+            preview.hidden = true;
+            return;
+        }
+        input.removeAttribute('aria-invalid');
+        errorBox.textContent = '';
+        errorBox.hidden = true;
+        alt.required = true;
+        imageUrl = URL.createObjectURL(file);
+        preview.src = imageUrl;
+        preview.hidden = false;
     });
 })();

@@ -1,19 +1,25 @@
 "use strict";
-{
-    const account = document.querySelector('[data-homepage-account]');
-    const opener = account?.querySelector('summary');
-    if (account && opener) {
-        document.addEventListener('pointerdown', (event) => {
-            if (account.open && !event.composedPath().includes(account)) {
+(() => {
+    const accounts = Array.from(document.querySelectorAll('[data-homepage-account]'));
+    if (!accounts.length)
+        return;
+    document.addEventListener('pointerdown', (event) => {
+        const path = event.composedPath();
+        for (const account of accounts) {
+            if (account.open && !path.includes(account)) {
                 account.open = false;
             }
-        });
-        document.addEventListener('keydown', (event) => {
-            if (account.open && event.key === 'Escape') {
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape')
+            return;
+        for (const account of accounts) {
+            if (account.open) {
                 event.preventDefault();
                 account.open = false;
-                opener.focus();
+                account.querySelector('summary')?.focus();
             }
-        });
-    }
-}
+        }
+    });
+})();

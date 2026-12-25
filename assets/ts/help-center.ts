@@ -14,7 +14,7 @@
     let current = 0;
     let opener: HTMLElement | null = null;
 
-    const update = (step: number, moveFocus = true) => {
+    const update = (step: number, moveFocus = false) => {
         current = step;
         for (const [index, section] of steps.entries()) {
             const heading = section.querySelector('h2');
@@ -66,17 +66,25 @@
         dialog.addEventListener('pointerdown', (event) => {
             pressedOutside = outside(event);
         });
+        dialog.addEventListener('pointercancel', () => {
+            pressedOutside = false;
+        });
         dialog.addEventListener('pointerup', (event) => {
-            if (pressedOutside && outside(event)) dialog.close();
+            const shouldClose = pressedOutside && outside(event);
+            pressedOutside = false;
+            if (shouldClose) dialog.close();
         });
     }
     skip.addEventListener('click', () => dialog.close());
     back.addEventListener('click', () => {
-        if (current > 0) update(current - 1);
+        if (current > 0) {
+            update(current - 1, false);
+            if (back.disabled) next.focus();
+        }
     });
     next.addEventListener('click', () => {
         if (current === steps.length - 1) dialog.close();
-        else update(current + 1);
+        else update(current + 1, false);
     });
     for (const trigger of document.querySelectorAll<HTMLButtonElement>('[data-help-tour-trigger]')) {
         trigger.hidden = false;
@@ -117,6 +125,10 @@
 })();
 
 (() => {
+    const globalFlag = window as Window & { __senaHcPopoverBound?: boolean };
+    if (globalFlag.__senaHcPopoverBound) return;
+    globalFlag.__senaHcPopoverBound = true;
+
     const popovers = () => Array.from(document.querySelectorAll<HTMLDetailsElement>('details[data-hc-popover]'));
     document.addEventListener('click', (event) => {
         const target = event.target as Node | null;
@@ -169,8 +181,38 @@
         jspdf?: { jsPDF: new (options: { orientation: string; unit: string; format: string; compress: boolean }) => GuidePdf };
     };
 
+    const assetRoot = (content.dataset.assetRoot || '').replace(/\/+$/, '');
+
+    const loadScript = (src: string, available: () => boolean): Promise<void> => {
+        if (available()) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = src;
+            const timer = window.setTimeout(() => {
+                script.remove();
+                reject(new Error('timeout'));
+            }, 15000);
+            script.onload = () => {
+                window.clearTimeout(timer);
+                script.remove();
+                if (available()) resolve();
+                else reject(new Error('unavailable'));
+            };
+            script.onerror = () => {
+                window.clearTimeout(timer);
+                script.remove();
+                reject(new Error('load_error'));
+            };
+            document.head.append(script);
+        });
+    };
+
     const pageCuts = (element: HTMLElement, maxHeight: number): number[] => {
         const bounds = element.getBoundingClientRect();
+        const total = Math.ceil(bounds.height);
+        if (maxHeight <= 0 || total <= 0) {
+            throw new Error('invalid_dimensions');
+        }
         const intervals: Array<[number, number]> = [];
         const add = (rect: DOMRect) => {
             if (rect.height > 0 && rect.width > 0) {
@@ -193,12 +235,12 @@
             occupiedUntil = Math.max(occupiedUntil, bottom);
         }
 
-        const total = Math.ceil(bounds.height);
         const cuts = [0];
         for (let start = 0; start < total;) {
             const limit = Math.min(start + maxHeight, total);
             const safeCut = limit === total ? total : breaks.filter(at => at > start + 100 && at <= limit).pop();
-            start = safeCut ?? limit;
+            const nextStart = Math.max(start + 1, safeCut ?? limit);
+            start = Math.min(nextStart, total);
             cuts.push(start);
         }
         return cuts;
@@ -206,14 +248,30 @@
 
     button.hidden = false;
     button.addEventListener('click', async () => {
+        button.disabled = true;
+        status.textContent = 'กำลังเตรียมเครื่องมือสร้าง PDF…';
+
+        try {
+            if (assetRoot) {
+                await Promise.all([
+                    loadScript(assetRoot + '/vendor/html2canvas-1.4.1.min.js', () => !!libraries.html2canvas),
+                    loadScript(assetRoot + '/vendor/jspdf-2.5.1.umd.min.js', () => !!libraries.jspdf?.jsPDF),
+                ]);
+            }
+        } catch {
+            status.textContent = 'โหลดเครื่องมือสร้าง PDF ไม่สำเร็จ กรุณาใช้ฉบับสำหรับพิมพ์';
+            button.disabled = false;
+            return;
+        }
+
         const capture = libraries.html2canvas;
         const JsPdf = libraries.jspdf?.jsPDF;
         if (!capture || !JsPdf) {
             status.textContent = 'สร้างไฟล์ไม่สำเร็จ กรุณาใช้ฉบับสำหรับพิมพ์';
+            button.disabled = false;
             return;
         }
 
-        button.disabled = true;
         status.textContent = 'กำลังจัดหน้า PDF…';
         const printable = content.cloneNode(true) as HTMLElement;
         printable.classList.add('hc-pdf-capture');
@@ -227,10 +285,14 @@
             const width = printable.offsetWidth;
             const printWidth = 184;
             const pageHeight = Math.floor(264 * width / printWidth);
+            if (width <= 0 || pageHeight <= 0) {
+                throw new Error('zero_layout_width');
+            }
             const cuts = pageCuts(printable, pageHeight);
             const pdf = new JsPdf({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
             for (let index = 0; index < cuts.length - 1; index++) {
                 const height = cuts[index + 1] - cuts[index];
+                if (height <= 0) continue;
                 const canvas = await capture(printable, {
                     width,
                     height,

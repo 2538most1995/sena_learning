@@ -21,6 +21,12 @@ $firstReviewItemId = $firstLessonItemId ?: (int) ($summary['items'][0]['id'] ?? 
 $reviewUrl = attempt_url('lesson.php', $attempt, $firstReviewItemId > 0 ? ['item' => $firstReviewItemId] : []);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'retake') {
+    try {
+        require_valid_csrf_token();
+    } catch (RuntimeException $e) {
+        flash($e->getMessage(), 'error');
+        redirect(attempt_url('result.php', $attempt));
+    }
     if (post('target') !== 'quiz' || !$postQuizItemIds || $attempt['status'] === 'passed') {
         redirect($reviewUrl);
     }
@@ -32,26 +38,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'retake') {
 if ($summary['ready']) {
     $summary = finalize_curriculum_attempt((int) $attempt['id']);
     $attempt = get_attempt((int) $attempt['id']) ?: $attempt;
+} elseif (!in_array((string) $attempt['status'], ['posttest_done', 'passed'], true)) {
+    flash('กรุณาเรียนและทำแบบทดสอบในหลักสูตรให้ครบก่อนดูสรุปผลการเรียน', 'error');
+    redirect(attempt_url('lesson.php', $attempt));
 }
 
 $postScore = $attempt['post_score'] !== null ? (int) $attempt['post_score'] : null;
 $postTotal = $attempt['post_total'] !== null ? (int) $attempt['post_total'] : null;
-$postPercent = ($postTotal !== null && $postTotal > 0 && $postScore !== null)
+$hasPostScore = $postTotal !== null && $postTotal > 0 && $postScore !== null;
+$noPostQuizCourse = !$postQuizItemIds && $attempt['status'] === 'passed';
+$postPercent = $hasPostScore
     ? round(($postScore / $postTotal) * 100, 2)
-    : 100;
+    : ($noPostQuizCourse ? 100 : null);
+$postPercentLabel = $postPercent !== null ? ((string) $postPercent . '%') : 'ยังไม่ทำแบบทดสอบ';
 $hasPreQuiz = (int) ($summary['pre_question_total'] ?? 0) > 0;
 $preScore = $hasPreQuiz ? (int) ($summary['pre_question_correct'] ?? 0) : ($attempt['pre_score'] !== null ? (int) $attempt['pre_score'] : null);
 $preTotal = $hasPreQuiz ? (int) ($summary['pre_question_total'] ?? 0) : ($attempt['pre_total'] !== null ? (int) $attempt['pre_total'] : null);
 $passed = $attempt['status'] === 'passed';
 $certificateAttempt = $passed ? certificate_attempt_for_attempt($attempt) : null;
 
-render_header('ผลการเรียน', 'learn');
+render_header('ผลการเรียน', 'learn', '', ['noindex' => true]);
 ?>
 <section class="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
     <div class="rounded-lg border border-slate-200 bg-white p-6 text-center shadow-soft sm:p-10">
         <p class="text-sm font-bold text-sea"><?= e($attempt['course_title']) ?></p>
-        <h1 class="mt-3 text-4xl font-extrabold"><?= $passed ? 'ยินดีด้วย คุณผ่านหลักสูตร' : 'ยังไม่ผ่านเกณฑ์ ลองทบทวนอีกครั้ง' ?></h1>
-        <p class="mt-4 text-slate-600">คะแนนแบบทดสอบหลังเรียนของ <?= e($attempt['learner_name']) ?> คือ <?= e(format_score($postScore, $postTotal)) ?> หรือ <?= e((string) $postPercent) ?>%</p>
+        <h1 class="mt-3 text-4xl font-bold"><?= $passed ? 'ยินดีด้วย คุณผ่านหลักสูตร' : 'ยังไม่ผ่านเกณฑ์ ลองทบทวนอีกครั้ง' ?></h1>
+        <p class="mt-4 text-slate-600">
+            <?php if ($postPercent !== null): ?>
+                คะแนนแบบทดสอบหลังเรียนของ <?= e($attempt['learner_name']) ?> คือ <?= e(format_score($postScore, $postTotal)) ?> หรือ <?= e($postPercentLabel) ?>
+            <?php else: ?>
+                <?= e($attempt['learner_name']) ?> ยังไม่มีคะแนนแบบทดสอบหลังเรียนในรอบนี้
+            <?php endif; ?>
+        </p>
 
         <div class="result-score-grid<?= ($preTotal !== null && $preTotal > 0) ? ' has-four' : '' ?>">
             <div class="result-score-card">
@@ -68,7 +86,7 @@ render_header('ผลการเรียน', 'learn');
             <div class="result-score-card is-post">
                 <p>คะแนนหลังเรียน</p>
                 <strong><?= e(format_score($postScore, $postTotal)) ?></strong>
-                <span><?= e((string) $postPercent) ?>%</span>
+                <span><?= e($postPercentLabel) ?></span>
             </div>
             <div class="result-score-card">
                 <p>เกณฑ์ผ่านเกียรติบัตร</p>
@@ -79,16 +97,17 @@ render_header('ผลการเรียน', 'learn');
         <div class="mt-8 flex flex-wrap justify-center gap-3">
             <?php if ($passed): ?>
                 <?php if ($certificateAttempt): ?>
-                    <a href="<?= e(attempt_url('certificate.php', $attempt, ['from' => 'result'])) ?>" class="rounded-lg bg-sun px-5 py-3 text-sm font-bold text-white hover:bg-amber-600"><?= (int) $certificateAttempt['id'] === (int) $attempt['id'] ? 'เปิดเกียรติบัตร' : 'เปิดเกียรติบัตรใบเดิม' ?></a>
+                    <a href="<?= e(attempt_url('certificate.php', $attempt, ['from' => 'result'])) ?>" class="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-amber-700 px-5 py-3 text-sm font-bold text-white hover:bg-amber-800"><?= (int) $certificateAttempt['id'] === (int) $attempt['id'] ? 'เปิดเกียรติบัตร' : 'เปิดเกียรติบัตรใบเดิม' ?></a>
                 <?php endif; ?>
             <?php endif; ?>
             <?php if ($firstReviewItemId > 0): ?>
-                <a href="<?= e($reviewUrl) ?>" class="rounded-lg border border-slate-300 px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">กลับไปทบทวนบทเรียน</a>
+                <a href="<?= e($reviewUrl) ?>" class="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-400 px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">กลับไปทบทวนบทเรียน</a>
             <?php endif; ?>
             <?php if (!$passed && $postQuizItemIds): ?>
-                <form method="post" class="flex flex-wrap justify-center gap-3">
+                <form method="post" class="flex flex-wrap justify-center gap-3" data-disable-on-submit onsubmit="return confirm('ต้องการล้างคำตอบเดิมและทำแบบทดสอบหลังเรียนใหม่ใช่หรือไม่?')">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="retake">
-                    <button type="submit" name="target" value="quiz" class="rounded-lg bg-sea px-5 py-3 text-sm font-bold text-white hover:bg-teal-700 transition-colors">ทำข้อสอบหลังเรียนใหม่อีกครั้ง</button>
+                    <button type="submit" name="target" value="quiz" class="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-sea px-5 py-3 text-sm font-bold text-white hover:bg-teal-700 transition-colors">ทำข้อสอบหลังเรียนใหม่อีกครั้ง</button>
                 </form>
             <?php endif; ?>
         </div>

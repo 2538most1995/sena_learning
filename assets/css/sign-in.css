@@ -1,7 +1,12 @@
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
 .sign-in-page {
-    --sign-in-ink: #11272e;
-    --sign-in-muted: #495c63;
-    --sign-in-accent: #006b63;
+    --sign-in-ink: var(--sena-ink, #102b31);
+    --sign-in-muted: var(--sena-muted, #425b63);
+    --sign-in-accent: var(--sena-brand, #0d6c64);
+    margin: 0;
     min-block-size: 100vh;
     min-block-size: 100svh;
     display: grid;
@@ -9,7 +14,39 @@
     padding: clamp(1.25rem, 4vw, 3rem);
     background: #eaf4f3;
     color: var(--sign-in-ink);
-    font-family: Anuphan, system-ui, sans-serif;
+    font-family: var(--sena-font-sans, Anuphan, system-ui, sans-serif);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+}
+
+.sign-in-page a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.sign-in-skip:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.sign-in-skip:focus {
+    position: fixed;
+    top: .75rem;
+    left: .75rem;
+    z-index: 60;
+    padding: .65rem 1rem;
+    border-radius: .65rem;
+    border: 2px solid var(--sign-in-accent);
+    background: #fff;
+    color: var(--sign-in-accent);
+    font-weight: 700;
+    outline: 3px solid var(--sena-focus, #0a776e);
+    outline-offset: 2px;
 }
 
 .sign-in-shell {
@@ -80,7 +117,7 @@
 
 .sign-in-brand-link strong {
     font-size: clamp(1.5rem, 3vw, 2rem);
-    font-weight: 750;
+    font-weight: 700;
 }
 
 .sign-in-brand-link span span {
@@ -91,9 +128,9 @@
 .sign-in-brand > p {
     max-width: 12ch;
     margin: 0;
-    font-size: clamp(1.85rem, 3.7vw, 3.35rem);
-    font-weight: 750;
-    line-height: 1.18;
+    font-size: clamp(1.85rem, 3.7vw, 3.2rem);
+    font-weight: 700;
+    line-height: 1.32;
 }
 
 .sign-in-panel {
@@ -108,9 +145,9 @@
 
 .sign-in-panel h1 {
     margin: 0;
-    font-size: clamp(1.85rem, 3.8vw, 2.75rem);
-    font-weight: 800;
-    line-height: 1.25;
+    font-size: clamp(1.85rem, 3.8vw, 2.6rem);
+    font-weight: 700;
+    line-height: 1.35;
 }
 
 .sign-in-panel header p {
@@ -166,24 +203,143 @@
 }
 
 .sign-in-fields .input-field {
+    display: block;
+    width: 100%;
     min-height: 3.05rem;
-    border: 1px solid #a9bfbc;
+    padding: .75rem 1rem;
+    border: 1px solid var(--sena-border-control, #6b8482);
+    border-radius: .75rem;
+    background: #fff;
     color: var(--sign-in-ink);
     font: inherit;
+    font-size: .95rem;
+}
+
+.sign-in-fields .input-field::placeholder {
+    color: var(--sena-placeholder, #526870);
+    opacity: 1;
 }
 
 .sign-in-fields .input-field:focus {
+    border-color: var(--sign-in-accent);
     outline: 2px solid #087e74;
     outline-offset: 1px;
+    box-shadow: 0 0 0 4px rgba(13, 108, 100, .14);
+}
+
+.sign-in-fields .input-field[aria-invalid="true"] {
+    border-color: var(--sena-danger, #b91c1c);
+}
+
+.sign-in-field-help {
+    margin: .35rem 0 0;
+    color: var(--sign-in-muted);
+    font-size: .8rem;
+    line-height: 1.45;
+}
+
+.sign-in-required {
+    color: var(--sena-danger, #b91c1c);
+}
+
+.sign-in-fields .password-field {
+    position: relative;
 }
 
 .sign-in-fields .password-field .input-field {
-    padding-inline-end: 3.5rem !important;
+    padding-inline-end: 3.5rem;
 }
 
 .sign-in-fields .password-toggle {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: .25rem;
+    margin: auto 0;
+    display: inline-grid;
+    place-items: center;
     min-width: 2.75rem;
     min-height: 2.75rem;
+    border: 1px solid transparent;
+    border-radius: .6rem;
+    background: #eef7f5;
+    color: var(--sign-in-accent);
+    cursor: pointer;
+}
+
+.sign-in-fields .password-toggle:hover {
+    background: #dcf0ec;
+}
+
+.sign-in-fields .password-eye {
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sign-in-fields .password-eye-closed {
+    display: none;
+}
+
+.sign-in-fields .password-toggle[aria-pressed="true"] .password-eye-open {
+    display: none;
+}
+
+.sign-in-fields .password-toggle[aria-pressed="true"] .password-eye-closed {
+    display: block;
+}
+
+.sign-in-strength-bars {
+    display: flex;
+    gap: .35rem;
+    margin-top: .5rem;
+}
+
+.sign-in-strength-bar {
+    flex: 1 1 0;
+    height: 5px;
+    border-radius: 999px;
+    background: #d7e4e2;
+}
+
+.sign-in-strength-bar.is-weak { background: #dc2626; }
+.sign-in-strength-bar.is-medium { background: #d97706; }
+.sign-in-strength-bar.is-strong { background: #15803d; }
+
+.sign-in-strength-text {
+    margin: .35rem 0 0;
+    font-size: .8rem;
+    font-weight: 600;
+    min-height: 1.2em;
+    color: var(--sign-in-muted);
+}
+
+.sign-in-strength-text.is-weak { color: #b91c1c; }
+.sign-in-strength-text.is-medium { color: #92400e; }
+.sign-in-strength-text.is-strong { color: #166534; }
+
+.sign-in-divider {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    color: var(--sign-in-muted);
+    font-size: .82rem;
+}
+
+.sign-in-divider::before,
+.sign-in-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #d5e4e2;
+}
+
+.sign-in-social-grid {
+    display: grid;
+    gap: .6rem;
 }
 
 .sign-in-submit {
@@ -194,7 +350,7 @@
     background: linear-gradient(105deg, #00655f, #007c68);
     color: #fff;
     font: inherit;
-    font-weight: 750;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -208,25 +364,46 @@
 }
 
 .sign-in-method .btn-social {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .65rem;
+    width: 100%;
     min-height: 3rem;
-    padding-block: .55rem;
+    padding: .55rem 1rem;
+    border: 1px solid #b5ccca;
     border-radius: .75rem;
+    background: #fff;
+    color: var(--sign-in-ink);
+    font-size: .92rem;
     font-weight: 700;
 }
 
+.sign-in-method .btn-social:hover {
+    background: #f4faf9;
+    border-color: var(--sign-in-accent);
+}
+
 .sign-in-method .btn-line {
-    border-color: #c6e2cf;
+    border-color: #93c9a4;
     background: #f5fcf6;
     color: #11652d;
 }
 
 .sign-in-method .btn-line:hover {
-    border-color: #84bc94;
+    border-color: #5ca874;
     background: #e8f8ec;
 }
 
 .sign-in-method .line-bubble {
+    display: inline-flex;
+    align-items: center;
+    padding: .15rem .45rem;
+    border-radius: 999px;
+    background: #dcfce7;
     color: #11652d;
+    font-size: .72rem;
+    font-weight: 700;
 }
 
 .sign-in-note {
@@ -237,8 +414,12 @@
 }
 
 .sign-in-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 4px 4px;
     color: var(--sign-in-accent);
-    font-weight: 750;
+    font-weight: 700;
     text-underline-offset: .225em;
 }
 
@@ -247,10 +428,13 @@
 }
 
 .sign-in-home {
-    display: table;
-    padding: .5rem .75rem;
-    margin: .85rem auto 0;
-    border-radius: .375rem;
+    display: flex;
+    justify-content: center;
+    width: fit-content;
+    min-height: 44px;
+    padding: .5rem 1rem;
+    margin: .6rem auto 0;
+    border-radius: .5rem;
     font-size: .875rem;
 }
 

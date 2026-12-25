@@ -1,8 +1,8 @@
 module.exports = {
   content: [
-    './{index,start,quiz,lesson,result,certificate,certificate_view,shared_quiz,install}.php',
+    './{index,start,quiz,lesson,result,certificate,certificate_view,shared_quiz,help,install}.php',
     './{admin,auth,includes}/*.php',
-    './assets/{js,ts}/*.js',
+    './assets/{js,ts}/*.{js,ts}',
   ],
   theme: {
     extend: {

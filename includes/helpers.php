@@ -6,6 +6,191 @@ require_once __DIR__ . '/xlsx.php';
 require_once __DIR__ . '/student_login_guard.php';
 require_once __DIR__ . '/tambon_admin.php';
 
+function send_security_headers(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: same-origin');
+    header('X-Frame-Options: SAMEORIGIN');
+}
+
+send_security_headers();
+
+function normalize_lesson_link_url(string $url): string
+{
+    $trimmed = trim($url);
+    if ($trimmed === '' || preg_match('#^https?://#i', $trimmed) !== 1) {
+        return '';
+    }
+
+    $validated = filter_var($trimmed, FILTER_VALIDATE_URL);
+    return is_string($validated) ? $validated : '';
+}
+
+function sanitize_lesson_html(string $html): string
+{
+    $html = trim($html);
+    if ($html === '') {
+        return '';
+    }
+
+    if (!class_exists('DOMDocument')) {
+        return nl2br(e(strip_tags($html)));
+    }
+
+    $allowedTags = [
+        'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+        'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'small', 'sub', 'sup', 'code', 'pre', 'blockquote',
+        'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+        'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
+        'div', 'span', 'section', 'article', 'aside', 'header', 'footer', 'figure', 'figcaption', 'details', 'summary',
+        'a', 'img',
+    ];
+    $dropContentTags = ['script', 'style', 'iframe', 'object', 'embed', 'applet', 'form', 'input', 'button', 'textarea', 'select', 'meta', 'link', 'base'];
+    $allowedAttrs = [
+        '*' => ['class', 'id', 'title', 'lang', 'dir', 'role', 'aria-label', 'aria-labelledby', 'aria-describedby', 'aria-hidden'],
+        'a' => ['href', 'target', 'rel'],
+        'img' => ['src', 'alt', 'width', 'height', 'loading', 'decoding'],
+        'th' => ['colspan', 'rowspan', 'scope'],
+        'td' => ['colspan', 'rowspan'],
+        'col' => ['span'],
+        'colgroup' => ['span'],
+        'ol' => ['start', 'type'],
+        'details' => ['open'],
+    ];
+
+    $doc = new DOMDocument('1.0', 'UTF-8');
+    $previousErrors = libxml_use_internal_errors(true);
+    $doc->loadHTML(
+        '<?xml encoding="UTF-8"><div id="sena-lesson-sanitize-root">' . $html . '</div>',
+        LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET
+    );
+    libxml_clear_errors();
+    libxml_use_internal_errors($previousErrors);
+
+    $root = $doc->getElementById('sena-lesson-sanitize-root');
+    if (!$root) {
+        return '';
+    }
+
+    $walk = static function (DOMNode $node) use (&$walk, $allowedTags, $dropContentTags, $allowedAttrs): void {
+        $children = [];
+        foreach ($node->childNodes as $child) {
+            $children[] = $child;
+        }
+        foreach ($children as $child) {
+            if ($child instanceof DOMComment) {
+                $node->removeChild($child);
+                continue;
+            }
+            if (!($child instanceof DOMElement)) {
+                continue;
+            }
+
+            $tag = strtolower($child->tagName);
+            if (in_array($tag, $dropContentTags, true)) {
+                $node->removeChild($child);
+                continue;
+            }
+            if (!in_array($tag, $allowedTags, true)) {
+                $walk($child);
+                while ($child->firstChild) {
+                    $node->insertBefore($child->firstChild, $child);
+                }
+                $node->removeChild($child);
+                continue;
+            }
+
+            $tagAllowed = array_merge($allowedAttrs['*'], $allowedAttrs[$tag] ?? []);
+            $removeAttrs = [];
+            foreach ($child->attributes as $attr) {
+                $name = strtolower($attr->name);
+                if (str_starts_with($name, 'on') || $name === 'style' || !in_array($name, $tagAllowed, true)) {
+                    $removeAttrs[] = $attr->name;
+                    continue;
+                }
+                if ($name === 'href') {
+                    $val = trim($attr->value);
+                    if ($val === '' || preg_match('#^(?:https?://|mailto:|tel:|/|\#)#i', $val) !== 1) {
+                        $removeAttrs[] = $attr->name;
+                    }
+                } elseif ($name === 'src') {
+                    $val = trim($attr->value);
+                    if ($val === '' || preg_match('#^(?:https?://|/|assets/|storage/uploads/|data:image/(?:png|jpeg|webp|gif);base64,)#i', $val) !== 1) {
+                        $removeAttrs[] = $attr->name;
+                    }
+                }
+            }
+            foreach ($removeAttrs as $attrName) {
+                $child->removeAttribute($attrName);
+            }
+            if ($tag === 'a' && strtolower($child->getAttribute('target')) === '_blank') {
+                $child->setAttribute('rel', 'noopener noreferrer');
+            }
+            if ($tag === 'img' && !$child->hasAttribute('loading')) {
+                $child->setAttribute('loading', 'lazy');
+            }
+
+            $walk($child);
+        }
+    };
+
+    $walk($root);
+    $out = '';
+    foreach ($root->childNodes as $child) {
+        $out .= $doc->saveHTML($child);
+    }
+
+    return $out;
+}
+
+function sanitize_lesson_embed(string $embedHtml): string
+{
+    $embedHtml = trim($embedHtml);
+    if ($embedHtml === '') {
+        return '';
+    }
+
+    if (!class_exists('DOMDocument')) {
+        return '';
+    }
+
+    $doc = new DOMDocument('1.0', 'UTF-8');
+    $previousErrors = libxml_use_internal_errors(true);
+    $doc->loadHTML(
+        '<?xml encoding="UTF-8"><div id="sena-embed-root">' . $embedHtml . '</div>',
+        LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET
+    );
+    libxml_clear_errors();
+    libxml_use_internal_errors($previousErrors);
+
+    $root = $doc->getElementById('sena-embed-root');
+    if (!$root) {
+        return '';
+    }
+
+    $iframes = $root->getElementsByTagName('iframe');
+    if ($iframes->length === 0) {
+        return sanitize_lesson_html($embedHtml);
+    }
+
+    $out = [];
+    foreach ($iframes as $iframe) {
+        $src = trim($iframe->getAttribute('src'));
+        if ($src === '' || preg_match('#^https://#i', $src) !== 1 || filter_var($src, FILTER_VALIDATE_URL) === false) {
+            continue;
+        }
+        $title = trim($iframe->getAttribute('title')) ?: 'สื่อฝังประกอบบทเรียน';
+        $allow = trim($iframe->getAttribute('allow')) ?: 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+        $out[] = '<iframe src="' . e($src) . '" title="' . e($title) . '" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="' . e($allow) . '" allowfullscreen></iframe>';
+    }
+
+    return implode("\n", $out);
+}
+
 function e(?string $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -1018,6 +1203,11 @@ function save_course_cover_upload(int $courseId): ?string
         return null;
     }
 
+    $fileSize = (int) ($_FILES['cover_image']['size'] ?? 0);
+    if ($fileSize <= 0 || $fileSize > 5 * 1024 * 1024) {
+        throw new RuntimeException('ขนาดไฟล์ภาพปกหลักสูตรต้องไม่เกิน 5 MB');
+    }
+
     $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
     $mime = mime_content_type($_FILES['cover_image']['tmp_name']) ?: '';
     if (!isset($allowed[$mime])) {
@@ -1029,13 +1219,80 @@ function save_course_cover_upload(int $courseId): ?string
         throw new RuntimeException('สร้างโฟลเดอร์เก็บภาพปกหลักสูตรไม่สำเร็จ');
     }
 
-    $filename = 'course-' . $courseId . '-cover-' . time() . '-' . generate_token(6) . '.' . $allowed[$mime];
+    $ext = $allowed[$mime];
+    $baseName = 'course-' . $courseId . '-cover-' . time() . '-' . generate_token(6);
+    $optimizedPath = optimize_uploaded_cover_image($_FILES['cover_image']['tmp_name'], $dir . '/' . $baseName);
+    if ($optimizedPath !== null) {
+        return 'storage/uploads/course-covers/' . basename($optimizedPath);
+    }
+
+    $filename = $baseName . '.' . $ext;
     $target = $dir . '/' . $filename;
     if (!move_uploaded_file($_FILES['cover_image']['tmp_name'], $target)) {
         throw new RuntimeException('อัปโหลดภาพปกหลักสูตรไม่สำเร็จ');
     }
 
     return 'storage/uploads/course-covers/' . $filename;
+}
+
+function optimize_uploaded_cover_image(string $tmpFile, string $targetBasePath): ?string
+{
+    if (!function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) {
+        return null;
+    }
+
+    $raw = @file_get_contents($tmpFile);
+    if ($raw === false) {
+        return null;
+    }
+
+    $src = @imagecreatefromstring($raw);
+    if (!$src) {
+        return null;
+    }
+
+    $srcW = imagesx($src);
+    $srcH = imagesy($src);
+    if ($srcW <= 0 || $srcH <= 0) {
+        imagedestroy($src);
+        return null;
+    }
+
+    $maxW = 960;
+    $maxH = 540;
+    $scale = min(1.0, $maxW / $srcW, $maxH / $srcH);
+    $dstW = max(1, (int) round($srcW * $scale));
+    $dstH = max(1, (int) round($srcH * $scale));
+
+    $dst = imagecreatetruecolor($dstW, $dstH);
+    imagealphablending($dst, false);
+    imagesavealpha($dst, true);
+    $transparent = imagecolorallocatealpha($dst, 255, 255, 255, 127);
+    imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $transparent);
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+    imagedestroy($src);
+
+    $outPath = null;
+    if (function_exists('imagewebp')) {
+        $candidate = $targetBasePath . '.webp';
+        if (@imagewebp($dst, $candidate, 82) && is_file($candidate)) {
+            $outPath = $candidate;
+        }
+    }
+    if ($outPath === null && function_exists('imagejpeg')) {
+        $candidate = $targetBasePath . '.jpg';
+        if (@imagejpeg($dst, $candidate, 82) && is_file($candidate)) {
+            $outPath = $candidate;
+        }
+    }
+    imagedestroy($dst);
+
+    if ($outPath !== null && filesize($outPath) > filesize($tmpFile) && $scale === 1.0) {
+        @unlink($outPath);
+        return null;
+    }
+
+    return $outPath;
 }
 
 function save_certificate_upload(string $field, int $courseId): ?string
@@ -1095,6 +1352,65 @@ function selected_certificate_library_images(array $data, array $current): array
     return $images;
 }
 
+function clean_certificate_color(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+    $trimmed = trim($value);
+    return preg_match('/^#[0-9a-fA-F]{3,8}$/', $trimmed) === 1 ? strtolower($trimmed) : null;
+}
+
+function clean_certificate_font_family(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+    $allowed = ['Sarabun', 'Charm', 'Mitr', 'Chakra Petch', 'Sriracha', 'Anuphan', 'Noto Sans Thai', 'sans-serif', 'serif'];
+    $trimmed = trim($value, " \t\n\r\0\x0B'\"");
+    return in_array($trimmed, $allowed, true) ? $trimmed : null;
+}
+
+function clean_certificate_font_weight(mixed $value): ?string
+{
+    if (!is_string($value) && !is_int($value)) {
+        return null;
+    }
+    $trimmed = strtolower(trim((string) $value));
+    $allowed = ['300', '400', '500', '600', '700', '800', '900', 'normal', 'bold'];
+    return in_array($trimmed, $allowed, true) ? $trimmed : null;
+}
+
+function clean_certificate_text_align(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+    $trimmed = strtolower(trim($value));
+    return in_array($trimmed, ['left', 'center', 'right'], true) ? $trimmed : null;
+}
+
+function clean_certificate_asset_src(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+    $trimmed = trim($value);
+    if ($trimmed === '') {
+        return null;
+    }
+    if (preg_match('#^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$#i', $trimmed) === 1) {
+        return $trimmed;
+    }
+    if (preg_match('#^https?://#i', $trimmed) === 1 && filter_var($trimmed, FILTER_VALIDATE_URL) !== false) {
+        return $trimmed;
+    }
+    if (preg_match('#^storage/uploads/certificates/[A-Za-z0-9._-]+$#', $trimmed) === 1) {
+        return $trimmed;
+    }
+    return null;
+}
+
 function clean_certificate_positions(string $json): array
 {
     $incoming = json_decode($json, true);
@@ -1104,7 +1420,10 @@ function clean_certificate_positions(string $json): array
 
     $positions = default_certificate_positions();
     foreach ($incoming as $key => $item) {
-        if (!is_array($item)) {
+        if (!is_array($item) || !is_string($key)) {
+            continue;
+        }
+        if (!isset($positions[$key]) && preg_match('/^custom_(?:text|image)_[A-Za-z0-9_-]{1,64}$/', $key) !== 1) {
             continue;
         }
 
@@ -1112,20 +1431,31 @@ function clean_certificate_positions(string $json): array
         $defaultY = isset($positions[$key]['y']) ? $positions[$key]['y'] : 50.0;
         $x = max(0, min(100, (float) ($item['x'] ?? $defaultX)));
         $y = max(0, min(100, (float) ($item['y'] ?? $defaultY)));
+        $fontSize = isset($item['fontSize']) && is_numeric($item['fontSize'])
+            ? round(max(8, min(160, (float) $item['fontSize'])), 2)
+            : null;
+        $rotate = isset($item['rotate']) && is_numeric($item['rotate'])
+            ? round(max(-360, min(360, (float) $item['rotate'])), 2)
+            : null;
+
+        $cleanSrc = clean_certificate_asset_src($item['src'] ?? null);
+        if (str_starts_with($key, 'custom_image_') && $cleanSrc === null) {
+            continue;
+        }
 
         $positions[$key] = [
             'x' => round($x, 2),
             'y' => round($y, 2),
             'w' => clean_certificate_dimension($item['w'] ?? null),
             'h' => clean_certificate_dimension($item['h'] ?? null),
-            'fontSize' => isset($item['fontSize']) ? (float) $item['fontSize'] : null,
-            'rotate' => isset($item['rotate']) ? (float) $item['rotate'] : null,
-            'text' => isset($item['text']) ? (string) $item['text'] : null,
-            'color' => isset($item['color']) ? (string) $item['color'] : null,
-            'fontFamily' => isset($item['fontFamily']) ? (string) $item['fontFamily'] : null,
-            'fontWeight' => isset($item['fontWeight']) ? (string) $item['fontWeight'] : null,
-            'textAlign' => isset($item['textAlign']) ? (string) $item['textAlign'] : null,
-            'src' => isset($item['src']) ? (string) $item['src'] : null,
+            'fontSize' => $fontSize,
+            'rotate' => $rotate,
+            'text' => isset($item['text']) ? mb_substr((string) $item['text'], 0, 500, 'UTF-8') : null,
+            'color' => clean_certificate_color($item['color'] ?? null),
+            'fontFamily' => clean_certificate_font_family($item['fontFamily'] ?? null),
+            'fontWeight' => clean_certificate_font_weight($item['fontWeight'] ?? null),
+            'textAlign' => clean_certificate_text_align($item['textAlign'] ?? null),
+            'src' => $cleanSrc,
         ];
     }
 
@@ -1339,9 +1669,16 @@ function copy_course_certificate_to_public_quiz(int $sourceCourseId, int $target
     ]);
 }
 
-function certificate_text(string $template, array $attempt): string
+function certificate_issue_date(array $attempt): string
 {
-    $date = date('d/m/Y');
+    $raw = trim((string) ($attempt['issued_at'] ?? $attempt['updated_at'] ?? ''));
+    $timestamp = $raw !== '' ? strtotime($raw) : false;
+    return date('d/m/Y', $timestamp !== false ? $timestamp : time());
+}
+
+function certificate_text(string $template, array $attempt, ?string $issueDate = null): string
+{
+    $date = $issueDate !== null && $issueDate !== '' ? $issueDate : certificate_issue_date($attempt);
     $replacements = [
         '{{name}}' => (string) $attempt['learner_name'],
         '{{course}}' => (string) $attempt['course_title'],
@@ -3458,21 +3795,29 @@ function add_question_to_quiz_set(int $quizSetId, int $questionId): void
 function cert_item_style(array $item): string
 {
     $styles = [];
-    $styles[] = "left:" . $item['x'] . "%";
-    $styles[] = "top:" . $item['y'] . "%";
-    if (!empty($item['w'])) {
-        $styles[] = "width:" . $item['w'] . "px";
+    $x = round(max(0, min(100, (float) ($item['x'] ?? 50))), 2);
+    $y = round(max(0, min(100, (float) ($item['y'] ?? 50))), 2);
+    $styles[] = "left:{$x}%";
+    $styles[] = "top:{$y}%";
+    if (!empty($item['w']) && is_numeric($item['w'])) {
+        $w = round(max(10, min(1500, (float) $item['w'])), 2);
+        $styles[] = "width:{$w}px";
     }
-    if (!empty($item['h'])) {
-        $styles[] = "height:" . $item['h'] . "px";
+    if (!empty($item['h']) && is_numeric($item['h'])) {
+        $h = round(max(10, min(1500, (float) $item['h'])), 2);
+        $styles[] = "height:{$h}px";
     }
-    if (!empty($item['fontSize'])) {
-        $styles[] = "font-size:" . $item['fontSize'] . "px";
+    if (!empty($item['fontSize']) && is_numeric($item['fontSize'])) {
+        $fs = round(max(8, min(160, (float) $item['fontSize'])), 2);
+        $styles[] = "font-size:{$fs}px";
     }
-    $rotate = !empty($item['rotate']) ? (float) $item['rotate'] : 0;
+    $rotate = !empty($item['rotate']) && is_numeric($item['rotate'])
+        ? round(max(-360, min(360, (float) $item['rotate'])), 2)
+        : 0;
     $styles[] = "transform:translate(-50%, -50%) rotate({$rotate}deg)";
-    if (!empty($item['textAlign'])) {
-        $styles[] = "text-align:" . $item['textAlign'];
+    $align = clean_certificate_text_align($item['textAlign'] ?? null);
+    if ($align !== null) {
+        $styles[] = "text-align:{$align}";
     }
 
     return implode(';', $styles);
@@ -3630,7 +3975,10 @@ function require_valid_csrf_token(): void
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
-    $submitted = (string) post('csrf_token');
+    $submitted = trim((string) post('csrf_token'));
+    if ($submitted === '' && isset($_SERVER['HTTP_X_CSRF_TOKEN'])) {
+        $submitted = trim((string) $_SERVER['HTTP_X_CSRF_TOKEN']);
+    }
     $expected = (string) ($_SESSION['csrf_token'] ?? '');
     if ($submitted === '' || $expected === '' || !hash_equals($expected, $submitted)) {
         throw new RuntimeException('แบบฟอร์มหมดอายุ กรุณาลองอีกครั้ง');

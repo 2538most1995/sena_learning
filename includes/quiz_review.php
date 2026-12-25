@@ -51,7 +51,7 @@ function render_quiz_review(array $questions, string $title, string $answerLabel
                 ?>
                 <li class="quiz-review-question <?= $isCorrect ? 'is-correct' : 'is-incorrect' ?>">
                     <p class="quiz-review-prompt">ข้อที่ <?= $index + 1 ?> · <?= e((string) $question['prompt']) ?></p>
-                    <p class="quiz-review-status"><?= $isCorrect ? '✓ ตอบถูก' : '✗ ตอบผิด' ?></p>
+                    <p class="quiz-review-status"><?= $isCorrect ? '<span aria-hidden="true">✓</span> ตอบถูก' : '<span aria-hidden="true">✗</span> ตอบผิด' ?></p>
                     <dl>
                         <dt><?= e($answerLabel) ?></dt>
                         <dd><?= e($given ? implode(' / ', array_map('strval', $given)) : 'ไม่ได้ตอบ') ?></dd>

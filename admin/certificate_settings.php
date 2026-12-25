@@ -110,17 +110,17 @@ $sampleAttempt = [
     'certificate_code' => ($isPublicQuizDesigner ? 'SENA-Q-' : 'SENA-') . date('Ymd') . '-DEMO',
 ];
 
-render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติบัตรแบบทดสอบ' : 'ระบบออกแบบเกียรติบัตรอัจฉริยะ'), 'admin');
-?>
-<!-- นำเข้า Google Fonts ภาษาไทย และ CDN Libraries สำหรับ Export -->
+$designerHeadHtml = <<<'HTML'
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&family=Charm:wght@400;700&family=Mitr:wght@300;400;500;600&family=Chakra+Petch:wght@300;400;500;600;700&family=Sriracha&display=swap" rel="stylesheet">
-<script src="<?= e(app_base_url()) ?>/assets/vendor/html2canvas-1.4.1.min.js"></script>
-<script src="<?= e(app_base_url()) ?>/assets/vendor/jspdf-2.5.1.umd.min.js"></script>
-
-<style>
+HTML;
+$designerHeadHtml .= "\n" . '<script src="' . e(app_base_url()) . '/assets/vendor/html2canvas-1.4.1.min.js" defer></script>'
+    . "\n" . '<script src="' . e(app_base_url()) . '/assets/vendor/jspdf-2.5.1.umd.min.js" defer></script>'
+    . "\n" . '<style>
     /* สไตล์คีย์หลักของ Workspace ออกแบบ */
     .designer-workspace {
-        background: #0f172a; /* ธีมสีเข้มสไตล์ Canva/Figma */
+        background: #0f172a;
         min-height: calc(100vh - 120px);
     }
     .canvas-container {
@@ -128,6 +128,18 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         background: #1e293b;
         box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.4);
         overflow: auto;
+    }
+    .canvas-scale-stage {
+        margin-inline: auto;
+        position: relative;
+        overflow: hidden;
+        width: 1024px;
+        height: 724px;
+    }
+    .canvas-scale-wrapper {
+        width: 1024px;
+        height: 724px;
+        transform-origin: top left;
     }
     .a4-canvas {
         background: #ffffff;
@@ -138,7 +150,6 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         width: 1024px !important;
         height: 724px !important;
     }
-    /* องค์ประกอบการลาก วาง ขยาย หมุน */
     .interactive-element {
         position: absolute;
         cursor: move;
@@ -149,6 +160,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         word-break: break-word;
         box-sizing: border-box;
     }
+    .interactive-element:focus-visible,
     .interactive-element.selected-active {
         outline: 2px solid #0f766e;
         outline-offset: 4px;
@@ -173,7 +185,6 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
     .interactive-element.cert-body .editable-content {
         width: 100%;
     }
-    /* มุมขยายขนาด (Resize Handles) */
     .resize-handle {
         position: absolute;
         width: 10px;
@@ -211,32 +222,10 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         height: 34px;
         width: 10px;
     }
-    .handle-top {
-        cursor: ns-resize;
-        left: 50%;
-        top: -5px;
-        transform: translateX(-50%);
-    }
-    .handle-bottom {
-        bottom: -5px;
-        cursor: ns-resize;
-        left: 50%;
-        transform: translateX(-50%);
-    }
-    .handle-left {
-        cursor: ew-resize;
-        left: -5px;
-        top: 50%;
-        transform: translateY(-50%);
-    }
-    .handle-right {
-        cursor: ew-resize;
-        right: -5px;
-        top: 50%;
-        transform: translateY(-50%);
-    }
-
-    /* ปุ่มหมุน (Rotation Handle) */
+    .handle-top { cursor: ns-resize; left: 50%; top: -5px; transform: translateX(-50%); }
+    .handle-bottom { bottom: -5px; cursor: ns-resize; left: 50%; transform: translateX(-50%); }
+    .handle-left { cursor: ew-resize; left: -5px; top: 50%; transform: translateY(-50%); }
+    .handle-right { cursor: ew-resize; right: -5px; top: 50%; transform: translateY(-50%); }
     .rotate-handle {
         position: absolute;
         width: 12px;
@@ -252,7 +241,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         z-index: 10;
     }
     .rotate-handle::after {
-        content: '';
+        content: "";
         position: absolute;
         width: 2px;
         height: 14px;
@@ -261,35 +250,29 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         top: 10px;
         transform: translateX(-50%);
     }
-    .interactive-element.selected-active .rotate-handle {
-        display: block;
-    }
-    /* ปุ่มลบองค์ประกอบเล็กติดกับตัวเลือก */
+    .interactive-element.selected-active .rotate-handle { display: block; }
     .delete-badge {
         position: absolute;
-        top: -30px;
-        right: -10px;
-        background: #ef4444;
-        color: white;
+        top: -32px;
+        right: -12px;
+        background: #dc2626;
+        color: #ffffff;
+        border: 2px solid #ffffff;
         border-radius: 50%;
-        width: 20px;
-        height: 20px;
+        width: 24px;
+        height: 24px;
         display: none;
         align-items: center;
         justify-content: center;
-        font-size: 10px;
+        font-size: 13px;
+        line-height: 1;
         cursor: pointer;
         font-weight: bold;
-        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+        padding: 0;
     }
-    .interactive-element.selected-active .delete-badge {
-        display: flex;
-    }
-    /* คลังเครื่องมือด้านข้าง */
-    .sidebar-tab {
-        transition: all 0.2s;
-    }
-
+    .interactive-element.selected-active .delete-badge { display: flex; }
+    .sidebar-tab { transition: all 0.2s; }
     .certificate-asset-picker {
         display: grid;
         gap: 0.7rem;
@@ -314,17 +297,9 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         border-radius: 0.45rem;
         background: #f1f5f9;
     }
-    .certificate-asset-thumb[hidden] {
-        display: none;
-    }
-    .certificate-asset-current:has(img[hidden]) {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .certificate-asset-file {
-        min-height: 2.75rem;
-        min-width: 0;
-        width: 100%;
-    }
+    .certificate-asset-thumb[hidden] { display: none; }
+    .certificate-asset-current:has(img[hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .certificate-asset-file { min-height: 2.75rem; min-width: 0; width: 100%; }
     .certificate-asset-file::file-selector-button {
         margin-inline-end: 0.4rem;
         padding: 0.6rem 0.65rem;
@@ -371,21 +346,22 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         grid-template-columns: auto minmax(0, 1fr);
         align-items: center;
     }
-    .certificate-asset-choice > input {
-        margin: 0;
-        accent-color: #0f766e;
-    }
-    .certificate-asset-choice:has(input:checked) {
-        border-color: #5eead4;
-        background: #164e47;
-    }
+    .certificate-asset-choice > input { margin: 0; accent-color: #0f766e; }
+    .certificate-asset-choice:has(input:checked) { border-color: #5eead4; background: #164e47; }
     .certificate-asset-choice:focus-within,
-    .certificate-asset-picker :is(input, summary):focus-visible {
+    .designer-workspace :is(input, select, textarea, button, summary, a):focus-visible {
         outline: 2px solid #5eead4;
         outline-offset: 2px;
     }
+</style>';
 
-</style>
+render_header(
+    ($isPublicQuizDesigner ? 'ออกแบบเกียรติบัตรแบบทดสอบ' : 'ระบบออกแบบเกียรติบัตรอัจฉริยะ'),
+    'admin',
+    '',
+    ['head_html' => $designerHeadHtml]
+);
+?>
 
 <div class="designer-workspace text-slate-100 flex flex-col xl:flex-row">
     <!-- แถบด้านซ้าย: แผงควบคุมและฟอร์มเครื่องมือ -->
@@ -398,8 +374,8 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             <?php if ($isPublicQuizDesigner): ?>
                 <p class="mt-2 rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm font-bold text-amber-200"><?= e($certificateSubjectTitle) ?></p>
             <?php endif; ?>
-            <p class="text-xs text-slate-400 mt-1">ลาก วาง ย่อขยาย หมุน และส่งออกเป็น PNG/PDF ขนาด A4 ได้ทันที</p>
-            <p class="text-xs text-teal-300 mt-2">คลิกหรือลากข้อความเพื่อจัดตำแหน่ง ดับเบิลคลิกข้อความเมื่อต้องการแก้ไขในเกียรติบัตร</p>
+            <p class="text-xs text-slate-300 mt-1">ลาก วาง ย่อขยาย หมุน และส่งออกเป็น PNG/PDF ขนาด A4 ได้ทันที</p>
+            <p class="text-xs text-teal-300 mt-2">คลิกหรือกด Tab เลือกองค์ประกอบ ใช้ปุ่มลูกศรเลื่อนตำแหน่ง ดับเบิลคลิกเพื่อพิมพ์แก้ไขในเกียรติบัตร</p>
         </div>
 
         <form id="settings-form" method="post" enctype="multipart/form-data" class="p-6 space-y-6">
@@ -410,8 +386,8 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             <!-- ส่วนหัวข้อหลักสูตร -->
             <?php if (!$isPublicQuizDesigner): ?>
             <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider" for="course_id">หลักสูตรที่กำลังตั้งค่า</label>
-                <select id="course_id" name="course_id" onchange="window.location.href='?course_id=' + this.value" class="mt-2 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-sm focus:border-teal-400 focus:outline-none">
+                <label class="block text-xs font-bold text-slate-200" for="course_id">หลักสูตรที่กำลังตั้งค่า</label>
+                <select id="course_id" name="course_id" data-current-course="<?= $courseId ?>" class="mt-2 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-sm">
                     <?php foreach ($courses as $item): ?>
                         <option value="<?= (int) $item['id'] ?>" <?= (int) $item['id'] === $courseId ? 'selected' : '' ?>><?= e($item['title']) ?></option>
                     <?php endforeach; ?>
@@ -419,19 +395,22 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             </div>
             <?php else: ?>
             <div class="rounded-lg border border-slate-700 bg-slate-900/50 p-4">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">ประเภทแม่แบบ</p>
+                <p class="text-xs font-bold text-slate-300">ประเภทแม่แบบ</p>
                 <strong class="mt-1 block text-sm text-white">แบบทดสอบสาธารณะ · แยกจากหลักสูตร</strong>
-                <p class="mt-1 text-xs leading-5 text-slate-400">การแก้ไขหน้านี้ไม่เปลี่ยนแม่แบบเกียรติบัตรของหลักสูตร <?= e((string) $course['title']) ?></p>
+                <p class="mt-1 text-xs leading-5 text-slate-300">การแก้ไขหน้านี้ไม่เปลี่ยนแม่แบบเกียรติบัตรของหลักสูตร <?= e((string) $course['title']) ?></p>
             </div>
             <?php endif; ?>
 
             <!-- ใช้ layout ที่จัดไว้แล้วจากหลักสูตรอื่น -->
             <div class="rounded-lg border border-teal-500/30 bg-teal-950/30 p-4">
-                <h3 class="text-sm font-bold text-teal-300"><?= $isPublicQuizDesigner ? 'เริ่มจากแม่แบบหลักสูตร' : 'ใช้ตำแหน่งจากหลักสูตรอื่น' ?><?php render_help_tooltip('การคัดลอกตำแหน่งเกียรติบัตร', 'คัดลอกตำแหน่ง ขนาด ฟอนต์ และสีจากหลักสูตรต้นแบบได้ทันที โดยไม่เขียนทับภาพพื้นหลังหรือชื่อหลักสูตรปัจจุบัน', 'admin-certificates'); ?></h3>
-                <p class="mt-1 text-xs leading-5 text-slate-400"><?= $isPublicQuizDesigner ? 'คัดลอกรูปภาพ ผู้ลงนาม รูปแบบ และตำแหน่งมาเป็นจุดเริ่มต้น โดยยังคงหัวข้อและข้อความรับรองเฉพาะแบบทดสอบนี้ไว้' : 'คัดลอกตำแหน่ง ขนาด การหมุน ฟอนต์ และสี โดยยังคงรูปภาพและข้อความหลักของหลักสูตรนี้ไว้' ?></p>
+                <div class="flex items-center gap-1.5">
+                    <h2 class="text-sm font-bold text-teal-300"><?= $isPublicQuizDesigner ? 'เริ่มจากแม่แบบหลักสูตร' : 'ใช้ตำแหน่งจากหลักสูตรอื่น' ?></h2>
+                    <?php render_help_tooltip('การคัดลอกตำแหน่งเกียรติบัตร', 'คัดลอกตำแหน่ง ขนาด ฟอนต์ และสีจากหลักสูตรต้นแบบได้ทันที โดยไม่เขียนทับภาพพื้นหลังหรือชื่อหลักสูตรปัจจุบัน', 'admin-certificates'); ?>
+                </div>
+                <p class="mt-1 text-xs leading-5 text-slate-300"><?= $isPublicQuizDesigner ? 'คัดลอกรูปภาพ ผู้ลงนาม รูปแบบ และตำแหน่งมาเป็นจุดเริ่มต้น โดยยังคงหัวข้อและข้อความรับรองเฉพาะแบบทดสอบนี้ไว้' : 'คัดลอกตำแหน่ง ขนาด การหมุน ฟอนต์ และสี โดยยังคงรูปภาพและข้อความหลักของหลักสูตรนี้ไว้' ?></p>
                 <?php if ($layoutCourses): ?>
-                    <label class="mt-3 block text-xs font-semibold text-slate-400" for="layout_source_course_id">เลือกหลักสูตรต้นแบบ</label>
-                    <select id="layout_source_course_id" name="layout_source_course_id" class="mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-700 px-3 py-2 text-xs text-white focus:border-teal-400 focus:outline-none">
+                    <label class="mt-3 block text-xs font-semibold text-slate-200" for="layout_source_course_id">เลือกหลักสูตรต้นแบบ</label>
+                    <select id="layout_source_course_id" name="layout_source_course_id" class="mt-1.5 w-full rounded-lg border border-slate-500 bg-slate-700 px-3 py-2 text-xs text-white">
                         <option value="">-- เลือกแบบตำแหน่งที่ต้องการ --</option>
                         <?php foreach ($layoutCourses as $layoutCourse): ?>
                             <option value="<?= (int) $layoutCourse['id'] ?>"><?= e($layoutCourse['title']) ?></option>
@@ -442,32 +421,44 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
                         name="certificate_action"
                         value="copy_layout"
                         onclick="if (!document.getElementById('layout_source_course_id').value) { alert('กรุณาเลือกหลักสูตรต้นแบบก่อน'); return false; } return confirm('นำตำแหน่งจากหลักสูตรต้นแบบมาใช้แทนตำแหน่งปัจจุบันหรือไม่?')"
-                        class="mt-3 w-full rounded-lg border border-teal-500/40 bg-teal-600/20 px-3 py-2 text-xs font-bold text-teal-200 transition-colors hover:bg-teal-600/30">
+                        class="mt-3 w-full min-h-[44px] rounded-lg border border-teal-500/40 bg-teal-600/20 px-3 py-2 text-xs font-bold text-teal-200 transition-colors hover:bg-teal-600/30">
                         <?= $isPublicQuizDesigner ? 'คัดลอกแม่แบบหลักสูตรที่เลือก' : 'ใช้ตำแหน่งจากหลักสูตรที่เลือก' ?>
                     </button>
                 <?php else: ?>
-                    <p class="mt-3 rounded-md bg-slate-900/50 px-3 py-2 text-xs text-slate-500">ยังไม่มีหลักสูตรอื่นที่บันทึกตำแหน่งไว้</p>
+                    <p class="mt-3 rounded-md bg-slate-900/50 px-3 py-2 text-xs text-slate-300">ยังไม่มีหลักสูตรอื่นที่บันทึกตำแหน่งไว้</p>
                 <?php endif; ?>
             </div>
 
             <!-- เครื่องมือปรับแต่งองค์ประกอบที่เลือก (Dynamic Inspector) -->
             <div id="inspector-panel" class="rounded-lg border border-slate-700 bg-slate-900/60 p-4 space-y-4">
-                <h3 class="text-sm font-bold text-teal-400 flex items-center gap-2">
-                    ⚙️ ตัวช่วยปรับแต่งองค์ประกอบ
-                </h3>
-                <div id="inspector-empty" class="text-xs text-slate-500 py-3 text-center">
-                    คลิกเลือกองค์ประกอบในเกียรติบัตร เพื่อเริ่มต้นปรับตำแหน่ง ขนาด ฟอนต์ หรือสี
+                <h2 class="text-sm font-bold text-teal-300 flex items-center gap-2">
+                    <span aria-hidden="true">⚙️</span> ตัวช่วยปรับแต่งองค์ประกอบ
+                </h2>
+                <div id="inspector-empty" class="text-xs text-slate-300 py-3 text-center">
+                    คลิกหรือกด Tab เลือกองค์ประกอบในเกียรติบัตร เพื่อปรับตำแหน่ง ขนาด ฟอนต์ หรือสี
                 </div>
                 <div id="inspector-controls" class="hidden space-y-3">
                     <!-- แก้ไขข้อความในช่องกรอก -->
                     <div id="control-text-group">
-                        <label class="block text-xs font-semibold text-slate-400">เนื้อหาข้อความ</label>
-                        <textarea id="elem-text" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none focus:border-teal-400"></textarea>
+                        <label for="elem-text" class="block text-xs font-semibold text-slate-200">เนื้อหาข้อความ</label>
+                        <textarea id="elem-text" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs"></textarea>
+                    </div>
+
+                    <!-- พิกัดตำแหน่ง X / Y สำหรับปรับละเอียดด้วยคีย์บอร์ด -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label for="elem-x" class="block text-xs font-semibold text-slate-200">ตำแหน่งแนวนอน X (%)</label>
+                            <input type="number" id="elem-x" min="0" max="100" step="0.5" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-2.5 py-1.5 text-xs font-mono">
+                        </div>
+                        <div>
+                            <label for="elem-y" class="block text-xs font-semibold text-slate-200">ตำแหน่งแนวตั้ง Y (%)</label>
+                            <input type="number" id="elem-y" min="0" max="100" step="0.5" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-2.5 py-1.5 text-xs font-mono">
+                        </div>
                     </div>
 
                     <!-- ขนาดอักษร / ขนาดกว้าง-ยาวรูปภาพ -->
                     <div id="control-size-group">
-                        <label id="size-label" class="block text-xs font-semibold text-slate-400">ขนาด</label>
+                        <label id="size-label" for="elem-size" class="block text-xs font-semibold text-slate-200">ขนาด</label>
                         <div class="flex items-center gap-3">
                             <input type="range" id="elem-size" min="10" max="1500" class="w-full accent-teal-500">
                             <span id="elem-size-val" class="text-xs font-mono font-bold bg-slate-800 px-2 py-1 rounded">16px</span>
@@ -476,17 +467,17 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
                     <!-- ความสูงพื้นหลังแบบอิสระ ไม่เปลี่ยนความกว้าง -->
                     <div id="control-background-height-group" class="hidden">
-                        <label class="block text-xs font-semibold text-slate-400">ความสูงรูปพื้นหลัง</label>
+                        <label for="elem-background-height" class="block text-xs font-semibold text-slate-200">ความสูงรูปพื้นหลัง</label>
                         <div class="flex items-center gap-3">
                             <input type="range" id="elem-background-height" min="10" max="1500" class="w-full accent-teal-500">
                             <span id="elem-background-height-val" class="text-xs font-mono font-bold bg-slate-800 px-2 py-1 rounded">724px</span>
                         </div>
-                        <p class="mt-1 text-[11px] text-slate-500">ปรับความกว้างและความสูงแยกกันได้ ภาพจะย่อหรือยืดจริงตามค่าที่กำหนด</p>
+                        <p class="mt-1 text-[11px] text-slate-300">ปรับความกว้างและความสูงแยกกันได้ ภาพจะย่อหรือยืดจริงตามค่าที่กำหนด</p>
                     </div>
 
                     <!-- การหมุนแบบละเอียด -->
                     <div>
-                        <label class="block text-xs font-semibold text-slate-400">องศาการหมุน</label>
+                        <label for="elem-rotate" class="block text-xs font-semibold text-slate-200">องศาการหมุน</label>
                         <div class="flex items-center gap-3">
                             <input type="range" id="elem-rotate" min="0" max="360" class="w-full accent-teal-500">
                             <span id="elem-rotate-val" class="text-xs font-mono font-bold bg-slate-800 px-2 py-1 rounded">0°</span>
@@ -495,17 +486,17 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
                     <!-- สีตัวอักษร -->
                     <div id="control-color-group">
-                        <label class="block text-xs font-semibold text-slate-400">สีข้อความ</label>
+                        <label for="elem-color" class="block text-xs font-semibold text-slate-200">สีข้อความ</label>
                         <div class="flex items-center gap-3 mt-1">
-                            <input type="color" id="elem-color" class="h-8 w-12 rounded border border-slate-600 bg-transparent cursor-pointer">
-                            <input type="text" id="elem-color-hex" class="w-24 rounded border border-slate-600 bg-slate-700 text-white px-2 py-1 text-xs text-center font-mono">
+                            <input type="color" id="elem-color" class="h-9 w-12 rounded border border-slate-500 bg-transparent cursor-pointer">
+                            <input type="text" id="elem-color-hex" aria-label="รหัสสีข้อความ (Hex)" class="w-24 rounded border border-slate-500 bg-slate-700 text-white px-2 py-1.5 text-xs text-center font-mono">
                         </div>
                     </div>
 
                     <!-- ฟอนต์ที่เลือก -->
                     <div id="control-font-group">
-                        <label class="block text-xs font-semibold text-slate-400">ตระกูลฟอนต์ (Font Family)</label>
-                        <select id="elem-font" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none">
+                        <label for="elem-font" class="block text-xs font-semibold text-slate-200">ตระกูลฟอนต์ (Font Family)</label>
+                        <select id="elem-font" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs">
                             <option value="Sarabun">Sarabun (ทางการ)</option>
                             <option value="Charm">Charm (เขียนมือ/คลาสสิก)</option>
                             <option value="Mitr">Mitr (ร่วมสมัย/โมเดิร์น)</option>
@@ -516,8 +507,8 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
                     <!-- ความหนาอักษร -->
                     <div id="control-weight-group">
-                        <label class="block text-xs font-semibold text-slate-400">ความหนาตัวอักษร</label>
-                        <select id="elem-weight" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none">
+                        <label for="elem-weight" class="block text-xs font-semibold text-slate-200">ความหนาตัวอักษร</label>
+                        <select id="elem-weight" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs">
                             <option value="normal">ปกติ (400)</option>
                             <option value="500">ปานกลาง (500)</option>
                             <option value="bold">หนา (700)</option>
@@ -526,25 +517,25 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
                     </div>
 
                     <!-- จัดตำแหน่งข้อความ -->
-                    <div id="control-align-group">
-                        <label class="block text-xs font-semibold text-slate-400">จัดตำแหน่งข้อความ</label>
+                    <fieldset id="control-align-group" class="border-0 p-0">
+                        <legend class="block text-xs font-semibold text-slate-200">จัดตำแหน่งข้อความ</legend>
                         <div class="flex gap-1 mt-1">
-                            <button type="button" data-align="left" class="align-btn flex-1 rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('left')">
+                            <button type="button" data-align="left" aria-pressed="false" class="align-btn flex-1 min-h-[40px] rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('left')">
                                 ◀ ซ้าย
                             </button>
-                            <button type="button" data-align="center" class="align-btn flex-1 rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('center')">
+                            <button type="button" data-align="center" aria-pressed="false" class="align-btn flex-1 min-h-[40px] rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('center')">
                                 ◆ กลาง
                             </button>
-                            <button type="button" data-align="right" class="align-btn flex-1 rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('right')">
+                            <button type="button" data-align="right" aria-pressed="false" class="align-btn flex-1 min-h-[40px] rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('right')">
                                 ▶ ขวา
                             </button>
                         </div>
-                    </div>
+                    </fieldset>
                 </div>
             </div>
 
             <div class="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
-                <h3 class="text-sm font-bold text-white">ไฟล์รูปภาพหลัก</h3>
+                <h2 class="text-sm font-bold text-white">ไฟล์รูปภาพหลัก</h2>
                 <?php foreach ($assetFields as $field => $asset): ?>
                     <?php
                     $currentPath = (string) ($settings[$field] ?? '');
@@ -595,71 +586,78 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
             <!-- ข้อความรับรองและฟิลด์ซิงค์ฐานข้อมูลเริ่มต้น -->
             <div class="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
-                <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                    📝 ข้อความพื้นฐาน (เพื่อจัดเก็บในระบบ)
-                </h3>
+                <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span aria-hidden="true">📝</span> ข้อความพื้นฐาน (เพื่อจัดเก็บในระบบ)
+                </h2>
                 <div class="space-y-3">
                     <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="title_text">หัวข้อเกียรติบัตร</label>
-                        <textarea id="title_text" name="title_text" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none focus:border-teal-400" oninput="syncCanvasText('title','title_text',this.value)"><?= e($settings['title_text'] ?? '') ?></textarea>
+                        <label class="block text-xs font-semibold text-slate-200" for="title_text">หัวข้อเกียรติบัตร</label>
+                        <textarea id="title_text" name="title_text" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('title','title_text',this.value)"><?= e($settings['title_text'] ?? '') ?></textarea>
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="body_text">ข้อความคำรับรอง</label>
-                        <textarea id="body_text" name="body_text" rows="3" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none focus:border-teal-400" oninput="syncCanvasText('body','body_text',this.value)"><?= e($settings['body_text'] ?? '') ?></textarea>
-                        <p class="text-[10px] text-slate-400 mt-1">ใช้ตัวแปรได้: {{name}} (ผู้รับ), {{course}} (<?= $isPublicQuizDesigner ? 'ชื่อแบบทดสอบ' : 'วิชา' ?>), {{code}} (รหัสเกียรติบัตร), {{date}} (วันที่)</p>
+                        <label class="block text-xs font-semibold text-slate-200" for="body_text">ข้อความคำรับรอง</label>
+                        <textarea id="body_text" name="body_text" rows="3" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('body','body_text',this.value)"><?= e($settings['body_text'] ?? '') ?></textarea>
+                        <p class="text-[11px] text-slate-300 mt-1">ใช้ตัวแปรได้: {{name}} (ผู้รับ), {{course}} (<?= $isPublicQuizDesigner ? 'ชื่อแบบทดสอบ' : 'วิชา' ?>), {{code}} (รหัสเกียรติบัตร), {{date}} (วันที่)</p>
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="signature_name">ชื่อผู้ลงนาม</label>
-                        <textarea id="signature_name" name="signature_name" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none focus:border-teal-400" oninput="syncCanvasText('signature','signature_name',this.value)"><?= e($settings['signature_name'] ?? '') ?></textarea>
+                        <label class="block text-xs font-semibold text-slate-200" for="signature_name">ชื่อผู้ลงนาม</label>
+                        <textarea id="signature_name" name="signature_name" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('signature','signature_name',this.value)"><?= e($settings['signature_name'] ?? '') ?></textarea>
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-slate-400" for="issuer_name">หน่วยงานที่ออกให้</label>
-                        <textarea id="issuer_name" name="issuer_name" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-700 text-white px-3 py-2 text-xs focus:outline-none focus:border-teal-400" oninput="syncCanvasText('issuer','issuer_name',this.value)"><?= e($settings['issuer_name'] ?? '') ?></textarea>
+                        <label class="block text-xs font-semibold text-slate-200" for="issuer_name">หน่วยงานที่ออกให้</label>
+                        <textarea id="issuer_name" name="issuer_name" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('issuer','issuer_name',this.value)"><?= e($settings['issuer_name'] ?? '') ?></textarea>
                     </div>
                 </div>
             </div>
 
             <!-- ปุ่มบันทึกข้อมูลหลักสูตร -->
-            <button type="submit" class="w-full rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-lg flex items-center justify-center gap-2 transition-colors">
+            <button type="submit" class="w-full min-h-[44px] rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-lg flex items-center justify-center gap-2 transition-colors">
                 💾 <?= $isPublicQuizDesigner ? 'บันทึกแม่แบบเฉพาะแบบทดสอบ' : 'บันทึกแบบเกียรติบัตรลงระบบ' ?>
             </button>
         </form>
     </div>
 
     <!-- ส่วนขวา: พื้นที่ Canvas ออกแบบในกระดาษ A4 Landscape -->
-    <div class="flex-1 p-6 flex flex-col items-center justify-center min-w-0">
-        <!-- แถบปุ่มควมคุมรวดเร็ว (Toolbar) -->
+    <div class="flex-1 p-4 sm:p-6 flex flex-col items-center justify-center min-w-0">
+        <!-- แถบปุ่มควบคุมรวดเร็ว (Toolbar) -->
         <div class="w-full max-w-5xl mb-4 flex flex-wrap gap-2 items-center justify-between">
             <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="addCustomTextBox()" class="rounded-lg bg-teal-600/20 text-teal-300 border border-teal-500/30 px-3 py-2 text-xs font-bold hover:bg-teal-600/30 flex items-center gap-1.5 transition-colors">
+                <button type="button" onclick="addCustomTextBox()" class="min-h-[40px] rounded-lg bg-teal-600/20 text-teal-200 border border-teal-500/40 px-3 py-2 text-xs font-bold hover:bg-teal-600/30 flex items-center gap-1.5 transition-colors">
                     ➕ เพิ่มข้อความ
                 </button>
-                <button type="button" onclick="triggerCustomImageUpload()" class="rounded-lg bg-teal-600/20 text-teal-300 border border-teal-500/30 px-3 py-2 text-xs font-bold hover:bg-teal-600/30 flex items-center gap-1.5 transition-colors">
+                <button type="button" onclick="triggerCustomImageUpload()" class="min-h-[40px] rounded-lg bg-teal-600/20 text-teal-200 border border-teal-500/40 px-3 py-2 text-xs font-bold hover:bg-teal-600/30 flex items-center gap-1.5 transition-colors">
                     🖼️ เพิ่มรูปภาพอิสระ
                 </button>
-                <input type="file" id="custom-image-input" accept="image/*" class="hidden" onchange="handleCustomImageUpload(event)">
-                <button type="button" id="btn-delete-elem" onclick="deleteSelectedElement()" class="rounded-lg bg-red-950/40 text-red-400 border border-red-500/20 px-3 py-2 text-xs font-bold hover:bg-red-900/30 flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                <input type="file" id="custom-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="handleCustomImageUpload(event)">
+                <button type="button" id="btn-undo-cert" onclick="undoCertificateChange()" class="min-h-[40px] rounded-lg bg-slate-700 text-slate-100 border border-slate-500 px-3 py-2 text-xs font-bold hover:bg-slate-600 flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled title="เลิกทำ (Ctrl+Z)">
+                    ↩ เลิกทำ
+                </button>
+                <button type="button" id="btn-delete-elem" onclick="deleteSelectedElement()" class="min-h-[40px] rounded-lg bg-red-950/50 text-red-300 border border-red-500/30 px-3 py-2 text-xs font-bold hover:bg-red-900/40 flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled>
                     🗑️ ลบองค์ประกอบ
                 </button>
             </div>
-            
-            <div class="flex gap-2">
-                <button type="button" onclick="exportAsPNG()" class="rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 px-3 py-2 text-xs font-bold text-white flex items-center gap-1.5 transition-colors">
+
+            <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="exportAsPNG()" class="min-h-[40px] rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-500 px-3 py-2 text-xs font-bold text-white flex items-center gap-1.5 transition-colors">
                     🖼️ ดาวน์โหลด PNG
                 </button>
-                <button type="button" onclick="exportAsPDF()" class="rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 px-4 py-2 text-xs font-bold text-white flex items-center gap-1.5 transition-colors shadow-md">
+                <button type="button" onclick="exportAsPDF()" class="min-h-[40px] rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 px-4 py-2 text-xs font-bold text-white flex items-center gap-1.5 transition-colors shadow-md">
                     📄 ส่งออก PDF (A4)
                 </button>
             </div>
         </div>
 
         <!-- หน้าต่าง Canvas สำหรับลากวาง ออกแบบด้วยอัตราส่วนทองคำ A4 แนวนอน (1.414:1) -->
-        <div class="canvas-container p-6 rounded-2xl w-full max-w-5xl border border-slate-700">
-            <?php render_certificate_canvas($settings, $sampleAttempt, [
-                'id' => 'certificate-preview',
-                'interactive' => true,
-                'canvas_classes' => 'a4-canvas shrink-0 select-none rounded-lg',
-            ]); ?>
+        <div id="canvas-container" class="canvas-container p-4 sm:p-6 rounded-2xl w-full max-w-5xl border border-slate-700">
+            <div id="canvas-scale-stage" class="canvas-scale-stage">
+                <div id="canvas-scale-wrapper" class="canvas-scale-wrapper">
+                    <?php render_certificate_canvas($settings, $sampleAttempt, [
+                        'id' => 'certificate-preview',
+                        'interactive' => true,
+                        'canvas_classes' => 'a4-canvas shrink-0 select-none rounded-lg',
+                    ]); ?>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -669,10 +667,80 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 (() => {
     const preview = document.getElementById('certificate-preview');
     const positionsInput = document.getElementById('positions');
+    const settingsForm = document.getElementById('settings-form');
+    const canvasContainer = document.getElementById('canvas-container');
+    const canvasStage = document.getElementById('canvas-scale-stage');
+    const canvasWrapper = document.getElementById('canvas-scale-wrapper');
+    const undoBtn = document.getElementById('btn-undo-cert');
+    const courseSelect = document.getElementById('course_id');
     if (!preview || !positionsInput) return;
 
     // โหลดตำแหน่งและพารามิเตอร์เริ่มต้นจากฐานข้อมูล
     let positions = JSON.parse(positionsInput.value || '{}');
+    let canvasScale = 1;
+    let isDirty = false;
+    const undoStack = [];
+    const MAX_UNDO = 40;
+
+    const fitCanvasViewport = () => {
+        if (!canvasContainer || !canvasStage || !canvasWrapper) return;
+        const style = window.getComputedStyle(canvasContainer);
+        const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+        const availableWidth = Math.max(260, canvasContainer.clientWidth - padX);
+        canvasScale = Math.min(1, availableWidth / 1024);
+        canvasWrapper.style.transform = `scale(${canvasScale})`;
+        canvasStage.style.width = `${Math.round(1024 * canvasScale)}px`;
+        canvasStage.style.height = `${Math.round(724 * canvasScale)}px`;
+    };
+    fitCanvasViewport();
+    if (canvasContainer && typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(fitCanvasViewport).observe(canvasContainer);
+    } else {
+        window.addEventListener('resize', fitCanvasViewport);
+    }
+
+    const syncUndoButton = () => {
+        if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+    };
+
+    const pushUndoSnapshot = () => {
+        const snapshot = JSON.stringify(positions);
+        if (undoStack.length && undoStack[undoStack.length - 1] === snapshot) return;
+        undoStack.push(snapshot);
+        if (undoStack.length > MAX_UNDO) undoStack.shift();
+        syncUndoButton();
+    };
+
+    const markDirty = () => {
+        isDirty = true;
+    };
+
+    settingsForm?.addEventListener('submit', () => {
+        isDirty = false;
+    });
+    settingsForm?.addEventListener('input', (event) => {
+        if (event.target && event.target.id !== 'course_id' && event.target.id !== 'layout_source_course_id') {
+            markDirty();
+        }
+    });
+    window.addEventListener('beforeunload', (event) => {
+        if (!isDirty) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+
+    if (courseSelect) {
+        let previousCourseId = courseSelect.value;
+        courseSelect.addEventListener('change', () => {
+            if (isDirty && !confirm('มีการแก้ไขเกียรติบัตรที่ยังไม่บันทึก ต้องการเปลี่ยนหลักสูตรและทิ้งการแก้ไขนี้หรือไม่?')) {
+                courseSelect.value = previousCourseId;
+                return;
+            }
+            isDirty = false;
+            previousCourseId = courseSelect.value;
+            window.location.href = '?course_id=' + encodeURIComponent(courseSelect.value);
+        });
+    }
 
     // เก็บรายการสถานะปัจจุบัน
     let selectedElement = null;
@@ -695,9 +763,60 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
     const MAX_IMAGE_HEIGHT = 1500;
 
     // ฟังก์ชันอัปเดตสัญกรณ์พิกัด JSON ใน hidden input เพื่อเตรียมส่งบันทึกฐานข้อมูล
-    const saveAllPositions = () => {
+    const saveAllPositions = (dirty = true) => {
         positionsInput.value = JSON.stringify(positions);
+        if (dirty) markDirty();
     };
+
+    const applyPositionsToDom = () => {
+        Object.entries(positions).forEach(([id, st]) => {
+            const elem = preview.querySelector(`[data-id="${CSS.escape(id)}"]`);
+            if (!elem || !st || typeof st !== 'object') return;
+            if (typeof st.x === 'number') elem.style.left = `${st.x}%`;
+            if (typeof st.y === 'number') elem.style.top = `${st.y}%`;
+            if (typeof st.w === 'number') elem.style.width = `${st.w}px`;
+            if (typeof st.h === 'number') elem.style.height = `${st.h}px`;
+            if (typeof st.fontSize === 'number') elem.style.fontSize = `${st.fontSize}px`;
+            if (typeof st.rotate === 'number') elem.style.transform = `translate(-50%, -50%) rotate(${st.rotate}deg)`;
+            if (typeof st.color === 'string') elem.style.color = st.color;
+            if (typeof st.fontFamily === 'string') elem.style.fontFamily = st.fontFamily;
+            if (typeof st.fontWeight === 'string') elem.style.fontWeight = st.fontWeight;
+            if (typeof st.textAlign === 'string') elem.style.textAlign = st.textAlign;
+            if (typeof st.text === 'string') {
+                const span = elem.querySelector('.editable-content') || elem.querySelector('span');
+                if (span) span.textContent = st.text;
+            }
+        });
+        if (selectedElement && preview.contains(selectedElement)) {
+            showInspector(selectedElement);
+        } else {
+            selectElement(null);
+        }
+    };
+
+    window.undoCertificateChange = () => {
+        if (!undoStack.length) return;
+        const snapshot = undoStack.pop();
+        try {
+            positions = JSON.parse(snapshot);
+            positionsInput.value = snapshot;
+            applyPositionsToDom();
+            syncUndoButton();
+        } catch (err) {
+            // Ignore malformed history entry.
+        }
+    };
+
+    document.addEventListener('keydown', (event) => {
+        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+            const active = document.activeElement;
+            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+            if (undoStack.length) {
+                event.preventDefault();
+                window.undoCertificateChange();
+            }
+        }
+    });
 
     // ค้นหาหรือระบุข้อมูลพิกัดในหน่วยร้อยละ (Percentage) ของกระดาษ A4
     const setElementPositionState = (id, x, y, w = null, h = null, fontSize = null, rotate = null, extraProps = {}) => {
@@ -836,9 +955,13 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             }
         }
 
-        // องศาการหมุน
+        // องศาการหมุน และพิกัด X / Y
         document.getElementById('elem-rotate').value = state.rotate || 0;
         document.getElementById('elem-rotate-val').textContent = (state.rotate || 0) + '°';
+        const elemXInput = document.getElementById('elem-x');
+        const elemYInput = document.getElementById('elem-y');
+        if (elemXInput) elemXInput.value = String(typeof state.x === 'number' ? state.x : (parseFloat(elem.style.left) || 50));
+        if (elemYInput) elemYInput.value = String(typeof state.y === 'number' ? state.y : (parseFloat(elem.style.top) || 50));
     };
 
     const hideInspector = () => {
@@ -981,10 +1104,29 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         saveAllPositions();
     });
 
+    document.getElementById('elem-x')?.addEventListener('input', (e) => {
+        if (!selectedElement) return;
+        const val = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+        const id = selectedElement.dataset.id;
+        const state = positions[id] || { x: 50, y: 50 };
+        selectedElement.style.left = `${val}%`;
+        setElementPositionState(id, val, state.y ?? 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+    });
+    document.getElementById('elem-y')?.addEventListener('input', (e) => {
+        if (!selectedElement) return;
+        const val = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+        const id = selectedElement.dataset.id;
+        const state = positions[id] || { x: 50, y: 50 };
+        selectedElement.style.top = `${val}%`;
+        setElementPositionState(id, state.x ?? 50, val, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+    });
+
     // จัดตำแหน่งข้อความ (ซ้าย กลาง ขวา)
     const highlightAlignButton = (align) => {
         document.querySelectorAll('.align-btn').forEach(btn => {
-            if (btn.dataset.align === align) {
+            const isMatch = btn.dataset.align === align;
+            btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+            if (isMatch) {
                 btn.classList.remove('bg-slate-700');
                 btn.classList.add('bg-teal-600', 'border-teal-500');
             } else {
@@ -996,6 +1138,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
     window.setTextAlign = (align) => {
         if (!selectedElement) return;
+        pushUndoSnapshot();
         selectedElement.style.textAlign = align;
         
         const id = selectedElement.dataset.id;
@@ -1006,18 +1149,66 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         highlightAlignButton(align);
     };
 
-    // เริ่มต้นเปิดการตรวจจับ Event Pointer สำหรับทุกองค์ประกอบ (Interactive Elements)
+    // เริ่มต้นเปิดการตรวจจับ Event Pointer และคีย์บอร์ด สำหรับทุกองค์ประกอบ (Interactive Elements)
     const initElementEvents = (elem) => {
+        elem.addEventListener('keydown', (e) => {
+            if (elem.classList.contains('is-editing-text') && e.target.closest('[contenteditable="true"]')) {
+                return;
+            }
+            const id = elem.dataset.id;
+            const state = positions[id] || { x: parseFloat(elem.style.left) || 50, y: parseFloat(elem.style.top) || 50, rotate: 0 };
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (selectedElement === elem && e.key === 'Enter') {
+                    const editable = elem.querySelector('[contenteditable="true"]');
+                    if (editable) {
+                        elem.classList.add('is-editing-text');
+                        editable.focus();
+                    }
+                } else {
+                    selectElement(elem);
+                }
+                return;
+            }
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+                e.preventDefault();
+                selectElement(elem);
+                pushUndoSnapshot();
+                const step = e.shiftKey ? 2 : 0.5;
+                let newX = typeof state.x === 'number' ? state.x : (parseFloat(elem.style.left) || 50);
+                let newY = typeof state.y === 'number' ? state.y : (parseFloat(elem.style.top) || 50);
+                if (e.key === 'ArrowLeft') newX = Math.max(0, newX - step);
+                if (e.key === 'ArrowRight') newX = Math.min(100, newX + step);
+                if (e.key === 'ArrowUp') newY = Math.max(0, newY - step);
+                if (e.key === 'ArrowDown') newY = Math.min(100, newY + step);
+                elem.style.left = `${newX}%`;
+                elem.style.top = `${newY}%`;
+                setElementPositionState(id, newX, newY, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+                showInspector(elem);
+                return;
+            }
+            if ((e.key === 'Delete' || e.key === 'Backspace') && id && id.startsWith('custom_')) {
+                e.preventDefault();
+                if (confirm('ยืนยันลบองค์ประกอบนี้หรือไม่?')) {
+                    deleteElementDirectly(id);
+                }
+            }
+        });
+
         elem.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('[data-delete-element], .delete-badge')) {
+                return;
+            }
             if (elem.classList.contains('is-editing-text') && e.target.closest('[contenteditable="true"]')) {
                 // ข้ามการลากเฉพาะตอนที่ผู้ใช้เปิดโหมดพิมพ์ข้อความด้วยการดับเบิลคลิกแล้ว
                 return;
             }
             
             e.preventDefault();
+            pushUndoSnapshot();
             selectElement(elem);
             isInteracting = true;
-            elem.setPointerCapture(e.pointerId);
+            try { elem.setPointerCapture(e.pointerId); } catch {}
 
             const rect = elem.getBoundingClientRect();
             const canvasRect = preview.getBoundingClientRect();
@@ -1075,11 +1266,16 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
                 elem.style.left = `${newX}%`;
                 elem.style.top = `${newY}%`;
                 setElementPositionState(id, newX, newY, state.w, state.h, state.fontSize, state.rotate);
+                const elemXInput = document.getElementById('elem-x');
+                const elemYInput = document.getElementById('elem-y');
+                if (elemXInput) elemXInput.value = String(Math.round(newX * 100) / 100);
+                if (elemYInput) elemYInput.value = String(Math.round(newY * 100) / 100);
             } else if (interactionType === 'resize') {
                 if (id === 'background') {
                     const rotationRadians = startRotation * Math.PI / 180;
-                    const pointerDeltaX = e.clientX - startPointerX;
-                    const pointerDeltaY = e.clientY - startPointerY;
+                    const scale = canvasScale || 1;
+                    const pointerDeltaX = (e.clientX - startPointerX) / scale;
+                    const pointerDeltaY = (e.clientY - startPointerY) / scale;
                     const localDeltaX = pointerDeltaX * Math.cos(rotationRadians) + pointerDeltaY * Math.sin(rotationRadians);
                     const localDeltaY = -pointerDeltaX * Math.sin(rotationRadians) + pointerDeltaY * Math.cos(rotationRadians);
                     const resizeLeft = activeHandle === 'left' || activeHandle === 'tl' || activeHandle === 'bl';
@@ -1218,16 +1414,52 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         }
     });
 
+    // Delegated delete handler for custom elements (CSP-safe, no inline onclick)
+    preview.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-delete-element]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const id = btn.dataset.deleteElement;
+        if (id && confirm('ยืนยันลบองค์ประกอบนี้หรือไม่?')) {
+            deleteElementDirectly(id);
+        }
+    });
+
+    const appendHandlesToElement = (elem, id) => {
+        ['tl', 'tr', 'bl', 'br'].forEach((dir) => {
+            const h = document.createElement('div');
+            h.className = `resize-handle handle-${dir}`;
+            h.dataset.handle = dir;
+            elem.appendChild(h);
+        });
+        const rot = document.createElement('div');
+        rot.className = 'rotate-handle';
+        rot.dataset.handle = 'rotate';
+        elem.appendChild(rot);
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'delete-badge';
+        del.dataset.deleteElement = id;
+        del.setAttribute('aria-label', 'ลบองค์ประกอบนี้');
+        del.textContent = '×';
+        elem.appendChild(del);
+    };
+
     // -------------------------------------------------------------
     // ฟังก์ชันสร้างและเพิ่มกล่องข้อความใหม่แบบไดนามิก (Add Text Element)
     // -------------------------------------------------------------
     window.addCustomTextBox = () => {
+        pushUndoSnapshot();
         const id = 'custom_text_' + Date.now();
         const text = 'พิมพ์ข้อความของคุณตรงนี้';
         
         const elem = document.createElement('div');
         elem.className = 'certificate-element interactive-element certificate-text-item cert-custom-text';
         elem.dataset.id = id;
+        elem.tabIndex = 0;
+        elem.setAttribute('role', 'button');
+        elem.setAttribute('aria-label', 'ข้อความเพิ่มเติม (ใช้ปุ่มลูกศรเลื่อนตำแหน่ง หรือ Enter เพื่อแก้ไข)');
         elem.style.left = '50%';
         elem.style.top = '50%';
         elem.style.color = '#475569';
@@ -1236,16 +1468,15 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         elem.style.fontWeight = 'normal';
         elem.style.transform = 'translate(-50%, -50%) rotate(0deg)';
         elem.style.whiteSpace = 'pre-wrap';
-        
-        elem.innerHTML = `
-            <span class="editable-content" contenteditable="true">${text}</span>
-            <div class="resize-handle handle-tl" data-handle="tl"></div>
-            <div class="resize-handle handle-tr" data-handle="tr"></div>
-            <div class="resize-handle handle-bl" data-handle="bl"></div>
-            <div class="resize-handle handle-br" data-handle="br"></div>
-            <div class="rotate-handle" data-handle="rotate"></div>
-            <div class="delete-badge" onclick="deleteElementDirectly('${id}')">×</div>
-        `;
+
+        const span = document.createElement('span');
+        span.className = 'editable-content';
+        span.contentEditable = 'true';
+        span.setAttribute('role', 'textbox');
+        span.setAttribute('aria-label', 'แก้ไขข้อความเพิ่มเติม');
+        span.textContent = text;
+        elem.appendChild(span);
+        appendHandlesToElement(elem, id);
         
         preview.appendChild(elem);
         initElementEvents(elem);
@@ -1273,29 +1504,47 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         const file = event.target.files[0];
         if (!file) return;
 
+        const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+        if (!allowedTypes.has(file.type)) {
+            alert('รองรับเฉพาะไฟล์ภาพ PNG, JPG หรือ WebP เท่านั้น');
+            event.target.value = '';
+            return;
+        }
+        if (file.size > 4 * 1024 * 1024) {
+            alert('ไฟล์ภาพต้องมีขนาดไม่เกิน 4 MB');
+            event.target.value = '';
+            return;
+        }
+
         const reader = new FileReader();
         reader.onload = (e) => {
+            const src = typeof e.target.result === 'string' ? e.target.result : '';
+            if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(src)) {
+                alert('ไม่สามารถอ่านไฟล์ภาพที่เลือกได้');
+                event.target.value = '';
+                return;
+            }
+            pushUndoSnapshot();
             const id = 'custom_image_' + Date.now();
-            const src = e.target.result; // เก็บ base64 ไว้พรีวิวและเซฟในบราว์เซอร์ชั่วคราว
             
             const elem = document.createElement('div');
             elem.className = 'certificate-element interactive-element cert-custom-image';
             elem.dataset.id = id;
+            elem.tabIndex = 0;
+            elem.setAttribute('role', 'button');
+            elem.setAttribute('aria-label', 'รูปภาพเพิ่มเติม (ใช้ปุ่มลูกศรเลื่อนตำแหน่ง)');
             elem.style.left = '50%';
             elem.style.top = '50%';
             elem.style.width = '120px';
             elem.style.height = '120px';
             elem.style.transform = 'translate(-50%, -50%) rotate(0deg)';
             
-            elem.innerHTML = `
-                <img src="${src}" alt="custom image" class="w-full h-full object-contain pointer-events-none">
-                <div class="resize-handle handle-tl" data-handle="tl"></div>
-                <div class="resize-handle handle-tr" data-handle="tr"></div>
-                <div class="resize-handle handle-bl" data-handle="bl"></div>
-                <div class="resize-handle handle-br" data-handle="br"></div>
-                <div class="rotate-handle" data-handle="rotate"></div>
-                <div class="delete-badge" onclick="deleteElementDirectly('${id}')">×</div>
-            `;
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = 'รูปภาพเพิ่มเติมบนเกียรติบัตร';
+            img.className = 'w-full h-full object-contain pointer-events-none';
+            elem.appendChild(img);
+            appendHandlesToElement(elem, id);
             
             preview.appendChild(elem);
             initElementEvents(elem);
@@ -1324,11 +1573,14 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             return;
         }
 
-        deleteElementDirectly(id);
+        if (confirm('ยืนยันลบองค์ประกอบนี้หรือไม่?')) {
+            deleteElementDirectly(id);
+        }
     };
 
     window.deleteElementDirectly = (id) => {
-        const elem = preview.querySelector(`[data-id="${id}"]`);
+        pushUndoSnapshot();
+        const elem = preview.querySelector(`[data-id="${CSS.escape(id)}"]`);
         if (elem) {
             elem.remove();
         }
@@ -1446,14 +1698,19 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
 
         return html2canvas(preview, {
             scale: 4, // เพิ่มความละเอียดสำหรับโลโก้และงานพิมพ์ โดยไม่เปลี่ยนตำแหน่งองค์ประกอบ
+            width: 1024,
+            height: 724,
             useCORS: true,
             logging: false,
-            backgroundColor: null,
+            backgroundColor: '#ffffff',
             onclone: clonedDocument => {
+                const clonedWrapper = clonedDocument.getElementById('canvas-scale-wrapper');
+                if (clonedWrapper) clonedWrapper.style.transform = 'none';
                 const clonedPreview = clonedDocument.getElementById('certificate-preview');
                 if (!clonedPreview) return;
+                clonedPreview.style.transform = 'none';
                 imageBoxSizes.forEach(size => {
-                    const elem = clonedPreview.querySelector(`[data-id="${size.id}"]`);
+                    const elem = clonedPreview.querySelector(`[data-id="${CSS.escape(size.id)}"]`);
                     if (!elem) return;
                     elem.style.width = `${size.width}px`;
                     elem.style.height = `${size.height}px`;
@@ -1465,7 +1722,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
     window.exportAsPNG = () => {
         renderPreviewToCanvas().then(canvas => {
             const link = document.createElement('a');
-            link.download = <?= json_encode('เกียรติบัตร-' . $certificateSubjectTitle . '.png', JSON_UNESCAPED_UNICODE) ?>;
+            link.download = <?= json_encode('เกียรติบัตร-' . $certificateSubjectTitle . '.png', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
             link.href = canvas.toDataURL('image/png');
             link.click();
         });
@@ -1495,6 +1752,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             { width: 1280, quality: 0.60 },
         ];
         const { jsPDF } = window.jspdf;
+        let smallest = null;
 
         for (const variant of variants) {
             const canvas = resizeCanvas(sourceCanvas, variant.width);
@@ -1507,12 +1765,16 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
             });
             pdf.addImage(imageData, 'JPEG', 0, 0, 297, 210, undefined, 'FAST');
             const blob = pdf.output('blob');
+            if (!smallest || blob.size < smallest.size) {
+                smallest = blob;
+            }
             if (blob.size <= pdfMaxBytes) {
                 return blob;
             }
         }
 
-        throw new Error('ไม่สามารถลดขนาด PDF ให้ต่ำกว่า 1 MB ได้ กรุณาบันทึกเป็นรูป PNG แทน');
+        if (smallest) return smallest;
+        throw new Error('สร้างไฟล์ PDF ไม่สำเร็จ กรุณาบันทึกเป็นรูป PNG แทน');
     };
 
     const downloadBlob = (blob, filename) => {
@@ -1531,7 +1793,7 @@ render_header(($isPublicQuizDesigner ? 'ออกแบบเกียรติ�
         renderPreviewToCanvas()
             .then(canvas => downloadBlob(
                 createOptimizedPdfBlob(canvas),
-                <?= json_encode('เกียรติบัตร-' . $certificateSubjectTitle . '.pdf', JSON_UNESCAPED_UNICODE) ?>
+                <?= json_encode('เกียรติบัตร-' . $certificateSubjectTitle . '.pdf', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
             ))
             .catch(error => alert(error.message || 'สร้างไฟล์ PDF ไม่สำเร็จ'));
     };

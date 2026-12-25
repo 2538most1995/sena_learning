@@ -100,13 +100,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             )->execute([$questionId, $questionId, $questionId, $questionId]);
             flash('นำคำถามออกจากชุดแล้ว');
         } elseif ($action === 'import_excel') {
-            if (empty($_FILES['excel_file']['tmp_name']) || !is_uploaded_file($_FILES['excel_file']['tmp_name'])) {
+            $excelFile = $_FILES['excel_file'] ?? [];
+            $excelError = $excelFile['error'] ?? UPLOAD_ERR_NO_FILE;
+            if ($excelError === UPLOAD_ERR_INI_SIZE || $excelError === UPLOAD_ERR_FORM_SIZE) {
+                throw new RuntimeException('ไฟล์ Excel ต้องมีขนาดไม่เกิน 5 MB');
+            }
+            $tmpPath = $excelFile['tmp_name'] ?? '';
+            $origName = (string) ($excelFile['name'] ?? '');
+            if ($excelError !== UPLOAD_ERR_OK || !is_string($tmpPath) || !is_uploaded_file($tmpPath)) {
                 throw new RuntimeException('กรุณาเลือกไฟล์ Excel');
             }
-            if (strtolower(pathinfo($_FILES['excel_file']['name'], PATHINFO_EXTENSION)) !== 'xlsx') {
+            if (filesize($tmpPath) > 5 * 1024 * 1024) {
+                throw new RuntimeException('ไฟล์ Excel ต้องมีขนาดไม่เกิน 5 MB');
+            }
+            if (strtolower(pathinfo($origName, PATHINFO_EXTENSION)) !== 'xlsx') {
                 throw new RuntimeException('รองรับเฉพาะไฟล์ .xlsx เท่านั้น');
             }
-            $count = import_questions_from_excel($ownerCourseId, 'post', $_FILES['excel_file']['tmp_name'], $setId);
+            $excelMime = mime_content_type($tmpPath) ?: '';
+            $allowedExcelMimes = [
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'application/zip',
+                'application/x-zip-compressed',
+                'application/octet-stream',
+            ];
+            $magic = file_get_contents($tmpPath, false, null, 0, 4);
+            if (!in_array($excelMime, $allowedExcelMimes, true) || $magic !== "PK\x03\x04") {
+                throw new RuntimeException('ไฟล์ที่เลือกไม่ใช่ไฟล์ Excel (.xlsx) ที่ถูกต้อง');
+            }
+            $count = import_questions_from_excel($ownerCourseId, 'post', $tmpPath, $setId);
             flash('นำเข้าคำถามจาก Excel จำนวน ' . $count . ' ข้อแล้ว');
         } elseif ($action === 'import_json' || $action === 'import_json_file') {
             $json = $action === 'import_json_file' ? uploaded_quiz_json() : post('json_data');
@@ -328,7 +349,10 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
 
                     <section id="quiz-import" class="quiz-library-card quiz-library-tool" aria-labelledby="quiz-import-heading">
                         <div class="quiz-library-import-heading">
-                            <h2 id="quiz-import-heading"><?= admin_workspace_icon('list') ?> นำเข้าคำถาม <?php render_help_tooltip('นำเข้าคำถาม JSON / Excel', 'ดาวน์โหลดไฟล์ตัวอย่างเพื่อดูโครงสร้างคอลัมน์ก่อนนำเข้า คำถามที่นำเข้าจะต่อท้ายชุดที่เลือกทันที', 'admin-quiz-library'); ?></h2>
+                            <div class="flex items-center gap-1.5">
+                                <h2 id="quiz-import-heading"><?= admin_workspace_icon('list') ?> นำเข้าคำถาม</h2>
+                                <?php render_help_tooltip('นำเข้าคำถาม JSON / Excel', 'ดาวน์โหลดไฟล์ตัวอย่างเพื่อดูโครงสร้างคอลัมน์ก่อนนำเข้า คำถามที่นำเข้าจะต่อท้ายชุดที่เลือกทันที', 'admin-quiz-library'); ?>
+                            </div>
                             <p>เพิ่มต่อท้ายชุด <strong><?= e($selectedSet['title']) ?></strong></p>
                         </div>
                         <form method="post" enctype="multipart/form-data" class="quiz-library-fields quiz-library-import-form">
@@ -372,7 +396,10 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
                     <div class="quiz-share-panel__header px-5 py-5 text-white sm:px-6">
                         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                             <div>
-                                <h2 id="quiz-share-heading" class="mt-1 text-2xl font-extrabold">แชร์แบบทดสอบให้ทำได้ทันที<?php render_help_tooltip('ลิงก์แชร์แบบทดสอบสาธารณะ', 'สร้างลิงก์ถาวรและ QR Code ให้ผู้ทำข้อสอบเข้าทำได้ทันทีโดยไม่ต้องเข้าสู่ระบบ พร้อมเลือกธีมและเกียรติบัตรแยกจากหลักสูตร', 'admin-quiz-sharing'); ?></h2>
+                                <div class="mt-1 flex flex-wrap items-center gap-2">
+                                    <h2 id="quiz-share-heading" class="text-2xl font-extrabold">แชร์แบบทดสอบให้ทำได้ทันที</h2>
+                                    <?php render_help_tooltip('ลิงก์แชร์แบบทดสอบสาธารณะ', 'สร้างลิงก์ถาวรและ QR Code ให้ผู้ทำข้อสอบเข้าทำได้ทันทีโดยไม่ต้องเข้าสู่ระบบ พร้อมเลือกธีมและเกียรติบัตรแยกจากหลักสูตร', 'admin-quiz-sharing'); ?>
+                                </div>
                                 <p class="mt-2 max-w-2xl text-sm leading-6 text-cyan-50">ผู้รับลิงก์ไม่ต้องเข้าสู่ระบบ ลิงก์ไม่หมดอายุ และสามารถออกเกียรติบัตรเมื่อผ่านเกณฑ์</p>
                             </div>
                             <?php if ($selectedShare): ?>
@@ -401,8 +428,8 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
                                 </div>
                             </div>
                             <div class="quiz-share-qr rounded-2xl bg-white p-3 text-center shadow-sm ring-1 ring-cyan-100">
-                                <div id="public-share-qr" class="mx-auto grid min-h-36 min-w-36 place-items-center" aria-label="QR Code สำหรับแบบทดสอบ"></div>
-                                <button type="button" id="download-public-qr" class="mt-2 text-xs font-extrabold text-sea underline decoration-cyan-300 underline-offset-4">ดาวน์โหลด QR Code</button>
+                                <div id="public-share-qr" role="img" class="mx-auto grid min-h-36 min-w-36 place-items-center" aria-label="QR Code สำหรับแบบทดสอบ"></div>
+                                <button type="button" id="download-public-qr" class="mt-2 inline-flex min-h-[36px] items-center text-xs font-bold text-sea underline decoration-cyan-300 underline-offset-4">ดาวน์โหลด QR Code</button>
                             </div>
                         </div>
                     <?php endif; ?>
@@ -485,11 +512,39 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
     </div>
 </section>
 <?php if (($_GET['panel'] ?? '') === 'new_set'): ?>
-    <a class="curriculum-drawer-backdrop" href="questions.php?course_id=<?= $courseId ?>" aria-label="ปิด"></a>
-    <aside class="curriculum-drawer">
-        <div class="curriculum-drawer-header"><div><span>คลังข้อสอบกลาง</span><h2>สร้างชุดข้อสอบ</h2></div><a href="questions.php?course_id=<?= $courseId ?>" aria-label="ปิดหน้าสร้างชุดข้อสอบ">×</a></div>
-        <form method="post" class="curriculum-drawer-form"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_set"><label>ชื่อชุดข้อสอบ<input name="title" required maxlength="255" placeholder="เช่น แบบทดสอบท้ายส่วนที่ 1"></label><label>คำอธิบาย<textarea name="description" rows="4"></textarea></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_questions" value="1"><span><strong>สลับลำดับโจทย์</strong><small>สุ่มลำดับคำถามใหม่เมื่อผู้เรียนเปิดชุดข้อสอบ</small></span></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_choices" value="1"><span><strong>สลับลำดับตัวเลือก</strong><small>สุ่มตัวเลือกใหม่โดยไม่กระทบเฉลย</small></span></label><button class="curriculum-save-button">สร้างชุดข้อสอบ</button></form>
+    <a class="curriculum-drawer-backdrop" href="questions.php?course_id=<?= $courseId ?>" aria-label="ปิดหน้าสร้างชุดข้อสอบ"></a>
+    <aside class="curriculum-drawer" role="dialog" aria-modal="true" aria-labelledby="new-set-drawer-title" tabindex="-1" data-modal-drawer data-close-href="questions.php?course_id=<?= $courseId ?>">
+        <div class="curriculum-drawer-header"><div><span>คลังข้อสอบกลาง</span><h2 id="new-set-drawer-title">สร้างชุดข้อสอบ</h2></div><a href="questions.php?course_id=<?= $courseId ?>" aria-label="ปิดหน้าสร้างชุดข้อสอบ">×</a></div>
+        <form method="post" class="curriculum-drawer-form" data-disable-on-submit><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_set"><label>ชื่อชุดข้อสอบ<input name="title" required maxlength="255" placeholder="เช่น แบบทดสอบท้ายส่วนที่ 1"></label><label>คำอธิบาย<textarea name="description" rows="4"></textarea></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_questions" value="1"><span><strong>สลับลำดับโจทย์</strong><small>สุ่มลำดับคำถามใหม่เมื่อผู้เรียนเปิดชุดข้อสอบ</small></span></label><label class="curriculum-form-check"><input type="checkbox" name="shuffle_choices" value="1"><span><strong>สลับลำดับตัวเลือก</strong><small>สุ่มตัวเลือกใหม่โดยไม่กระทบเฉลย</small></span></label><button type="submit" class="curriculum-save-button">สร้างชุดข้อสอบ</button></form>
     </aside>
+    <script>
+    (() => {
+        const drawer = document.querySelector('[data-modal-drawer]');
+        if (!(drawer instanceof HTMLElement)) return;
+        const focusables = () => Array.from(drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+        const firstInput = drawer.querySelector('input:not([type="hidden"])');
+        if (firstInput instanceof HTMLElement) firstInput.focus(); else drawer.focus();
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                const closeHref = drawer.dataset.closeHref;
+                if (closeHref) window.location.assign(closeHref);
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const list = focusables();
+            if (!list.length) return;
+            const first = list[0];
+            const last = list[list.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+    })();
+    </script>
 <?php endif; ?>
 <?php if ($selectedShare): ?>
 <script src="<?= e(app_base_url()) ?>/assets/vendor/qrcode-1.0.0.min.js"></script>
@@ -550,7 +605,7 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
         }
         const link = document.createElement('a');
         link.href = dataUrl;
-        link.download = <?= json_encode('QR-' . (string) $selectedShare['public_title'] . '.png', JSON_UNESCAPED_UNICODE) ?>;
+        link.download = <?= json_encode('QR-' . (string) $selectedShare['public_title'] . '.png', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         document.body.appendChild(link);
         link.click();
         link.remove();

@@ -68,10 +68,10 @@ $actions = ['initial' => 'ค่าเริ่มต้น', 'draft' => 'บั
 $assets = e(app_base_url()) . '/assets';
 $csrf = e(csrf_token());
 $previewQuery = http_build_query(['revision' => $state['draft_id']]);
-render_header('ตัวจัดการหน้าแรก', 'admin');
+render_header('ตัวจัดการหน้าแรก', 'admin', '', [
+    'head_html' => '<link rel="stylesheet" href="' . $assets . '/css/homepage-builder.css?v=' . filemtime(__DIR__ . '/../assets/css/homepage-builder.css') . '">',
+]);
 ?>
-<link rel="stylesheet" href="<?= $assets ?>/css/homepage-utilities.css?v=<?= filemtime(__DIR__ . '/../assets/css/homepage-utilities.css') ?>">
-<link rel="stylesheet" href="<?= $assets ?>/css/homepage-builder.css?v=<?= filemtime(__DIR__ . '/../assets/css/homepage-builder.css') ?>">
 <section class="home-builder mx-auto w-full" aria-labelledby="builder-title">
     <div class="builder-heading">
         <div>
@@ -201,7 +201,10 @@ render_header('ตัวจัดการหน้าแรก', 'admin');
         </section>
 
         <section class="builder-history" id="history" aria-labelledby="builder-history-title">
-            <h2 id="builder-history-title"><?= builder_icon('history') ?> ประวัติการแก้ไข<?php render_help_tooltip('การบันทึกฉบับร่างและย้อนกลับ', 'บันทึกฉบับร่างเพื่อตรวจสอบบนหน้าจอคอมพิวเตอร์ แท็บเล็ต และมือถือก่อนเผยแพร่จริง และสามารถย้อนกลับไปเผยแพร่ฉบับก่อนหน้าได้ทุกเมื่อ', 'admin-homepage'); ?></h2>
+            <div class="flex items-center gap-2">
+                <h2 id="builder-history-title"><?= builder_icon('history') ?> ประวัติการแก้ไข</h2>
+                <?php render_help_tooltip('การบันทึกฉบับร่างและย้อนกลับ', 'บันทึกฉบับร่างเพื่อตรวจสอบบนหน้าจอคอมพิวเตอร์ แท็บเล็ต และมือถือก่อนเผยแพร่จริง และสามารถย้อนกลับไปเผยแพร่ฉบับก่อนหน้าได้ทุกเมื่อ', 'admin-homepage'); ?>
+            </div>
             <p class="builder-hint">การย้อนกลับจะเผยแพร่ฉบับที่เลือกอีกครั้ง และเก็บฉบับเดิมไว้ในประวัติ</p>
             <ol class="builder-history-list">
                 <?php foreach ($history as $revision):
@@ -246,7 +249,13 @@ render_header('ตัวจัดการหน้าแรก', 'admin');
             <p id="builder-publish-help">ปุ่มเผยแพร่จะนำค่าที่ตั้งอยู่ขึ้นหน้าเรียนทันที</p>
         </div>
         <button type="submit" class="builder-button" form="homepage-editor" name="action" value="draft"><?= builder_icon('draft') ?> บันทึกฉบับร่าง</button>
-        <button type="submit" class="builder-button builder-primary" form="homepage-editor" name="action" value="publish" aria-describedby="builder-publish-help"><?= builder_icon('publish') ?> เผยแพร่หน้าแรก</button>
+        <details class="builder-publish-confirm">
+            <summary class="builder-button builder-primary" aria-describedby="builder-publish-help"><?= builder_icon('publish') ?> เผยแพร่หน้าแรก</summary>
+            <div class="builder-publish-popover">
+                <p>ยืนยันนำเทมเพลตและลำดับส่วนที่ตั้งไว้นี้ขึ้นหน้าเรียนจริงทันทีหรือไม่?</p>
+                <button type="submit" class="builder-button builder-primary" form="homepage-editor" name="action" value="publish"><?= builder_icon('check') ?> ยืนยันเผยแพร่ทันที</button>
+            </div>
+        </details>
     </div>
 </section>
 <script defer src="<?= $assets ?>/js/homepage-builder.js?v=<?= filemtime(__DIR__ . '/../assets/js/homepage-builder.js') ?>"></script>

@@ -1,15 +1,16 @@
 .help-cms {
-    --hc-ink: #132e2c;
-    --hc-muted: #486461;
-    --hc-line: #d6e6e3;
-    --hc-accent: #096759;
-    --hc-tint: #e8f5f1;
-    --hc-danger: #962b2b;
+    --hc-ink: var(--sena-ink, #102b31);
+    --hc-muted: var(--sena-muted, #425b63);
+    --hc-line: var(--sena-border, #dce8e6);
+    --hc-control-border: var(--sena-border-control, #6b8482);
+    --hc-accent: var(--sena-brand, #0d6c64);
+    --hc-tint: var(--sena-brand-soft, #e6f4f1);
+    --hc-danger: var(--sena-danger, #b91c1c);
     width: min(100%, 1352px);
     margin-inline: auto;
     padding: clamp(16px, 4vw, 38px) clamp(12px, 4vw, 36px) 24px;
     color: var(--hc-ink);
-    font-family: Anuphan, "Noto Sans Thai", sans-serif;
+    font-family: var(--sena-font-sans, Anuphan, system-ui, sans-serif);
 }
 
 .help-cms [hidden] { display: none; }
@@ -20,7 +21,7 @@
 }
 
 .help-cms :is(strong, a, p, label, dd) { overflow-wrap: anywhere; }
-.help-cms :is(h1, h2) { font-weight: 800; line-height: 1.38; }
+.help-cms :is(h1, h2) { font-weight: 700; line-height: 1.4; }
 .help-cms h1 { font-size: clamp(1.55rem, 4vw, 2.25rem); }
 .help-cms h2 { font-size: 1.15rem; }
 
@@ -110,7 +111,7 @@
     color: #fff;
     padding: 6px 13px;
     font-size: .875rem;
-    font-weight: 750;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -150,7 +151,7 @@
     width: 100%;
     min-width: 0;
     min-height: 44px;
-    border: 1px solid #bcd3cd;
+    border: 1px solid var(--hc-control-border);
     border-radius: 8px;
     background: #fff;
     padding: 8px 10px;
@@ -197,10 +198,11 @@
 
 .help-cms-fieldset { margin-block: 4px; border: 1px solid var(--hc-line); padding: 10px; border-radius: 9px; }
 .help-cms-actions { justify-content: flex-start; }
-.help-cms-rich { min-width: 0; border: 1px solid #bcd3cd; border-radius: 8px; }
-.help-cms-toolbar { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px; background: #f1f8f6; border-radius: 8px 8px 0 0; }
+.help-cms-rich { min-width: 0; border: 1px solid var(--hc-control-border); border-radius: 8px; }
+.help-cms-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; background: #f1f8f6; border-radius: 8px 8px 0 0; }
 .help-cms-toolbar button {
-    min-height: 42px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 5px 9px;
     border: 1px solid transparent;
     border-radius: 6px;
@@ -212,7 +214,7 @@
 .help-cms-toolbar :is(button:hover, button[aria-pressed="true"]) { background: #d5ece5; border-color: #b0d3c8; }
 .help-cms .help-cms-editable { min-height: 210px; overflow-wrap: anywhere; border: 0; border-radius: 0 0 8px 8px; padding: 12px; }
 .help-cms-editable h2 { font-size: 1.3rem; }
-.help-cms-editable h3 { font-size: 1.12rem; font-weight: 750; }
+.help-cms-editable h3 { font-size: 1.12rem; font-weight: 700; }
 .help-cms-editable :is(p, ul, ol, blockquote) { margin-block: .45rem; }
 .help-cms-editable :is(ul, ol) { padding-inline-start: 1.4rem; }
 .help-cms-editable ul { list-style: disc; }
@@ -234,7 +236,7 @@
     background: #f3f8f7;
     border-radius: 8px;
 }
-.help-cms-assets label { color: var(--hc-danger); cursor: pointer; min-height: 40px; display: inline-flex; gap: 4px; align-items: center; }
+.help-cms-assets label { color: var(--hc-danger); cursor: pointer; min-height: 44px; display: inline-flex; gap: 4px; align-items: center; }
 .help-cms-assets label input { accent-color: var(--hc-accent); }
 
 .help-cms-history h2, .help-cms-delete summary { display: flex; align-items: center; gap: 7px; }
@@ -246,7 +248,7 @@
 .help-cms-history dl { margin-block: 7px; font-size: .87rem; }
 .help-cms-history dt { font-weight: 700; }
 .help-cms-history dd { color: var(--hc-muted); margin-bottom: 4px; white-space: pre-wrap; }
-.help-cms-delete summary { min-height: 44px; color: var(--hc-danger); font-weight: 750; cursor: pointer; }
+.help-cms-delete summary { min-height: 44px; color: var(--hc-danger); font-weight: 700; cursor: pointer; }
 .help-cms-delete summary::-webkit-details-marker { display: none; }
 .help-cms-delete form { display: grid; gap: 8px; justify-items: start; }
 .help-cms-error { padding: 12px; background: #fbeaea; border: 1px solid #edb9b9; border-radius: 9px; color: var(--hc-danger); margin-bottom: 12px; }

@@ -60,7 +60,7 @@ function render_admin_header(string $base, array $adminUser): void
             </a>
             <nav class="admin-shell-nav" aria-label="เมนูหลังบ้าน">
                 <?php foreach ($items as [$href, $label, $icon, $selected]): ?>
-                    <a href="<?= e($base . '/' . $href) ?>"<?= $selected ? ' class="is-current" aria-current="true"' : '' ?>>
+                    <a href="<?= e($base . '/' . $href) ?>"<?= $selected ? ' class="is-current" aria-current="page"' : '' ?>>
                         <?= admin_workspace_icon($icon) ?><span><?= e($label) ?></span>
                     </a>
                 <?php endforeach; ?>
@@ -90,7 +90,7 @@ function render_admin_header(string $base, array $adminUser): void
     <?php
 }
 
-function render_header(string $title, string $active = '', string $bodyClass = ''): void
+function render_header(string $title, string $active = '', string $bodyClass = '', array $options = []): void
 {
     $flash = flash();
     $base = app_base_url();
@@ -101,46 +101,68 @@ function render_header(string $title, string $active = '', string $bodyClass = '
     $dashboard = course_manager_dashboard($currentUser);
     $adminUser = $isAdminArea && $dashboard !== null ? $currentUser : null;
     $homeUrl = $adminUser ? $base . '/admin/' . $dashboard : $base . '/index.php';
+    $tokensVersion = is_file(__DIR__ . '/../assets/css/tokens.css') ? (string) filemtime(__DIR__ . '/../assets/css/tokens.css') : '1';
+    $typeVersion = (string) filemtime(__DIR__ . '/../assets/css/type.css');
     $cssVersion = (string) filemtime(__DIR__ . '/../assets/css/app.css');
+    $metaDescription = trim((string) ($options['meta_description'] ?? ''));
+    $canonical = trim((string) ($options['canonical'] ?? ''));
+    $ogImage = trim((string) ($options['og_image'] ?? (APP_URL . '/assets/images/sena-learning-logo.png')));
+    $noindex = !empty($options['noindex']) || $isAdminArea;
+    $headHtml = (string) ($options['head_html'] ?? '');
     ?>
     <!doctype html>
     <html lang="th">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="referrer" content="same-origin">
         <title><?= e($title) ?> | <?= APP_NAME ?></title>
+        <?php if ($metaDescription !== ''): ?>
+            <meta name="description" content="<?= e($metaDescription) ?>">
+            <meta property="og:title" content="<?= e($title . ' | ' . APP_NAME) ?>">
+            <meta property="og:description" content="<?= e($metaDescription) ?>">
+            <meta property="og:type" content="website">
+            <meta property="og:image" content="<?= e($ogImage) ?>">
+            <meta name="twitter:card" content="summary">
+        <?php endif; ?>
+        <?php if ($canonical !== ''): ?>
+            <link rel="canonical" href="<?= e($canonical) ?>">
+            <meta property="og:url" content="<?= e($canonical) ?>">
+        <?php endif; ?>
+        <?php if ($noindex): ?>
+            <meta name="robots" content="noindex, nofollow">
+        <?php endif; ?>
         <link rel="icon" href="<?= e($base) ?>/favicon.ico" sizes="any">
         <link rel="icon" type="image/png" sizes="32x32" href="<?= e($base) ?>/assets/images/favicon-32x32.png">
         <link rel="apple-touch-icon" href="<?= e($base) ?>/assets/images/apple-touch-icon.png">
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/tokens.css?v=<?= e($tokensVersion) ?>">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/site-utilities.css?v=<?= filemtime(__DIR__ . '/../assets/css/site-utilities.css') ?>">
-        <link rel="preconnect" href="https://fonts.googleapis.com">
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css">
+        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css?v=<?= e($typeVersion) ?>">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/app.css?v=<?= e($cssVersion) ?>">
         <?php if ($isAdminArea): ?>
             <link rel="stylesheet" href="<?= e($base) ?>/assets/css/admin-workspace.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-workspace.css') ?>">
         <?php endif; ?>
         <?php help_load_view_assets(false); ?>
+        <?= $headHtml ?>
     </head>
-    <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?><?= $bodyClass === '' ? '' : ' ' . e($bodyClass) ?> min-h-screen bg-slate-50 font-sans text-ink antialiased">
+    <body class="<?= $isAdminArea ? 'admin-area' : 'public-area' ?><?= $bodyClass === '' ? '' : ' ' . e($bodyClass) ?> flex min-h-screen flex-col bg-slate-50 font-sans text-ink antialiased">
         <a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหา</a>
         <?php if ($adminUser): ?>
         <?php render_admin_header($base, $adminUser); ?>
         <?php else: ?>
-        <header class="site-header <?= $isAdminArea ? 'site-header-admin' : 'site-header-public' ?> sticky top-0 z-40 bg-[#00324d] text-white shadow-sm">
-            <div class="site-header-inner mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        <header class="site-header <?= $isAdminArea ? 'site-header-admin' : 'site-header-public' ?> sticky top-0 z-40">
+            <div class="site-header-inner mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-4 py-2.5 sm:px-6 lg:px-8">
                 <a href="<?= e($homeUrl) ?>" class="site-brand flex min-w-0 items-center gap-3">
-                    <img src="<?= e($base) ?>/assets/images/sena-learning-logo.png" alt="" class="site-logo">
+                    <img src="<?= e($base) ?>/assets/images/sena-learning-logo.png" width="44" height="44" alt="" class="site-logo">
                     <span class="site-brand-copy">
-                        <span class="site-brand-name block text-xl font-extrabold tracking-normal"><?= APP_NAME ?></span>
-                        <span class="site-brand-tagline block text-xs font-medium text-cyan-100"><?= APP_TAGLINE ?></span>
+                        <span class="site-brand-name block text-lg font-bold tracking-normal"><?= APP_NAME ?></span>
+                        <span class="site-brand-tagline block text-xs font-medium"><?= APP_TAGLINE ?></span>
                     </span>
                 </a>
-                <nav class="site-header-nav flex shrink-0 items-center gap-1 text-xs font-semibold sm:gap-2 sm:text-sm">
+                <nav class="site-header-nav flex shrink-0 items-center gap-1.5 text-sm font-semibold sm:gap-2" aria-label="เมนูหลัก">
                     <?php if (!$isAdminArea): ?>
-                        <a class="nav-link <?= $active === 'learn' ? 'nav-active' : '' ?>" href="<?= e($base) ?>/index.php">หน้าเรียน</a>
-                        <a class="nav-link hc-nav-link <?= $active === 'help' ? 'nav-active' : '' ?>" href="<?= e(help_url()) ?>"><?= help_icon('help') ?><span>วิธีใช้งาน</span></a>
+                        <a class="nav-link <?= $active === 'learn' ? 'nav-active' : '' ?>" href="<?= e($base) ?>/index.php"<?= $active === 'learn' ? ' aria-current="page"' : '' ?>>หน้าเรียน</a>
+                        <a class="nav-link hc-nav-link <?= $active === 'help' ? 'nav-active' : '' ?>" href="<?= e(help_url()) ?>"<?= $active === 'help' ? ' aria-current="page"' : '' ?>><?= help_icon('help') ?><span>วิธีใช้งาน</span></a>
                     <?php endif; ?>
 
                     <?php if ($currentUser): ?>
@@ -148,16 +170,16 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                     <div class="relative" id="user-menu-wrapper">
                         <button id="user-menu-btn"
                                 type="button" aria-label="เมนูบัญชี" aria-expanded="false" aria-controls="user-dropdown"
-                                class="flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition-colors">
+                                class="site-user-trigger flex min-h-[44px] items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors">
                             <?php if (!empty($currentUser['avatar_url'])): ?>
-                                <img src="<?= e((string) $currentUser['avatar_url']) ?>" alt="" class="h-6 w-6 rounded-full object-cover">
+                                <img src="<?= e((string) $currentUser['avatar_url']) ?>" alt="" width="24" height="24" class="h-6 w-6 rounded-full object-cover">
                             <?php else: ?>
-                                <span class="grid h-6 w-6 place-items-center rounded-full bg-emerald-500 text-xs font-extrabold">
+                                <span class="grid h-6 w-6 place-items-center rounded-full bg-teal-700 text-xs font-bold text-white" aria-hidden="true">
                                     <?= e(mb_substr((string) $currentUser['display_name'], 0, 1, 'UTF-8')) ?>
                                 </span>
                             <?php endif; ?>
                             <span class="hidden max-w-[120px] truncate sm:block"><?= e((string) $currentUser['display_name']) ?></span>
-                            <svg class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
                         </button>
                         <div id="user-dropdown"
                              class="hidden absolute right-0 top-full mt-2 w-64 rounded-xl border border-slate-200 bg-white shadow-lg z-50 overflow-hidden">
@@ -213,17 +235,17 @@ function render_header(string $title, string $active = '', string $bodyClass = '
                     <?php elseif (!$isAdminArea): ?>
                     <!-- Login button -->
                     <a href="<?= e($base) ?>/auth/login.php"
-                       class="rounded-lg bg-[#159750] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-600 transition-colors sm:px-4">
+                       class="site-login-btn inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2 text-sm font-bold text-white transition-colors">
                         เข้าสู่ระบบ
                     </a>
                     <?php else: ?>
-                    <span class="hidden text-xs font-bold text-cyan-100 sm:block">สำหรับผู้ดูแลระบบ</span>
+                    <span class="hidden text-xs font-bold text-slate-600 sm:block">สำหรับผู้ดูแลระบบ</span>
                     <?php endif; ?>
                 </nav>
             </div>
         </header>
         <?php endif; ?>
-        <main id="main-content" tabindex="-1">
+        <main id="main-content" class="flex-1" tabindex="-1">
             <?php if ($flash): ?>
                 <div class="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
                     <div role="<?= $flash['type'] === 'error' ? 'alert' : 'status' ?>" class="rounded-lg border px-4 py-3 text-sm font-semibold <?= $flash['type'] === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700' ?>">
@@ -252,11 +274,11 @@ function render_footer(): void
             <p><?= APP_NAME ?> · ระบบจัดการเว็บไซต์ · <a href="<?= e(help_url()) ?>">ศูนย์ช่วยเหลือและคู่มือการใช้งาน</a> · ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
         </footer>
         <?php else: ?>
-        <footer class="site-footer site-footer-public mt-8 bg-[#00324d] text-white">
-            <div class="mx-auto flex max-w-[1500px] flex-col gap-2 px-4 py-5 text-sm text-cyan-50 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-                <p>© 2026 <?= APP_NAME ?> · ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6">
-                    <a href="<?= e(help_url()) ?>" class="underline underline-offset-4 hover:text-white">วิธีใช้งานและศูนย์ช่วยเหลือ</a>
+        <footer class="site-footer site-footer-public mt-auto">
+            <div class="mx-auto flex max-w-[1360px] flex-col gap-3 px-4 py-6 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+                <p>© <?= date('Y') ?> <?= APP_NAME ?> · ผู้พัฒนาระบบ <?= e(SENA_DEVELOPER_CREDIT) ?></p>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-6">
+                    <a href="<?= e(help_url()) ?>" class="site-footer-link inline-flex min-h-[36px] items-center underline underline-offset-4">วิธีใช้งานและศูนย์ช่วยเหลือ</a>
                     <span class="min-w-0">เรียนได้ทุกอุปกรณ์</span>
                     <span class="min-w-0">ออกเกียรติบัตรเมื่อผ่านเกณฑ์</span>
                 </div>
@@ -300,17 +322,31 @@ function render_footer(): void
                 adminAccount.querySelector('summary').focus();
             });
         }
-        document.addEventListener('click', (event) => {
-            document.querySelectorAll('details[data-hc-popover][open]').forEach((details) => {
-                if (!details.contains(event.target)) details.open = false;
+        if (!window.__senaHcPopoverBound) {
+            window.__senaHcPopoverBound = true;
+            document.addEventListener('click', (event) => {
+                document.querySelectorAll('details[data-hc-popover][open]').forEach((details) => {
+                    if (!details.contains(event.target)) details.open = false;
+                });
             });
-        });
-        document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape') return;
-            document.querySelectorAll('details[data-hc-popover][open]').forEach((details) => {
-                details.open = false;
-                const summary = details.querySelector('summary');
-                if (summary) summary.focus();
+            document.addEventListener('keydown', (event) => {
+                if (event.key !== 'Escape') return;
+                document.querySelectorAll('details[data-hc-popover][open]').forEach((details) => {
+                    details.open = false;
+                    const summary = details.querySelector('summary');
+                    if (summary) summary.focus();
+                });
+            });
+        }
+        document.addEventListener('submit', (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-disable-on-submit')) return;
+            if (event.defaultPrevented) return;
+            const buttons = form.querySelectorAll('button[type="submit"], button:not([type])');
+            buttons.forEach((btn) => {
+                if (btn instanceof HTMLButtonElement) {
+                    btn.disabled = true;
+                }
             });
         });
         </script>

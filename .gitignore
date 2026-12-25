@@ -14,6 +14,7 @@ storage/certificates/**
 
 # Local browser/test artifacts
 .playwright-cli/
+frontend-audit/
 output*.html
 test_*.php
 test_*.html

@@ -17,13 +17,17 @@ $inactiveShare = $share ?: public_quiz_share_by_token($shareToken, true);
 
 if (!$inactiveShare) {
     http_response_code(404);
-    render_header('ไม่พบแบบทดสอบ', 'learn');
+    render_header('ไม่พบแบบทดสอบ', 'learn', '', ['noindex' => true]);
     ?>
     <section class="mx-auto max-w-3xl px-4 py-16 sm:px-6">
         <div class="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-soft">
-            <p class="text-sm font-extrabold text-sea">ลิงก์แบบทดสอบ</p>
-            <h1 class="mt-3 text-3xl font-extrabold">ไม่พบแบบทดสอบนี้</h1>
+            <p class="text-sm font-bold text-sea">ลิงก์แบบทดสอบ</p>
+            <h1 class="mt-3 text-3xl font-bold">ไม่พบแบบทดสอบนี้</h1>
             <p class="mt-3 text-slate-600">กรุณาตรวจสอบลิงก์หรือ QR Code อีกครั้ง</p>
+            <div class="mt-6 flex flex-wrap justify-center gap-3">
+                <a href="<?= e(app_base_url()) ?>/index.php" class="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-sea px-5 py-2.5 text-sm font-bold text-white hover:bg-teal-700">กลับหน้าเรียน</a>
+                <a href="<?= e(help_url()) ?>" class="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-400 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">ศูนย์ช่วยเหลือ</a>
+            </div>
         </div>
     </section>
     <?php
@@ -33,13 +37,16 @@ if (!$inactiveShare) {
 
 if (!$share) {
     http_response_code(403);
-    render_header('แบบทดสอบปิดรับคำตอบ', 'learn');
+    render_header('แบบทดสอบปิดรับคำตอบ', 'learn', '', ['noindex' => true]);
     ?>
     <section class="shared-quiz-page shared-quiz--<?= e(normalize_public_quiz_theme((string) $inactiveShare['theme'])) ?> px-4 py-14 sm:px-6">
         <div class="mx-auto max-w-3xl rounded-2xl bg-white p-8 text-center shadow-soft ring-1 ring-slate-200">
             <p class="shared-quiz-eyebrow">แบบทดสอบสาธารณะ</p>
-            <h1 class="mt-3 text-3xl font-extrabold text-slate-900"><?= e((string) $inactiveShare['public_title']) ?></h1>
+            <h1 class="mt-3 text-3xl font-bold text-slate-900"><?= e((string) $inactiveShare['public_title']) ?></h1>
             <p class="mt-4 text-slate-600">แบบทดสอบนี้ปิดรับคำตอบชั่วคราว กรุณาติดต่อผู้ส่งลิงก์</p>
+            <div class="mt-6 flex flex-wrap justify-center gap-3">
+                <a href="<?= e(app_base_url()) ?>/index.php" class="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-sea px-5 py-2.5 text-sm font-bold text-white hover:bg-teal-700">กลับหน้าเรียน</a>
+            </div>
         </div>
     </section>
     <?php
@@ -88,7 +95,7 @@ if ($attempt && (string) $attempt['status'] === 'started') {
 $theme = normalize_public_quiz_theme((string) $share['theme']);
 $certificateMode = normalize_public_quiz_certificate_mode((string) ($share['certificate_mode'] ?? ((int) $share['certificate_enabled'] === 1 ? 'course' : 'none')));
 $pageTitle = (string) $share['public_title'];
-render_header($pageTitle, 'learn');
+render_header($pageTitle, 'learn', '', ['noindex' => true]);
 ?>
 <section class="shared-quiz-page shared-quiz--<?= e($theme) ?> px-4 py-8 sm:px-6 sm:py-12">
     <div class="mx-auto max-w-4xl">
@@ -211,5 +218,7 @@ render_header($pageTitle, 'learn');
         <?php endif; ?>
     </div>
 </section>
-<script src="assets/js/quiz-form.js" defer></script>
+<?php if ($attempt && (string) $attempt['status'] === 'started'): ?>
+<script src="<?= e(app_base_url()) ?>/assets/js/quiz-form.js?v=<?= filemtime(__DIR__ . '/assets/js/quiz-form.js') ?>" defer></script>
+<?php endif; ?>
 <?php render_footer(); ?>
