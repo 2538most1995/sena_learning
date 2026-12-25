@@ -2235,22 +2235,27 @@ a:hover > .auth-site-logo {
 .curriculum-section-actions span,
 .curriculum-section-actions a,
 .curriculum-section-actions button {
-    color: #cbd5e1;
-    font-size: 0.7rem;
-    font-weight: 800;
+    color: #f1f5f9;
+    font-size: 0.78rem;
+    font-weight: 700;
 }
 
 .curriculum-section-actions a:hover,
-.curriculum-section-actions button:hover {
+.curriculum-section-actions button:not(:disabled):hover {
     color: #ffffff;
 }
 
 .curriculum-section-actions button {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.14);
     border: 0;
-    border-radius: 4px;
-    height: 22px;
-    width: 22px;
+    border-radius: 6px;
+    height: 28px;
+    width: 28px;
+}
+
+.curriculum-section-actions button:disabled {
+    cursor: not-allowed;
+    opacity: 0.35;
 }
 
 .curriculum-board-header div {
@@ -2259,8 +2264,14 @@ a:hover > .auth-site-logo {
     gap: 9px;
 }
 
-.curriculum-board-header strong {
-    font-size: 0.86rem;
+.curriculum-board-header strong,
+.curriculum-board-header h2,
+.curriculum-section-title {
+    color: #ffffff;
+    font-size: 0.94rem;
+    font-weight: 800;
+    line-height: 1.4;
+    margin: 0;
 }
 
 .curriculum-board-header > span {
@@ -2303,7 +2314,7 @@ a:hover > .auth-site-logo {
 }
 
 .curriculum-drag {
-    color: #a3afbf;
+    color: #64748b;
     cursor: grab;
     font-size: 1.1rem;
     letter-spacing: -5px;
@@ -2314,9 +2325,9 @@ a:hover > .auth-site-logo {
 }
 
 .curriculum-order {
-    color: #94a3b8;
-    font-size: 0.72rem;
-    font-weight: 900;
+    color: #475569;
+    font-size: 0.76rem;
+    font-weight: 800;
     text-align: center;
     width: 22px;
 }
@@ -2367,8 +2378,8 @@ a:hover > .auth-site-logo {
 }
 
 .curriculum-row-copy span {
-    color: #94a3b8;
-    font-size: 0.71rem;
+    color: #475569;
+    font-size: 0.76rem;
     font-weight: 600;
     margin-top: 2px;
 }
@@ -2383,9 +2394,9 @@ a:hover > .auth-site-logo {
 }
 
 .curriculum-switch {
-    color: #64748b;
+    color: #334155;
     cursor: pointer;
-    font-size: 0.71rem;
+    font-size: 0.76rem;
     font-weight: 700;
     gap: 8px;
 }
@@ -2428,16 +2439,16 @@ a:hover > .auth-site-logo {
 .curriculum-lock,
 .curriculum-icon-button {
     align-items: center;
-    border-radius: 6px;
-    color: #b0bac7;
+    border-radius: 7px;
+    color: #475569;
     display: inline-flex;
-    height: 30px;
+    height: 36px;
     justify-content: center;
-    width: 30px;
+    width: 36px;
 }
 
 .curriculum-lock.is-active {
-    color: #64748b;
+    color: #334155;
 }
 
 .curriculum-icon-button {
@@ -2445,7 +2456,12 @@ a:hover > .auth-site-logo {
     transition: 140ms ease;
 }
 
-.curriculum-icon-button:hover {
+.curriculum-icon-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.3;
+}
+
+.curriculum-icon-button:not(:disabled):hover {
     background: #e8eef5;
     color: #0f766e;
 }

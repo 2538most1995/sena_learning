@@ -302,7 +302,7 @@ render_header('จัดลำดับบทเรียนและสื่�
                 <div class="curriculum-board-header">
                     <div>
                         <span class="curriculum-section-dot" aria-hidden="true"></span>
-                        <h2 class="inline text-base font-extrabold text-ink">ส่วนที่ <?= $sectionIndex + 1 ?> · <?= e($section['title']) ?></h2>
+                        <h2 class="curriculum-section-title">ส่วนที่ <?= $sectionIndex + 1 ?> · <?= e($section['title']) ?></h2>
                     </div>
                     <div class="curriculum-section-actions">
                         <span><?= count($sectionItems) ?> รายการ</span>
