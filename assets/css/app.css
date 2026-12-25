@@ -3603,7 +3603,15 @@ a:hover > .auth-site-logo {
 
 .lesson-content img {
     border-radius: 8px;
+    height: auto;
     max-width: 100%;
+}
+
+.lesson-content table,
+.lesson-content th,
+.lesson-content td {
+    overflow-wrap: break-word;
+    word-break: normal;
 }
 
 .lesson-content .learner-drive-media iframe {

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/helpers.php';
 
-const AC31002_MIGRATION_KEY = 'course-seed-ac31002-hs-v2';
+const AC31002_MIGRATION_KEY = 'course-seed-ac31002-hs-v3';
 const AC31002_LEGACY_PRIMARY_TITLE = 'ทักษะการประกอบอาชีพ (อช11002) : บทที่ 2 การทำแผนธุรกิจเพื่อการเข้าสู่อาชีพ';
 const AC31002_COURSE_TITLE = 'ทักษะการขยายอาชีพ (อช31002) ระดับ ม.ปลาย : การจัดทำแผนธุรกิจเพื่อการขยายอาชีพ';
 const AC31002_COVER_PATH = 'assets/images/courses/ac31002-business-plan-cover.webp';
@@ -36,62 +36,74 @@ function ac31002_shared_styles(): string
     color: #0f172a;
     line-height: 1.75;
     display: grid;
-    gap: 1.25rem;
+    gap: 1.15rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: normal;
+    container-type: inline-size;
 }
 .ac3-wrap *, .ac3-wrap *::before, .ac3-wrap *::after {
     box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
 }
 .ac3-hero {
     background: linear-gradient(135deg, #06344b 0%, #0f766e 62%, #0d9488 100%);
     color: #ffffff;
     border-radius: 16px;
-    padding: 1.5rem 1.75rem;
+    padding: clamp(1rem, 3vw, 1.65rem);
     box-shadow: 0 12px 28px rgba(6, 52, 75, 0.16);
 }
 .ac3-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.45rem;
     margin-bottom: 0.75rem;
 }
 .ac3-badge {
     display: inline-flex;
     align-items: center;
-    padding: 0.2rem 0.7rem;
+    padding: 0.25rem 0.7rem;
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 700;
+    line-height: 1.35;
     background: rgba(255, 255, 255, 0.18);
     color: #f0fdfa;
     border: 1px solid rgba(255, 255, 255, 0.26);
+    white-space: normal;
+    overflow-wrap: break-word;
 }
 .ac3-badge.is-gold {
     background: rgba(245, 158, 11, 0.24);
     border-color: rgba(253, 230, 138, 0.55);
     color: #fef3c7;
 }
-.ac3-hero h3 {
-    margin: 0 0 0.45rem;
-    font-size: 1.4rem;
+.ac3-wrap .ac3-hero h3 {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.15rem, 1rem + 0.8vw, 1.42rem);
     font-weight: 800;
-    line-height: 1.35;
+    line-height: 1.4;
     color: #ffffff;
 }
 .ac3-hero p {
     margin: 0;
     color: #e6fffa;
-    font-size: 0.98rem;
+    font-size: clamp(0.92rem, 0.9rem + 0.15vw, 0.98rem);
 }
 .ac3-card {
     background: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 14px;
-    padding: 1.25rem 1.4rem;
+    padding: clamp(0.95rem, 2.8vw, 1.4rem);
 }
 .ac3-card h4 {
     margin: 0 0 0.75rem;
-    font-size: 1.12rem;
+    font-size: clamp(1.02rem, 0.96rem + 0.35vw, 1.14rem);
     font-weight: 800;
+    line-height: 1.45;
     color: #06344b;
 }
 .ac3-card p {
@@ -102,34 +114,41 @@ function ac31002_shared_styles(): string
 }
 .ac3-list {
     margin: 0;
-    padding-left: 1.25rem;
+    padding-left: 1.35rem;
     display: grid;
-    gap: 0.45rem;
+    gap: 0.5rem;
+}
+ol.ac3-list {
+    list-style: decimal;
+}
+ul.ac3-list {
+    list-style: disc;
 }
 .ac3-grid-2 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    gap: 0.9rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 0.85rem;
 }
 .ac3-grid-3 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
     gap: 0.85rem;
 }
 .ac3-grid-4 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
     gap: 0.85rem;
 }
 .ac3-mini {
     border-radius: 12px;
-    padding: 1rem 1.1rem;
+    padding: 0.95rem 1.05rem;
     border: 1px solid #e2e8f0;
     background: #f8fafc;
 }
 .ac3-mini strong {
     display: block;
-    font-size: 1rem;
+    font-size: 0.98rem;
+    line-height: 1.45;
     color: #0f172a;
     margin-bottom: 0.35rem;
 }
@@ -148,7 +167,7 @@ function ac31002_shared_styles(): string
 .ac3-swot-t strong { color: #991b1b; }
 .ac3-callout {
     border-radius: 12px;
-    padding: 1rem 1.2rem;
+    padding: 0.95rem 1.1rem;
     border-left: 4px solid #0f766e;
     background: #f0fdfa;
     color: #134e4a;
@@ -160,26 +179,44 @@ function ac31002_shared_styles(): string
 }
 .ac3-callout strong {
     display: block;
-    margin-bottom: 0.25rem;
+    margin-bottom: 0.3rem;
 }
 .ac3-table-wrap {
+    width: 100%;
+    max-inline-size: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    container-type: inline-size;
 }
 .ac3-table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 0.93rem;
+    overflow-wrap: normal;
+    word-break: normal;
 }
 .ac3-table th, .ac3-table td {
-    padding: 0.65rem 0.8rem;
+    padding: 0.7rem 0.85rem;
     border-bottom: 1px solid #e2e8f0;
     text-align: left;
     vertical-align: top;
+    overflow-wrap: break-word;
+    word-break: normal;
 }
-.ac3-table th {
+.ac3-table thead th {
     background: #f1f5f9;
     color: #0f172a;
     font-weight: 700;
+    white-space: nowrap;
+}
+.ac3-table tbody th {
+    font-weight: 700;
+    color: #06344b;
+    white-space: nowrap;
+}
+.ac3-table td.ac3-nowrap {
+    white-space: nowrap;
 }
 .ac3-steps {
     display: grid;
@@ -187,21 +224,26 @@ function ac31002_shared_styles(): string
 }
 .ac3-step {
     display: flex;
-    gap: 0.85rem;
+    gap: 0.75rem;
     align-items: flex-start;
-    padding: 0.85rem 1rem;
+    padding: 0.85rem 0.95rem;
     border-radius: 12px;
     background: #f8fafc;
     border: 1px solid #e2e8f0;
 }
+.ac3-step > div {
+    flex: 1 1 0;
+    min-width: 0;
+}
 .ac3-step-num {
-    flex: 0 0 2rem;
-    height: 2rem;
+    flex: 0 0 1.9rem;
+    width: 1.9rem;
+    height: 1.9rem;
     border-radius: 999px;
     background: #0f766e;
     color: #ffffff;
     font-weight: 800;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -210,7 +252,7 @@ function ac31002_shared_styles(): string
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin: 0.5rem 0 0.75rem;
+    margin: 0.55rem 0 0.75rem;
 }
 .ac3-chip {
     appearance: none;
@@ -218,9 +260,13 @@ function ac31002_shared_styles(): string
     background: #ffffff;
     color: #0f172a;
     border-radius: 999px;
-    padding: 0.35rem 0.85rem;
+    min-height: 40px;
+    padding: 0.45rem 0.9rem;
     font-size: 0.88rem;
     font-weight: 600;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
     cursor: pointer;
     transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
 }
@@ -231,13 +277,19 @@ function ac31002_shared_styles(): string
 }
 .ac3-btn {
     appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
     border: 1px solid #0f766e;
     background: #0f766e;
     color: #ffffff;
     border-radius: 10px;
-    padding: 0.55rem 1rem;
-    font-size: 0.92rem;
+    padding: 0.6rem 1.05rem;
+    font-size: 0.94rem;
     font-weight: 700;
+    line-height: 1.35;
+    text-align: center;
     cursor: pointer;
 }
 .ac3-btn:hover {
@@ -254,9 +306,10 @@ function ac31002_shared_styles(): string
     width: 100%;
     border: 1px solid #cbd5e1;
     border-radius: 10px;
-    padding: 0.65rem 0.8rem;
+    padding: 0.7rem 0.85rem;
     font-family: inherit;
-    font-size: 0.95rem;
+    font-size: 1rem;
+    line-height: 1.5;
     color: #0f172a;
     background: #ffffff;
 }
@@ -272,14 +325,16 @@ function ac31002_shared_styles(): string
 .ac3-field label {
     font-weight: 700;
     font-size: 0.92rem;
+    line-height: 1.45;
     color: #1e293b;
 }
 .ac3-feedback {
     margin-top: 0.5rem;
-    padding: 0.55rem 0.8rem;
+    padding: 0.6rem 0.85rem;
     border-radius: 10px;
     font-size: 0.9rem;
     font-weight: 600;
+    line-height: 1.5;
 }
 .ac3-feedback.is-ok {
     background: #ecfdf5;
@@ -294,7 +349,7 @@ function ac31002_shared_styles(): string
 .ac3-plan-preview {
     border: 2px solid #0f766e;
     border-radius: 14px;
-    padding: 1.25rem;
+    padding: clamp(0.95rem, 2.8vw, 1.25rem);
     background: #f8fffd;
 }
 .ac3-actions {
@@ -316,10 +371,153 @@ function ac31002_shared_styles(): string
     width: 0%;
     transition: width 220ms ease;
 }
+
+/* Mobile / narrow container stacked card layout for tables & controls */
+@container (max-width: 600px) {
+    .ac3-table,
+    .ac3-table tbody,
+    .ac3-table tr,
+    .ac3-table th,
+    .ac3-table td {
+        display: block;
+        width: 100%;
+    }
+    .ac3-table thead {
+        display: none;
+    }
+    .ac3-table tbody {
+        display: grid;
+        gap: 0.75rem;
+    }
+    .ac3-table tbody tr {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.85rem 0.95rem;
+    }
+    .ac3-table tbody th,
+    .ac3-table tbody td {
+        border: 0;
+        padding: 0.3rem 0;
+        white-space: normal;
+    }
+    .ac3-table tbody th {
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        padding: 0.42rem 0.7rem;
+        margin-bottom: 0.45rem;
+        font-size: 0.92rem;
+    }
+    .ac3-table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #0f766e;
+        margin-bottom: 0.12rem;
+    }
+    .ac3-table tbody td + td {
+        margin-top: 0.35rem;
+        padding-top: 0.45rem;
+        border-top: 1px dashed #cbd5e1;
+    }
+}
+
+@container (max-width: 560px) {
+    .ac3-grid-2,
+    .ac3-grid-3,
+    .ac3-grid-4 {
+        grid-template-columns: 1fr;
+    }
+    .ac3-actions {
+        flex-direction: column;
+    }
+    .ac3-actions .ac3-btn {
+        width: 100%;
+    }
+}
+
+/* Viewport fallback for older WebViews without container query support */
 @media (max-width: 640px) {
-    .ac3-hero { padding: 1.15rem 1.2rem; }
-    .ac3-hero h3 { font-size: 1.18rem; }
-    .ac3-card { padding: 1rem 1.05rem; }
+    .ac3-wrap { gap: 1rem; }
+    .ac3-hero { border-radius: 12px; }
+    .ac3-card { border-radius: 12px; }
+    .ac3-grid-2,
+    .ac3-grid-3,
+    .ac3-grid-4 {
+        grid-template-columns: 1fr;
+    }
+    .ac3-step {
+        gap: 0.65rem;
+        padding: 0.75rem 0.85rem;
+    }
+    .ac3-step-num {
+        flex: 0 0 1.75rem;
+        width: 1.75rem;
+        height: 1.75rem;
+        font-size: 0.82rem;
+    }
+    .ac3-chip {
+        border-radius: 12px;
+        font-size: 0.86rem;
+    }
+    .ac3-actions {
+        flex-direction: column;
+    }
+    .ac3-actions .ac3-btn {
+        width: 100%;
+    }
+    .ac3-table,
+    .ac3-table tbody,
+    .ac3-table tr,
+    .ac3-table th,
+    .ac3-table td {
+        display: block;
+        width: 100%;
+    }
+    .ac3-table thead {
+        display: none;
+    }
+    .ac3-table tbody {
+        display: grid;
+        gap: 0.75rem;
+    }
+    .ac3-table tbody tr {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.85rem 0.95rem;
+    }
+    .ac3-table tbody th,
+    .ac3-table tbody td {
+        border: 0;
+        padding: 0.3rem 0;
+        white-space: normal;
+    }
+    .ac3-table tbody th {
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        padding: 0.42rem 0.7rem;
+        margin-bottom: 0.45rem;
+        font-size: 0.92rem;
+    }
+    .ac3-table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #0f766e;
+        margin-bottom: 0.12rem;
+    }
+    .ac3-table tbody td + td {
+        margin-top: 0.35rem;
+        padding-top: 0.45rem;
+        border-top: 1px dashed #cbd5e1;
+    }
 }
 </style>
 CSS;
@@ -351,46 +549,46 @@ function ac31002_curriculum_blueprint(): array
   </div>
 
   <div class="ac3-card">
-    <h4>แผนการเรียนออนไลน์ตลอดหลักสูตร (รวมประมาณ 120 นาที)</h4>
-    <div class="ac3-table-wrap">
+    <h4 id="ac3-schedule-heading">แผนการเรียนออนไลน์ตลอดหลักสูตร (รวมประมาณ 120 นาที)</h4>
+    <div class="ac3-table-wrap" tabindex="0" role="region" aria-labelledby="ac3-schedule-heading">
       <table class="ac3-table">
         <thead>
           <tr>
-            <th>ช่วงที่</th>
-            <th>หัวข้อและกิจกรรมออนไลน์ (ระดับ ม.ปลาย อช31002)</th>
-            <th>เวลาโดยประมาณ</th>
+            <th scope="col">ช่วงที่</th>
+            <th scope="col">หัวข้อและกิจกรรมออนไลน์ (ระดับ ม.ปลาย อช31002)</th>
+            <th scope="col">เวลาโดยประมาณ</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>ช่วงที่ 1</strong></td>
-            <td>ปฐมนิเทศ + คลิปเปิดประเด็น + แบบทดสอบก่อนเรียน (Pre-test) 10 ข้อ</td>
-            <td>15 นาที</td>
+            <th scope="row">ช่วงที่ 1</th>
+            <td data-label="หัวข้อและกิจกรรมออนไลน์">ปฐมนิเทศ + คลิปเปิดประเด็น + แบบทดสอบก่อนเรียน (Pre-test) 10 ข้อ</td>
+            <td data-label="เวลาโดยประมาณ" class="ac3-nowrap">15 นาที</td>
           </tr>
           <tr>
-            <td><strong>ช่วงที่ 2</strong></td>
-            <td>เรื่องที่ 1: ระบบการขยายอาชีพตามปรัชญาเศรษฐกิจพอเพียง + SWOT Analysis + วิดีโอ ETV ตอนที่ 10 + กิจกรรมวิเคราะห์ SWOT</td>
-            <td>35 นาที</td>
+            <th scope="row">ช่วงที่ 2</th>
+            <td data-label="หัวข้อและกิจกรรมออนไลน์">เรื่องที่ 1: ระบบการขยายอาชีพตามปรัชญาเศรษฐกิจพอเพียง + SWOT Analysis + วิดีโอ ETV ตอนที่ 10 + กิจกรรมวิเคราะห์ SWOT</td>
+            <td data-label="เวลาโดยประมาณ" class="ac3-nowrap">35 นาที</td>
           </tr>
           <tr>
-            <td><strong>ช่วงที่ 3</strong></td>
-            <td>เรื่องที่ 2: โครงสร้างและองค์ประกอบ 6 ส่วนของแผนธุรกิจเพื่อการขยายอาชีพ + วิดีโอ ETV ตอนที่ 11 และคลิปสรุป อช31002</td>
-            <td>35 นาที</td>
+            <th scope="row">ช่วงที่ 3</th>
+            <td data-label="หัวข้อและกิจกรรมออนไลน์">เรื่องที่ 2: โครงสร้างและองค์ประกอบ 6 ส่วนของแผนธุรกิจเพื่อการขยายอาชีพ + วิดีโอ ETV ตอนที่ 11 และคลิปสรุป อช31002</td>
+            <td data-label="เวลาโดยประมาณ" class="ac3-nowrap">35 นาที</td>
           </tr>
           <tr>
-            <td><strong>ช่วงที่ 4</strong></td>
-            <td>เรื่องที่ 3: การวิเคราะห์ความเป็นไปได้ แผนปฏิบัติการ (Action Plan &amp; KPI) และการขับเคลื่อนแผนขยายธุรกิจ</td>
-            <td>15 นาที</td>
+            <th scope="row">ช่วงที่ 4</th>
+            <td data-label="หัวข้อและกิจกรรมออนไลน์">เรื่องที่ 3: การวิเคราะห์ความเป็นไปได้ แผนปฏิบัติการ (Action Plan &amp; KPI) และการขับเคลื่อนแผนขยายธุรกิจ</td>
+            <td data-label="เวลาโดยประมาณ" class="ac3-nowrap">15 นาที</td>
           </tr>
           <tr>
-            <td><strong>ช่วงที่ 5</strong></td>
-            <td>Workshop ออนไลน์: ใบงานออกแบบแผนธุรกิจและแผนปฏิบัติการเพื่อการขยายอาชีพฉบับย่อ 1 หน้า</td>
-            <td>10 นาที</td>
+            <th scope="row">ช่วงที่ 5</th>
+            <td data-label="หัวข้อและกิจกรรมออนไลน์">Workshop ออนไลน์: ใบงานออกแบบแผนธุรกิจและแผนปฏิบัติการเพื่อการขยายอาชีพฉบับย่อ 1 หน้า</td>
+            <td data-label="เวลาโดยประมาณ" class="ac3-nowrap">10 นาที</td>
           </tr>
           <tr>
-            <td><strong>ช่วงที่ 6</strong></td>
-            <td>สรุปบทเรียน + แบบทดสอบหลังเรียน (Post-test) 10 ข้อ และรับเกียรติบัตรออนไลน์</td>
-            <td>10 นาที</td>
+            <th scope="row">ช่วงที่ 6</th>
+            <td data-label="หัวข้อและกิจกรรมออนไลน์">สรุปบทเรียน + แบบทดสอบหลังเรียน (Post-test) 10 ข้อ และรับเกียรติบัตรออนไลน์</td>
+            <td data-label="เวลาโดยประมาณ" class="ac3-nowrap">10 นาที</td>
           </tr>
         </tbody>
       </table>
@@ -707,41 +905,41 @@ HTML;
   </div>
 
   <div class="ac3-card">
-    <h4>2. โครงสร้างตารางแผนปฏิบัติการ (Action Plan Matrix) 5 องค์ประกอบ</h4>
-    <div class="ac3-table-wrap">
+    <h4 id="ac3-action-plan-heading">2. โครงสร้างตารางแผนปฏิบัติการ (Action Plan Matrix) 5 องค์ประกอบ</h4>
+    <div class="ac3-table-wrap" tabindex="0" role="region" aria-labelledby="ac3-action-plan-heading">
       <table class="ac3-table">
         <thead>
           <tr>
-            <th>องค์ประกอบ</th>
-            <th>รายละเอียดที่ต้องระบุในแผน</th>
-            <th>ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)</th>
+            <th scope="col">องค์ประกอบ</th>
+            <th scope="col">รายละเอียดที่ต้องระบุในแผน</th>
+            <th scope="col">ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>1. กิจกรรม / ขั้นตอน</strong></td>
-            <td>งานย่อยที่ต้องลงมือปฏิบัติจริงตามลำดับ</td>
-            <td>ออกแบบบรรจุภัณฑ์ใหม่และเปิดร้านค้าออนไลน์</td>
+            <th scope="row">1. กิจกรรม / ขั้นตอน</th>
+            <td data-label="รายละเอียดที่ต้องระบุในแผน">งานย่อยที่ต้องลงมือปฏิบัติจริงตามลำดับ</td>
+            <td data-label="ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)">ออกแบบบรรจุภัณฑ์ใหม่และเปิดร้านค้าออนไลน์</td>
           </tr>
           <tr>
-            <td><strong>2. ระยะเวลา (Timeline)</strong></td>
-            <td>กำหนดวันเริ่มต้นและแล้วเสร็จชัดเจน</td>
-            <td>สัปดาห์ที่ 1–4 ของเดือนแรก</td>
+            <th scope="row">2. ระยะเวลา (Timeline)</th>
+            <td data-label="รายละเอียดที่ต้องระบุในแผน">กำหนดวันเริ่มต้นและแล้วเสร็จชัดเจน</td>
+            <td data-label="ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)">สัปดาห์ที่ 1–4 ของเดือนแรก</td>
           </tr>
           <tr>
-            <td><strong>3. ผู้รับผิดชอบ</strong></td>
-            <td>ระบุบุคคลหรือฝ่ายที่ดูแลงานแต่ละส่วน</td>
-            <td>ฝ่ายการตลาดและเจ้าของกิจการ</td>
+            <th scope="row">3. ผู้รับผิดชอบ</th>
+            <td data-label="รายละเอียดที่ต้องระบุในแผน">ระบุบุคคลหรือฝ่ายที่ดูแลงานแต่ละส่วน</td>
+            <td data-label="ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)">ฝ่ายการตลาดและเจ้าของกิจการ</td>
           </tr>
           <tr>
-            <td><strong>4. งบประมาณ / ทรัพยากร</strong></td>
-            <td>ค่าใช้จ่าย เครื่องมือ และวัตถุดิบที่ใช้</td>
-            <td>งบออกแบบและผลิตฉลาก 4,500 บาท</td>
+            <th scope="row">4. งบประมาณ / ทรัพยากร</th>
+            <td data-label="รายละเอียดที่ต้องระบุในแผน">ค่าใช้จ่าย เครื่องมือ และวัตถุดิบที่ใช้</td>
+            <td data-label="ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)">งบออกแบบและผลิตฉลาก 4,500 บาท</td>
           </tr>
           <tr>
-            <td><strong>5. ตัวชี้วัดความสำเร็จ (KPI)</strong></td>
-            <td>ผลลัพธ์เชิงรูปธรรมที่วัดและประเมินได้</td>
-            <td>มียอดสั่งซื้อออนไลน์อย่างน้อย 120 ออเดอร์/เดือน</td>
+            <th scope="row">5. ตัวชี้วัดความสำเร็จ (KPI)</th>
+            <td data-label="รายละเอียดที่ต้องระบุในแผน">ผลลัพธ์เชิงรูปธรรมที่วัดและประเมินได้</td>
+            <td data-label="ตัวอย่างจริง (ขยายแบรนด์สินค้าชุมชน)">มียอดสั่งซื้อออนไลน์อย่างน้อย 120 ออเดอร์/เดือน</td>
           </tr>
         </tbody>
       </table>
@@ -1031,7 +1229,7 @@ HTML;
     const esc = (s) => String(s || '—').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const win = window.open('', '_blank', 'width=900,height=720');
     if (!win) { window.print(); return; }
-    win.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>แผนธุรกิจเพื่อการขยายอาชีพ 1 หน้า (อช31002 ม.ปลาย)</title><style>body{font-family:Sarabun,sans-serif;padding:28px;color:#0f172a;line-height:1.6}h1{color:#06344b;margin:0 0 6px;font-size:21px}.sub{color:#475569;margin-bottom:18px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}.box{border:1px solid #cbd5e1;border-radius:10px;padding:12px}.box b{display:block;color:#0f766e;margin-bottom:4px}</style></head><body><h1>แผนธุรกิจเพื่อการขยายอาชีพ 1 หน้า: ${esc(d.career)}</h1><div class="sub">รายวิชา ทักษะการขยายอาชีพ (อช31002) ระดับมัธยมศึกษาตอนปลาย</div><div class="grid"><div class="box"><b>S — จุดแข็ง</b>${esc(d.s)}</div><div class="box"><b>W — จุดอ่อน</b>${esc(d.w)}</div><div class="box"><b>O — โอกาส</b>${esc(d.o)}</div><div class="box"><b>T — อุปสรรค</b>${esc(d.t)}</div></div><div class="grid"><div class="box"><b>วิสัยทัศน์ (Vision)</b>${esc(d.vision)}</div><div class="box"><b>เป้าหมาย (Goal)</b>${esc(d.goal)}</div><div class="box"><b>แผนการตลาด (4Ps)</b>${esc(d.marketing)}</div><div class="box"><b>หลักเศรษฐกิจพอเพียง</b>${esc(d.sep)}</div></div><div class="grid"><div class="box"><b>1. งบประมาณและจุดคุ้มทุน</b>${esc(d.finance)}</div><div class="box"><b>2. ผู้รับผิดชอบและทรัพยากร</b>${esc(d.owner)}</div><div class="box"><b>3. ระยะเวลา (Timeline)</b>${esc(d.timeline)}</div><div class="box"><b>4. ตัวชี้วัดความสำเร็จ (KPI)</b>${esc(d.kpi)}</div></div></body></html>`);
+    win.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>แผนธุรกิจเพื่อการขยายอาชีพ 1 หน้า (อช31002 ม.ปลาย)</title><style>*{box-sizing:border-box}body{font-family:Sarabun,sans-serif;padding:24px;color:#0f172a;line-height:1.65;margin:0}h1{color:#06344b;margin:0 0 6px;font-size:20px;line-height:1.4}.sub{color:#475569;margin-bottom:16px;font-size:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}.box{border:1px solid #cbd5e1;border-radius:10px;padding:12px;overflow-wrap:break-word}.box b{display:block;color:#0f766e;margin-bottom:4px}@media (max-width:600px){body{padding:14px}.grid{grid-template-columns:1fr}}</style></head><body><h1>แผนธุรกิจเพื่อการขยายอาชีพ 1 หน้า: ${esc(d.career)}</h1><div class="sub">รายวิชา ทักษะการขยายอาชีพ (อช31002) ระดับมัธยมศึกษาตอนปลาย</div><div class="grid"><div class="box"><b>S — จุดแข็ง</b>${esc(d.s)}</div><div class="box"><b>W — จุดอ่อน</b>${esc(d.w)}</div><div class="box"><b>O — โอกาส</b>${esc(d.o)}</div><div class="box"><b>T — อุปสรรค</b>${esc(d.t)}</div></div><div class="grid"><div class="box"><b>วิสัยทัศน์ (Vision)</b>${esc(d.vision)}</div><div class="box"><b>เป้าหมาย (Goal)</b>${esc(d.goal)}</div><div class="box"><b>แผนการตลาด (4Ps)</b>${esc(d.marketing)}</div><div class="box"><b>หลักเศรษฐกิจพอเพียง</b>${esc(d.sep)}</div></div><div class="grid"><div class="box"><b>1. งบประมาณและจุดคุ้มทุน</b>${esc(d.finance)}</div><div class="box"><b>2. ผู้รับผิดชอบและทรัพยากร</b>${esc(d.owner)}</div><div class="box"><b>3. ระยะเวลา (Timeline)</b>${esc(d.timeline)}</div><div class="box"><b>4. ตัวชี้วัดความสำเร็จ (KPI)</b>${esc(d.kpi)}</div></div></body></html>`);
     win.document.close();
     win.focus();
     win.print();
@@ -1412,12 +1610,30 @@ function ac31002_resolve_certificate_template(PDO $pdo, ?int $preferredCourseId 
     return null;
 }
 
+function refresh_ac31002_html_lessons(PDO $pdo, int $courseId): void
+{
+    $update = $pdo->prepare(
+        "UPDATE lessons
+         SET content = ?, updated_at = NOW()
+         WHERE course_id = ? AND content_type = 'html' AND title = ?"
+    );
+    foreach (ac31002_curriculum_blueprint() as $section) {
+        foreach ($section['items'] as $item) {
+            if (($item['type'] ?? '') === 'lesson' && ($item['content_type'] ?? '') === 'html') {
+                $update->execute([$item['content'], $courseId, $item['title']]);
+            }
+        }
+    }
+}
+
 function seed_or_upgrade_ac31002_course(PDO $pdo): int
 {
     $hsStmt = $pdo->prepare('SELECT id FROM courses WHERE title = ? LIMIT 1');
     $hsStmt->execute([AC31002_COURSE_TITLE]);
     $existingHsId = (int) $hsStmt->fetchColumn();
     if ($existingHsId > 0) {
+        // Safely refresh mobile-responsive HTML lessons in place without disturbing learner progress.
+        refresh_ac31002_html_lessons($pdo, $existingHsId);
         return $existingHsId;
     }
 
