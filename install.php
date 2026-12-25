@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/help_center.php';
-require_once __DIR__ . '/includes/course_seed_ac11002_ch2.php';
+require_once __DIR__ . '/includes/course_seed_ac31002.php';
 
 $installed = false;
 $error = null;
@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         db(false)->exec(file_get_contents(__DIR__ . '/sql/schema.sql'));
         ensure_help_center_tables();
-        ensure_ac11002_ch2_course_seeded();
+        ensure_ac31002_course_seeded();
 
         $installed = true;
     } catch (Throwable $e) {

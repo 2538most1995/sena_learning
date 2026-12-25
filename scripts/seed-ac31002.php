@@ -7,14 +7,14 @@ if (PHP_SAPI !== 'cli') {
     exit("CLI only.\n");
 }
 
-require_once __DIR__ . '/../includes/course_seed_ac11002_ch2.php';
+require_once __DIR__ . '/../includes/course_seed_ac31002.php';
 
 ensure_learning_access_columns();
 ensure_course_quiz_shuffle_columns();
 ensure_curriculum_tables();
 ensure_lesson_video_settings_columns();
 
-$courseId = seed_ac11002_ch2_course(db());
-ensure_ac11002_ch2_course_seeded();
+$courseId = seed_or_upgrade_ac31002_course(db());
+ensure_ac31002_course_seeded();
 
-echo "Course ready (ID: {$courseId}): " . AC11002_CH2_COURSE_TITLE . "\n";
+echo "Course ready (ID: {$courseId}): " . AC31002_COURSE_TITLE . "\n";
