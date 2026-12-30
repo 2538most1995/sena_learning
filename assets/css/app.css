@@ -3877,21 +3877,33 @@ body.has-landscape-fullscreen {
 .certificate-element {
     box-sizing: border-box;
     cursor: grab;
+    overflow: visible;
     position: absolute;
     text-align: center;
     transform: translate(-50%, -50%);
     transform-origin: center center;
+    -webkit-user-select: none;
     user-select: none;
     z-index: 2;
     white-space: normal;
     word-break: break-word;
 }
 
+.certificate-element:is(.cert-title, .cert-name, .cert-body, .cert-course, .cert-signature, .cert-issuer, .cert-code, .cert-custom-text) {
+    padding: 0.22em 0.34em 0.26em;
+}
+
 .certificate-element .certificate-content {
     box-sizing: border-box;
     display: inline-block;
+    max-width: 100%;
     text-align: inherit;
     white-space: pre-wrap;
+}
+
+.certificate-element[data-text-mode="squeeze"] .certificate-content {
+    max-width: none;
+    white-space: pre;
 }
 
 .certificate-element.cert-body .certificate-content {
@@ -3905,15 +3917,15 @@ body.has-landscape-fullscreen {
 
 .certificate-layout-canvas .cert-title,
 .certificate-layout-canvas .cert-course {
-    max-width: 90%;
+    max-width: 98%;
 }
 
 .certificate-layout-canvas .cert-name {
-    max-width: 90%;
+    max-width: 98%;
 }
 
 .certificate-layout-canvas .cert-body {
-    max-width: 90%;
+    max-width: 98%;
 }
 
 .certificate-layout-canvas .certificate-text-item {
@@ -4129,7 +4141,7 @@ body.public-area > div > img[width="1"][height="1"][src^="data:image/gif;base64,
     color: #92400e;
     font-size: 35px;
     font-weight: 900;
-    line-height: 1.15;
+    line-height: 1.38;
     width: 72%;
 }
 
@@ -4137,7 +4149,7 @@ body.public-area > div > img[width="1"][height="1"][src^="data:image/gif;base64,
     color: #0f766e;
     font-size: 49px;
     font-weight: 900;
-    line-height: 1.08;
+    line-height: 1.32;
     width: 80%;
 }
 
@@ -4153,7 +4165,7 @@ body.public-area > div > img[width="1"][height="1"][src^="data:image/gif;base64,
     color: #102033;
     font-size: 22px;
     font-weight: 800;
-    line-height: 1.65;
+    line-height: 1.55;
     width: 68%;
 }
 
@@ -4184,7 +4196,12 @@ body.public-area > div > img[width="1"][height="1"][src^="data:image/gif;base64,
 .cert-signature {
     font-size: 0.95rem;
     font-weight: 800;
+    line-height: 1.48;
     min-width: 230px;
+}
+
+.cert-signature[style*="width:"] {
+    min-width: 60px;
 }
 
 .cert-issuer,
@@ -4192,6 +4209,11 @@ body.public-area > div > img[width="1"][height="1"][src^="data:image/gif;base64,
     color: #475569;
     font-size: 0.78rem;
     font-weight: 700;
+    line-height: 1.5;
+}
+
+.cert-custom-text {
+    line-height: 1.5;
 }
 
 @media (max-width: 640px) {

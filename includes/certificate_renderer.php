@@ -47,20 +47,67 @@ function certificate_renderer_text_style(
     ]);
 }
 
-function render_certificate_editor_handles(?string $deleteId = null, bool $allowFreeResize = false): void
+function certificate_renderer_text_content_style(array $position): string
 {
+    $styles = [];
+    $mode = clean_certificate_text_mode($position['textMode'] ?? null) ?? 'wrap';
+    $align = clean_certificate_text_align($position['textAlign'] ?? null) ?? 'center';
+    $originX = match ($align) {
+        'left' => 'left',
+        'right' => 'right',
+        default => 'center',
+    };
+
+    if ($mode === 'squeeze') {
+        $styles[] = 'white-space:pre';
+        if (isset($position['scaleX']) && is_numeric($position['scaleX'])) {
+            $scaleX = round(max(0.45, min(1.0, (float) $position['scaleX'])), 3);
+            if ($scaleX < 0.999) {
+                $styles[] = "transform:scaleX({$scaleX})";
+                $styles[] = "transform-origin:{$originX} center";
+            }
+        }
+        if (isset($position['letterSpacing']) && is_numeric($position['letterSpacing'])) {
+            $ls = round(max(-2.0, min(20.0, (float) $position['letterSpacing'])), 2);
+            if (abs($ls) >= 0.01) {
+                $styles[] = "letter-spacing:{$ls}px";
+            }
+        }
+    } elseif (!empty($position['w']) && is_numeric($position['w'])) {
+        $styles[] = 'width:100%';
+    }
+
+    return implode(';', $styles);
+}
+
+function certificate_renderer_text_mode_attr(array $position): string
+{
+    $mode = clean_certificate_text_mode($position['textMode'] ?? null) ?? 'wrap';
+    return ' data-text-mode="' . e($mode) . '"';
+}
+
+function render_certificate_editor_handles(
+    ?string $deleteId = null,
+    bool $allowFreeResize = false,
+    bool $allowSideWidthResize = false
+): void {
     ?>
-    <div class="resize-handle handle-tl" data-handle="tl"></div>
-    <div class="resize-handle handle-tr" data-handle="tr"></div>
-    <div class="resize-handle handle-bl" data-handle="bl"></div>
-    <div class="resize-handle handle-br" data-handle="br"></div>
+    <div class="resize-handle handle-tl" data-handle="tl" title="ลากมุมเพื่อย่อ-ขยายแบบคงอัตราส่วน"></div>
+    <div class="resize-handle handle-tr" data-handle="tr" title="ลากมุมเพื่อย่อ-ขยายแบบคงอัตราส่วน"></div>
+    <div class="resize-handle handle-bl" data-handle="bl" title="ลากมุมเพื่อย่อ-ขยายแบบคงอัตราส่วน"></div>
+    <div class="resize-handle handle-br" data-handle="br" title="ลากมุมเพื่อย่อ-ขยายแบบคงอัตราส่วน"></div>
     <?php if ($allowFreeResize): ?>
         <div class="resize-handle axis-resize-handle handle-top" data-handle="top" title="ย่อหรือขยายด้านบน"></div>
         <div class="resize-handle axis-resize-handle handle-right" data-handle="right" title="ย่อหรือขยายด้านขวา"></div>
         <div class="resize-handle axis-resize-handle handle-bottom" data-handle="bottom" title="ย่อหรือขยายด้านล่าง"></div>
         <div class="resize-handle axis-resize-handle handle-left" data-handle="left" title="ย่อหรือขยายด้านซ้าย"></div>
+    <?php elseif ($allowSideWidthResize): ?>
+        <div class="resize-handle side-resize-handle handle-left" data-handle="left" title="ลากเพื่อปรับความกว้างกล่องด้านซ้าย"></div>
+        <div class="resize-handle side-resize-handle handle-right" data-handle="right" title="ลากเพื่อปรับความกว้างกล่องด้านขวา"></div>
     <?php endif; ?>
-    <div class="rotate-handle" data-handle="rotate"></div>
+    <div class="rotate-handle" data-handle="rotate" title="ลากเพื่อหมุน (กด Shift ค้างเพื่อล็อกทีละ 15°)">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+    </div>
     <?php if ($deleteId !== null): ?>
         <button
             type="button"
@@ -77,12 +124,15 @@ function render_certificate_text_content(
     bool $interactive = false,
     ?string $syncTarget = null,
     string $ariaLabel = 'ข้อความบนเกียรติบัตร',
-    ?string $templateText = null
+    ?string $templateText = null,
+    array $position = []
 ): void {
     $className = 'certificate-content' . ($interactive ? ' editable-content' : '');
+    $inlineStyle = certificate_renderer_text_content_style($position);
     ?>
     <span
         class="<?= e($className) ?>"
+        <?= $inlineStyle !== '' ? 'style="' . e($inlineStyle) . '"' : '' ?>
         <?= $interactive ? 'contenteditable="true" role="textbox" aria-multiline="true" aria-label="' . e($ariaLabel) . '"' : '' ?>
         <?= $syncTarget !== null ? 'data-sync="' . e($syncTarget) . '"' : '' ?>
         <?= $templateText !== null ? 'data-template-text="' . e($templateText) . '"' : '' ?>
@@ -163,51 +213,51 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
 
         <div
             class="<?= e($elementClasses) ?> cert-title"
-            data-id="title"<?= certificate_interactive_attrs($interactive, 'หัวข้อเกียรติบัตร') ?>
+            data-id="title"<?= certificate_renderer_text_mode_attr($positions['title']) ?><?= certificate_interactive_attrs($interactive, 'หัวข้อเกียรติบัตร') ?>
             style="<?= e(certificate_renderer_text_style($positions['title'], '#92400e', 'Sarabun', '800')) ?>"
         >
-            <?php render_certificate_text_content((string) ($settings['title_text'] ?? ''), $interactive, 'title_text', 'หัวข้อเกียรติบัตร'); ?>
+            <?php render_certificate_text_content((string) ($settings['title_text'] ?? ''), $interactive, 'title_text', 'หัวข้อเกียรติบัตร', null, $positions['title']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
         <div
             class="<?= e($elementClasses) ?> cert-name"
-            data-id="name"<?= certificate_interactive_attrs($interactive, 'ชื่อผู้รับเกียรติบัตร') ?>
+            data-id="name"<?= certificate_renderer_text_mode_attr($positions['name']) ?><?= certificate_interactive_attrs($interactive, 'ชื่อผู้รับเกียรติบัตร') ?>
             style="<?= e(certificate_renderer_text_style($positions['name'], '#0f766e', 'Sarabun', '900')) ?>"
         >
-            <?php render_certificate_text_content((string) ($attempt['learner_name'] ?? 'นายสมชาย เรียนรู้ดี')); ?>
+            <?php render_certificate_text_content((string) ($attempt['learner_name'] ?? 'นายสมชาย เรียนรู้ดี'), false, null, 'ชื่อผู้รับเกียรติบัตร', null, $positions['name']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
         <div
             class="<?= e($elementClasses) ?> cert-body"
-            data-id="body"<?= certificate_interactive_attrs($interactive, 'ข้อความรับรอง') ?>
+            data-id="body"<?= certificate_renderer_text_mode_attr($positions['body']) ?><?= certificate_interactive_attrs($interactive, 'ข้อความรับรอง') ?>
             style="<?= e(certificate_renderer_element_style($positions['body'], [
                 'text-align:center',
                 'color:' . (clean_certificate_color($positions['body']['color'] ?? null) ?? '#475569'),
                 'font-family:' . "'" . (clean_certificate_font_family($positions['body']['fontFamily'] ?? null) ?? 'Sarabun') . "', 'Anuphan', sans-serif",
                 'font-weight:' . (clean_certificate_font_weight($positions['body']['fontWeight'] ?? null) ?? 'normal'),
-                'line-height:1.6',
+                'line-height:1.65',
             ])) ?>"
         >
-            <?php render_certificate_text_content($bodyText, $interactive, 'body_text', 'ข้อความรับรอง', $interactive ? $rawBodyTemplate : null); ?>
+            <?php render_certificate_text_content($bodyText, $interactive, 'body_text', 'ข้อความรับรอง', $interactive ? $rawBodyTemplate : null, $positions['body']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
         <div
             class="<?= e($elementClasses) ?> cert-course"
-            data-id="course"<?= certificate_interactive_attrs($interactive, 'ชื่อหลักสูตร') ?>
+            data-id="course"<?= certificate_renderer_text_mode_attr($positions['course']) ?><?= certificate_interactive_attrs($interactive, 'ชื่อหลักสูตร') ?>
             style="<?= e(certificate_renderer_text_style($positions['course'], '#0f172a', 'Sarabun', '800')) ?>"
         >
-            <?php render_certificate_text_content((string) ($attempt['course_title'] ?? 'ชื่อหลักสูตร')); ?>
+            <?php render_certificate_text_content((string) ($attempt['course_title'] ?? 'ชื่อหลักสูตร'), false, null, 'ชื่อหลักสูตร', null, $positions['course']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
@@ -232,34 +282,34 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
 
         <div
             class="<?= e($elementClasses) ?> cert-signature"
-            data-id="signature"<?= certificate_interactive_attrs($interactive, 'ชื่อผู้ลงนาม') ?>
+            data-id="signature"<?= certificate_renderer_text_mode_attr($positions['signature']) ?><?= certificate_interactive_attrs($interactive, 'ชื่อผู้ลงนาม') ?>
             style="<?= e(certificate_renderer_text_style($positions['signature'], '#0f172a', 'Sarabun', 'bold')) ?>"
         >
-            <?php render_certificate_text_content((string) ($settings['signature_name'] ?? ''), $interactive, 'signature_name', 'ชื่อผู้ลงนาม'); ?>
+            <?php render_certificate_text_content((string) ($settings['signature_name'] ?? ''), $interactive, 'signature_name', 'ชื่อผู้ลงนาม', null, $positions['signature']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
         <div
             class="<?= e($elementClasses) ?> cert-issuer"
-            data-id="issuer"<?= certificate_interactive_attrs($interactive, 'หน่วยงานผู้ออก') ?>
+            data-id="issuer"<?= certificate_renderer_text_mode_attr($positions['issuer']) ?><?= certificate_interactive_attrs($interactive, 'หน่วยงานผู้ออก') ?>
             style="<?= e(certificate_renderer_text_style($positions['issuer'], '#475569', 'Sarabun', 'bold')) ?>"
         >
-            <?php render_certificate_text_content((string) ($settings['issuer_name'] ?? ''), $interactive, 'issuer_name', 'หน่วยงานผู้ออก'); ?>
+            <?php render_certificate_text_content((string) ($settings['issuer_name'] ?? ''), $interactive, 'issuer_name', 'หน่วยงานผู้ออก', null, $positions['issuer']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
         <div
             class="<?= e($elementClasses) ?> cert-code"
-            data-id="code"<?= certificate_interactive_attrs($interactive, 'รหัสและวันที่ออกเกียรติบัตร') ?>
+            data-id="code"<?= certificate_renderer_text_mode_attr($positions['code']) ?><?= certificate_interactive_attrs($interactive, 'รหัสและวันที่ออกเกียรติบัตร') ?>
             style="<?= e(certificate_renderer_text_style($positions['code'], '#475569', 'Sarabun', '500')) ?>"
         >
-            <?php render_certificate_text_content('รหัส ' . (string) ($attempt['certificate_code'] ?? 'DEMO') . ' | วันที่ออก ' . $issueDate); ?>
+            <?php render_certificate_text_content('รหัส ' . (string) ($attempt['certificate_code'] ?? 'DEMO') . ' | วันที่ออก ' . $issueDate, false, null, 'รหัสและวันที่ออกเกียรติบัตร', null, $positions['code']); ?>
             <?php if ($interactive): ?>
-                <?php render_certificate_editor_handles(); ?>
+                <?php render_certificate_editor_handles(null, false, true); ?>
             <?php endif; ?>
         </div>
 
@@ -267,12 +317,12 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
             <?php if (strpos((string) $itemId, 'custom_text_') === 0): ?>
                 <div
                     class="<?= e($elementClasses) ?> certificate-text-item cert-custom-text"
-                    data-id="<?= e((string) $itemId) ?>"<?= certificate_interactive_attrs($interactive, 'ข้อความเพิ่มเติม') ?>
+                    data-id="<?= e((string) $itemId) ?>"<?= certificate_renderer_text_mode_attr($item) ?><?= certificate_interactive_attrs($interactive, 'ข้อความเพิ่มเติม') ?>
                     style="<?= e(certificate_renderer_text_style($item, '#0f172a', 'Sarabun', '400')) ?>"
                 >
-                    <?php render_certificate_text_content((string) ($item['text'] ?? ''), $interactive, null, 'ข้อความเพิ่มเติม'); ?>
+                    <?php render_certificate_text_content((string) ($item['text'] ?? ''), $interactive, null, 'ข้อความเพิ่มเติม', null, $item); ?>
                     <?php if ($interactive): ?>
-                        <?php render_certificate_editor_handles((string) $itemId); ?>
+                        <?php render_certificate_editor_handles((string) $itemId, false, true); ?>
                     <?php endif; ?>
                 </div>
             <?php elseif (strpos((string) $itemId, 'custom_image_') === 0): ?>

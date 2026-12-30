@@ -8,6 +8,9 @@
     const canvasContainer = document.getElementById('canvas-container');
     const canvasStage = document.getElementById('canvas-scale-stage');
     const canvasWrapper = document.getElementById('canvas-scale-wrapper');
+    const snapGuidesEl = document.getElementById('cert-snap-guides');
+    const dimTooltipEl = document.getElementById('cert-dim-tooltip');
+    const quickToolbarEl = document.getElementById('cert-quick-toolbar');
     const undoBtn = document.getElementById('btn-undo-cert');
     const deleteBtn = document.getElementById('btn-delete-elem');
     const lockBgBtn = document.getElementById('btn-lock-bg');
@@ -18,6 +21,7 @@
     const layerChipsContainer = document.getElementById('cert-layer-chips');
     const selectedNameBadge = document.getElementById('inspector-selected-name');
     const fitBgBtn = document.getElementById('btn-fit-background');
+    const textModeHintEl = document.getElementById('text-mode-hint');
     const configEl = document.getElementById('cert-designer-config');
     if (!preview || !positionsInput)
         return;
@@ -42,6 +46,11 @@
     const CANVAS_HEIGHT = 724;
     const MAX_IMAGE_WIDTH = 1500;
     const MAX_IMAGE_HEIGHT = 1500;
+    const MIN_TEXT_WIDTH = 60;
+    const MAX_TEXT_WIDTH = 1000;
+    const MIN_FONT_SIZE = 8;
+    const MAX_FONT_SIZE = 160;
+    const SNAP_THRESHOLD_PX = 6;
     const MAX_UNDO = 40;
     const SYNC_FIELD_IDS = ['title_text', 'body_text', 'signature_name', 'issuer_name'];
     const BUILTIN_LABELS = {
@@ -56,6 +65,12 @@
         issuer: 'หน่วยงาน',
         code: 'รหัส/วันที่',
     };
+    const TEXT_MODE_HINTS = {
+        wrap: 'ลากมุมเพื่อย่อ-ขยายคงสัดส่วน 1:1 · ลากขอบซ้าย-ขวาเพื่อให้ข้อความตัดคำขึ้นบรรทัดใหม่อัตโนมัติ',
+        proportional: 'ล็อกอัตราส่วน 1:1 · ลากมุมหรือขอบซ้าย-ขวาจะปรับขนาดฟอนต์และกล่องไปพร้อมกัน',
+        squeeze: 'บีบอัดตัวอักษรแนวนอน (scaleX) ให้อยู่ในบรรทัดเดิมโดยไม่ล้นกรอบ และคงสระ-วรรณยุกต์ไทยครบ',
+        autofit: 'คำนวณและย่อขนาดฟอนต์อัตโนมัติให้พอดีกรอบเมื่อย่อกล่องหรือพิมพ์ข้อความยาวขึ้น',
+    };
     let positions = (() => {
         try {
             return JSON.parse(positionsInput.value || '{}');
@@ -69,6 +84,36 @@
     let isBackgroundLocked = false;
     let isSubmitting = false;
     const undoStack = [];
+    // Offscreen measurement nodes for fast, jitter-free Squeeze & Auto-Fit calculations
+    const measureLineEl = document.createElement('span');
+    measureLineEl.setAttribute('aria-hidden', 'true');
+    Object.assign(measureLineEl.style, {
+        position: 'fixed',
+        left: '-99999px',
+        top: '-99999px',
+        visibility: 'hidden',
+        whiteSpace: 'pre',
+        pointerEvents: 'none',
+        boxSizing: 'border-box',
+        padding: '0',
+        margin: '0',
+    });
+    document.body.appendChild(measureLineEl);
+    const measureBlockEl = document.createElement('div');
+    measureBlockEl.setAttribute('aria-hidden', 'true');
+    Object.assign(measureBlockEl.style, {
+        position: 'fixed',
+        left: '-99999px',
+        top: '-99999px',
+        visibility: 'hidden',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        pointerEvents: 'none',
+        boxSizing: 'border-box',
+        padding: '0',
+        margin: '0',
+    });
+    document.body.appendChild(measureBlockEl);
     const announce = (message) => {
         if (!liveStatus)
             return;
@@ -78,6 +123,7 @@
         });
     };
     const round2 = (value) => Math.round(value * 100) / 100;
+    const round3 = (value) => Math.round(value * 1000) / 1000;
     const clampPercent = (value) => Math.max(0, Math.min(100, value));
     const getElementLabel = (elem) => {
         const id = elem.dataset.id ?? '';
@@ -107,6 +153,12 @@
                 result[fid] = el.value;
         });
         return result;
+    };
+    const getTextMode = (id) => {
+        const m = positions[id]?.textMode;
+        if (m === 'wrap' || m === 'proportional' || m === 'squeeze' || m === 'autofit')
+            return m;
+        return 'wrap';
     };
     // ── Studio Tabs (ARIA + keyboard fallback) ─────────────────────────
     const tablist = document.querySelector('.cert-tablist[role="tablist"]');
@@ -218,6 +270,97 @@
     else {
         window.addEventListener('resize', syncStudioStickyOffsets);
     }
+    // ── Smart Guides, Tooltip, and Floating Quick Toolbar Overlays ─────
+    const clearSnapGuides = () => {
+        if (snapGuidesEl)
+            snapGuidesEl.innerHTML = '';
+    };
+    const renderSnapGuides = (guides) => {
+        if (!snapGuidesEl)
+            return;
+        snapGuidesEl.innerHTML = '';
+        guides.forEach((g) => {
+            const line = document.createElement('div');
+            line.className = `cert-snap-line ${g.axis === 'v' ? 'is-vertical' : 'is-horizontal'}${g.isCenter ? ' is-center' : ' is-sibling'}`;
+            if (g.axis === 'v') {
+                line.style.left = `${(g.posPx / CANVAS_WIDTH) * 100}%`;
+            }
+            else {
+                line.style.top = `${(g.posPx / CANVAS_HEIGHT) * 100}%`;
+            }
+            if (g.isCenter || g.label) {
+                const tag = document.createElement('span');
+                tag.className = 'cert-snap-tag';
+                tag.textContent = g.label;
+                line.appendChild(tag);
+            }
+            snapGuidesEl.appendChild(line);
+        });
+    };
+    const hideDimensionTooltip = () => {
+        if (dimTooltipEl)
+            dimTooltipEl.hidden = true;
+    };
+    const showDimensionTooltip = (elem, text) => {
+        if (!dimTooltipEl || !canvasStage)
+            return;
+        dimTooltipEl.textContent = text;
+        dimTooltipEl.hidden = false;
+        const stageRect = canvasStage.getBoundingClientRect();
+        const elemRect = elem.getBoundingClientRect();
+        const centerX = elemRect.left - stageRect.left + elemRect.width / 2;
+        const belowY = elemRect.bottom - stageRect.top + 10;
+        const aboveY = elemRect.top - stageRect.top - 34;
+        const tipW = dimTooltipEl.offsetWidth || 120;
+        const clampedX = Math.max(tipW / 2 + 8, Math.min(stageRect.width - tipW / 2 - 8, centerX));
+        const finalY = belowY + 30 <= stageRect.height ? belowY : Math.max(8, aboveY);
+        dimTooltipEl.style.left = `${clampedX}px`;
+        dimTooltipEl.style.top = `${finalY}px`;
+    };
+    const hideQuickToolbar = () => {
+        if (quickToolbarEl)
+            quickToolbarEl.hidden = true;
+    };
+    let selectedElement = null;
+    let isInteracting = false;
+    const isTextElement = (elem) => Boolean(elem.querySelector('[contenteditable="true"]')
+        || elem.classList.contains('cert-title')
+        || elem.classList.contains('cert-name')
+        || elem.classList.contains('cert-body')
+        || elem.classList.contains('cert-course')
+        || elem.classList.contains('cert-signature')
+        || elem.classList.contains('cert-issuer')
+        || elem.classList.contains('cert-code')
+        || elem.classList.contains('cert-custom-text'));
+    const updateRotateHandleFlip = (elem) => {
+        const id = elem.dataset.id ?? '';
+        if (id === 'background')
+            return;
+        const topPct = parseFloat(elem.style.top) || 50;
+        const halfH = elem.offsetHeight / 2;
+        const topPx = (topPct / 100) * CANVAS_HEIGHT - halfH;
+        elem.classList.toggle('rotate-flip-bottom', topPx < 46);
+    };
+    const updateQuickToolbarPosition = () => {
+        if (!quickToolbarEl || !canvasStage)
+            return;
+        if (!selectedElement || !isTextElement(selectedElement) || isInteracting || selectedElement.classList.contains('is-editing-text')) {
+            quickToolbarEl.hidden = true;
+            return;
+        }
+        quickToolbarEl.hidden = false;
+        const stageRect = canvasStage.getBoundingClientRect();
+        const elemRect = selectedElement.getBoundingClientRect();
+        const barW = quickToolbarEl.offsetWidth || 340;
+        const barH = quickToolbarEl.offsetHeight || 40;
+        const centerX = elemRect.left - stageRect.left + elemRect.width / 2;
+        const clampedX = Math.max(barW / 2 + 6, Math.min(stageRect.width - barW / 2 - 6, centerX));
+        const belowY = elemRect.bottom - stageRect.top + 12;
+        const aboveY = elemRect.top - stageRect.top - barH - 42;
+        const topY = belowY + barH + 6 <= stageRect.height ? belowY : Math.max(8, aboveY);
+        quickToolbarEl.style.left = `${clampedX}px`;
+        quickToolbarEl.style.top = `${topY}px`;
+    };
     // ── Viewport Scaling ───────────────────────────────────────────────
     const fitCanvasViewport = () => {
         if (!canvasContainer || !canvasStage || !canvasWrapper)
@@ -232,6 +375,7 @@
         if (zoomLabel) {
             zoomLabel.textContent = `${Math.round(canvasScale * 100)}%`;
         }
+        updateQuickToolbarPosition();
     };
     fitCanvasViewport();
     if (canvasContainer && typeof ResizeObserver !== 'undefined') {
@@ -337,8 +481,6 @@
             window.location.href = '?course_id=' + encodeURIComponent(courseSelect.value);
         });
     }
-    let selectedElement = null;
-    let isInteracting = false;
     let interactionType = null;
     let activeHandle = null;
     let startPointerX = 0;
@@ -349,38 +491,40 @@
     let startElemH = 0;
     let startFontSize = 16;
     let startRotation = 0;
-    let startDistance = 0;
     let startImageAspectRatio = 1;
     const saveAllPositions = (dirty = true) => {
         positionsInput.value = JSON.stringify(positions);
         if (dirty)
             markDirty();
     };
-    const isTextElement = (elem) => Boolean(elem.querySelector('[contenteditable="true"]')
-        || elem.classList.contains('cert-title')
-        || elem.classList.contains('cert-name')
-        || elem.classList.contains('cert-body')
-        || elem.classList.contains('cert-course')
-        || elem.classList.contains('cert-signature')
-        || elem.classList.contains('cert-issuer')
-        || elem.classList.contains('cert-code')
-        || elem.classList.contains('cert-custom-text'));
     const rgbToHex = (rgb) => {
         const result = rgb.match(/\d+/g);
         if (!result || result.length < 3)
             return null;
         return '#' + ((1 << 24) + (parseInt(result[0], 10) << 16) + (parseInt(result[1], 10) << 8) + parseInt(result[2], 10)).toString(16).slice(1);
     };
-    const appendHandlesToElement = (elem, id) => {
+    const appendHandlesToElement = (elem, id, allowSideWidth = false) => {
         ['tl', 'tr', 'bl', 'br'].forEach((dir) => {
             const h = document.createElement('div');
             h.className = `resize-handle handle-${dir}`;
             h.dataset.handle = dir;
+            h.title = 'ลากมุมเพื่อย่อ-ขยายแบบคงอัตราส่วน';
             elem.appendChild(h);
         });
+        if (allowSideWidth) {
+            ['left', 'right'].forEach((side) => {
+                const s = document.createElement('div');
+                s.className = `resize-handle side-resize-handle handle-${side}`;
+                s.dataset.handle = side;
+                s.title = side === 'left' ? 'ลากเพื่อปรับความกว้างกล่องด้านซ้าย' : 'ลากเพื่อปรับความกว้างกล่องด้านขวา';
+                elem.appendChild(s);
+            });
+        }
         const rot = document.createElement('div');
         rot.className = 'rotate-handle';
         rot.dataset.handle = 'rotate';
+        rot.title = 'ลากเพื่อหมุน (กด Shift ค้างเพื่อล็อกทีละ 15°)';
+        rot.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>';
         elem.appendChild(rot);
         const del = document.createElement('button');
         del.type = 'button';
@@ -389,6 +533,300 @@
         del.setAttribute('aria-label', 'ลบองค์ประกอบนี้');
         del.textContent = '×';
         elem.appendChild(del);
+    };
+    // ── Text Measurement & Mode Engine (Wrap / Proportional / Squeeze / Auto-Fit) ──
+    const getHorizontalPadding = (elem) => {
+        const cs = window.getComputedStyle(elem);
+        return (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    };
+    const getVerticalPadding = (elem) => {
+        const cs = window.getComputedStyle(elem);
+        return (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    };
+    const getElementDisplayedText = (elem) => {
+        const span = elem.querySelector('.editable-content') ?? elem.querySelector('span');
+        return (span ? span.textContent : elem.textContent) ?? '';
+    };
+    const measureNaturalLongestLine = (elem, fontSizePx, letterSpacingPx = 0) => {
+        const cs = window.getComputedStyle(elem);
+        const text = getElementDisplayedText(elem);
+        const lines = text.split('\n');
+        measureLineEl.style.fontFamily = cs.fontFamily;
+        measureLineEl.style.fontWeight = cs.fontWeight;
+        measureLineEl.style.fontSize = `${fontSizePx}px`;
+        measureLineEl.style.lineHeight = cs.lineHeight;
+        measureLineEl.style.letterSpacing = letterSpacingPx !== 0 ? `${letterSpacingPx}px` : 'normal';
+        let maxW = 0;
+        for (const line of lines) {
+            measureLineEl.textContent = line || ' ';
+            const w = measureLineEl.getBoundingClientRect().width;
+            if (w > maxW)
+                maxW = w;
+        }
+        return maxW;
+    };
+    const measureWrappedBox = (elem, fontSizePx, innerWidthPx) => {
+        const cs = window.getComputedStyle(elem);
+        measureBlockEl.style.fontFamily = cs.fontFamily;
+        measureBlockEl.style.fontWeight = cs.fontWeight;
+        measureBlockEl.style.fontSize = `${fontSizePx}px`;
+        measureBlockEl.style.lineHeight = cs.lineHeight;
+        measureBlockEl.style.width = `${innerWidthPx}px`;
+        measureBlockEl.textContent = getElementDisplayedText(elem);
+        return {
+            scrollWidth: measureBlockEl.scrollWidth,
+            scrollHeight: measureBlockEl.scrollHeight,
+        };
+    };
+    const syncTextModeButtons = (mode) => {
+        document.querySelectorAll('[data-text-mode-btn]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.textModeBtn === mode ? 'true' : 'false');
+        });
+        if (textModeHintEl) {
+            textModeHintEl.textContent = TEXT_MODE_HINTS[mode];
+        }
+    };
+    const syncTextWidthUi = (widthPx) => {
+        const rounded = Math.round(widthPx);
+        const range = document.getElementById('elem-text-width');
+        const num = document.getElementById('elem-text-width-num');
+        if (range)
+            range.value = String(Math.max(MIN_TEXT_WIDTH, Math.min(MAX_TEXT_WIDTH, rounded)));
+        if (num && document.activeElement !== num)
+            num.value = String(rounded);
+    };
+    const syncSizeUi = (val) => {
+        const rounded = Math.round(val);
+        const elemSize = document.getElementById('elem-size');
+        const elemSizeNum = document.getElementById('elem-size-num');
+        const elemSizeVal = document.getElementById('elem-size-val');
+        if (elemSize)
+            elemSize.value = String(rounded);
+        if (elemSizeNum && document.activeElement !== elemSizeNum)
+            elemSizeNum.value = String(rounded);
+        if (elemSizeVal)
+            elemSizeVal.textContent = `${rounded}px`;
+    };
+    const applyTextModeLayout = (elem, options = {}) => {
+        if (!isTextElement(elem))
+            return;
+        const id = elem.dataset.id ?? '';
+        if (!id)
+            return;
+        if (!positions[id])
+            positions[id] = { x: 50, y: 50 };
+        const state = positions[id];
+        const mode = getTextMode(id);
+        elem.dataset.textMode = mode;
+        const span = elem.querySelector('.editable-content') ?? elem.querySelector('span');
+        if (!span)
+            return;
+        const align = state.textAlign ?? elem.style.textAlign ?? 'center';
+        const originX = align === 'left' ? 'left' : (align === 'right' ? 'right' : 'center');
+        const boxW = typeof state.w === 'number' && state.w > 0 ? state.w : elem.offsetWidth;
+        const availW = Math.max(24, boxW - getHorizontalPadding(elem));
+        if (mode === 'squeeze') {
+            const currentFs = state.fontSize ?? (parseFloat(window.getComputedStyle(elem).fontSize) || 18);
+            const rawNaturalW = measureNaturalLongestLine(elem, currentFs, 0);
+            let letterSpacing = 0;
+            let scaleX = 1;
+            if (rawNaturalW > availW) {
+                const preliminaryRatio = availW / rawNaturalW;
+                // Gentle Thai-safe tracking reduction before horizontal scaleX so vowels & tone marks never collide
+                if (preliminaryRatio < 0.92) {
+                    letterSpacing = -0.35;
+                }
+                const naturalW = measureNaturalLongestLine(elem, currentFs, letterSpacing);
+                scaleX = round3(Math.max(0.45, Math.min(1, availW / Math.max(1, naturalW))));
+            }
+            span.style.whiteSpace = 'pre';
+            span.style.width = 'auto';
+            span.style.letterSpacing = letterSpacing !== 0 ? `${letterSpacing}px` : '';
+            if (scaleX < 0.999) {
+                span.style.transform = `scaleX(${scaleX})`;
+                span.style.transformOrigin = `${originX} center`;
+                state.scaleX = scaleX;
+            }
+            else {
+                span.style.transform = '';
+                span.style.transformOrigin = '';
+                state.scaleX = null;
+            }
+            state.letterSpacing = letterSpacing !== 0 ? letterSpacing : null;
+        }
+        else {
+            // Clear squeeze transforms for wrap / proportional / autofit
+            span.style.transform = '';
+            span.style.transformOrigin = '';
+            span.style.letterSpacing = '';
+            span.style.whiteSpace = 'pre-wrap';
+            span.style.width = typeof state.w === 'number' && state.w > 0 ? '100%' : '';
+            state.scaleX = null;
+            state.letterSpacing = null;
+            if (mode === 'autofit') {
+                const currentFs = state.fontSize ?? (parseFloat(window.getComputedStyle(elem).fontSize) || 18);
+                const maxFs = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(state.baseFontSize ?? currentFs)));
+                state.baseFontSize = maxFs;
+                const text = getElementDisplayedText(elem);
+                const longestExplicitLineChars = text.split('\n').reduce((acc, l) => Math.max(acc, l.length), 0);
+                const isWrappingParagraph = id === 'body' || (text.indexOf('\n') === -1 && longestExplicitLineChars > 68);
+                let fittedFs = maxFs;
+                if (isWrappingParagraph) {
+                    const targetH = Math.max(40, (options.preserveAutoFitTargetH ?? (state.h && state.h > 30 ? state.h : elem.offsetHeight)) - getVerticalPadding(elem));
+                    let lo = MIN_FONT_SIZE;
+                    let hi = maxFs;
+                    fittedFs = lo;
+                    while (lo <= hi) {
+                        const mid = Math.floor((lo + hi) / 2);
+                        const box = measureWrappedBox(elem, mid, availW);
+                        if (box.scrollWidth <= availW + 2 && box.scrollHeight <= targetH + 4) {
+                            fittedFs = mid;
+                            lo = mid + 1;
+                        }
+                        else {
+                            hi = mid - 1;
+                        }
+                    }
+                }
+                else {
+                    let lo = MIN_FONT_SIZE;
+                    let hi = maxFs;
+                    fittedFs = lo;
+                    while (lo <= hi) {
+                        const mid = Math.floor((lo + hi) / 2);
+                        const naturalW = measureNaturalLongestLine(elem, mid, 0);
+                        if (naturalW <= availW + 1) {
+                            fittedFs = mid;
+                            lo = mid + 1;
+                        }
+                        else {
+                            hi = mid - 1;
+                        }
+                    }
+                }
+                elem.style.fontSize = `${fittedFs}px`;
+                state.fontSize = fittedFs;
+                if (selectedElement === elem) {
+                    syncSizeUi(fittedFs);
+                }
+            }
+        }
+        if (options.save !== false) {
+            saveAllPositions();
+        }
+    };
+    const setElementTextMode = (elem, mode) => {
+        if (!isTextElement(elem))
+            return;
+        const id = elem.dataset.id ?? '';
+        if (!id)
+            return;
+        pushUndoSnapshot();
+        if (!positions[id])
+            positions[id] = { x: 50, y: 50 };
+        const state = positions[id];
+        const currentFs = state.fontSize ?? Math.round(parseFloat(window.getComputedStyle(elem).fontSize) || 18);
+        const currentW = Math.max(MIN_TEXT_WIDTH, Math.min(MAX_TEXT_WIDTH, Math.round(state.w ?? elem.offsetWidth)));
+        const currentH = elem.offsetHeight;
+        state.textMode = mode;
+        // Ensure explicit width is captured so side handles & squeeze/autofit work consistently
+        if (!state.w) {
+            state.w = currentW;
+            elem.style.width = `${currentW}px`;
+        }
+        if (mode === 'autofit') {
+            state.baseFontSize = state.baseFontSize ?? currentFs;
+        }
+        else if (state.baseFontSize && mode !== 'proportional') {
+            // Restore original base font size cleanly when leaving Auto-Fit
+            elem.style.fontSize = `${state.baseFontSize}px`;
+            state.fontSize = state.baseFontSize;
+            state.baseFontSize = null;
+            if (selectedElement === elem)
+                syncSizeUi(state.fontSize);
+        }
+        applyTextModeLayout(elem, { save: true, preserveAutoFitTargetH: currentH });
+        syncTextModeButtons(mode);
+        syncTextWidthUi(state.w ?? elem.offsetWidth);
+        updateQuickToolbarPosition();
+        const modeLabels = {
+            wrap: 'ตัดคำอัตโนมัติ',
+            proportional: 'ล็อกอัตราส่วน 1:1',
+            squeeze: 'บีบอัดตัวอักษร',
+            autofit: 'Auto-Fit',
+        };
+        announce(`เปลี่ยนโหมดข้อความเป็น ${modeLabels[mode]} แล้ว`);
+    };
+    // ── Smart Snapping Engine (Center Magenta + Sibling Cyan) ──────────
+    const computeSmartSnap = (elem, candidateCenterX, candidateCenterY, disableSnap) => {
+        if (disableSnap || elem.dataset.id === 'background') {
+            return { cx: candidateCenterX, cy: candidateCenterY, guides: [], snapTag: '' };
+        }
+        const hw = elem.offsetWidth / 2;
+        const hh = elem.offsetHeight / 2;
+        const xTargets = [{ pos: CANVAS_WIDTH / 2, isCenter: true, label: 'กึ่งกลาง X' }];
+        const yTargets = [{ pos: CANVAS_HEIGHT / 2, isCenter: true, label: 'กึ่งกลาง Y' }];
+        preview.querySelectorAll('.interactive-element').forEach((other) => {
+            if (other === elem || other.dataset.id === 'background' || other.style.display === 'none')
+                return;
+            const ox = ((parseFloat(other.style.left) || 50) / 100) * CANVAS_WIDTH;
+            const oy = ((parseFloat(other.style.top) || 50) / 100) * CANVAS_HEIGHT;
+            const ohw = other.offsetWidth / 2;
+            const ohh = other.offsetHeight / 2;
+            xTargets.push({ pos: ox, isCenter: false, label: 'ตรงกลางแนวตั้ง' }, { pos: ox - ohw, isCenter: false, label: 'ชิดซ้าย' }, { pos: ox + ohw, isCenter: false, label: 'ชิดขวา' });
+            yTargets.push({ pos: oy, isCenter: false, label: 'ตรงกลางแนวนอน' }, { pos: oy - ohh, isCenter: false, label: 'ชิดบน' }, { pos: oy + ohh, isCenter: false, label: 'ชิดล่าง' });
+        });
+        let snappedX = candidateCenterX;
+        let bestDx = SNAP_THRESHOLD_PX + 1;
+        let guideX = null;
+        const xPoints = [
+            { offset: 0, priority: 0 },
+            { offset: -hw, priority: 1 },
+            { offset: hw, priority: 1 },
+        ];
+        for (const t of xTargets) {
+            for (const p of xPoints) {
+                if (t.isCenter && p.offset !== 0)
+                    continue; // Center canvas guide snaps element center
+                const diff = Math.abs(candidateCenterX + p.offset - t.pos);
+                const weighted = diff + (t.isCenter ? 0 : 0.8) + p.priority * 0.4;
+                if (diff <= SNAP_THRESHOLD_PX && weighted < bestDx) {
+                    bestDx = weighted;
+                    snappedX = t.pos - p.offset;
+                    guideX = { axis: 'v', posPx: t.pos, isCenter: t.isCenter, label: t.label };
+                }
+            }
+        }
+        let snappedY = candidateCenterY;
+        let bestDy = SNAP_THRESHOLD_PX + 1;
+        let guideY = null;
+        const yPoints = [
+            { offset: 0, priority: 0 },
+            { offset: -hh, priority: 1 },
+            { offset: hh, priority: 1 },
+        ];
+        for (const t of yTargets) {
+            for (const p of yPoints) {
+                if (t.isCenter && p.offset !== 0)
+                    continue;
+                const diff = Math.abs(candidateCenterY + p.offset - t.pos);
+                const weighted = diff + (t.isCenter ? 0 : 0.8) + p.priority * 0.4;
+                if (diff <= SNAP_THRESHOLD_PX && weighted < bestDy) {
+                    bestDy = weighted;
+                    snappedY = t.pos - p.offset;
+                    guideY = { axis: 'h', posPx: t.pos, isCenter: t.isCenter, label: t.label };
+                }
+            }
+        }
+        const guides = [];
+        if (guideX)
+            guides.push(guideX);
+        if (guideY)
+            guides.push(guideY);
+        const snapTag = guideX?.isCenter && guideY?.isCenter
+            ? ' · กึ่งกลางแผ่น'
+            : (guideX ? ` · ${guideX.label}` : (guideY ? ` · ${guideY.label}` : ''));
+        return { cx: snappedX, cy: snappedY, guides, snapTag };
     };
     // ── Quick Layer Selector Chips ─────────────────────────────────────
     const renderLayerChips = () => {
@@ -428,11 +866,14 @@
             const elem = document.createElement('div');
             elem.className = 'certificate-element interactive-element certificate-text-item cert-custom-text';
             elem.dataset.id = id;
+            elem.dataset.textMode = st.textMode ?? 'wrap';
             elem.tabIndex = 0;
             elem.setAttribute('role', 'group');
             elem.setAttribute('aria-label', 'เลือกและปรับตำแหน่ง ข้อความเพิ่มเติม (ใช้ปุ่มลูกศรเพื่อขยับ)');
             elem.style.left = `${st.x ?? 50}%`;
             elem.style.top = `${st.y ?? 50}%`;
+            if (typeof st.w === 'number' && st.w > 0)
+                elem.style.width = `${st.w}px`;
             elem.style.color = st.color ?? '#475569';
             elem.style.fontFamily = st.fontFamily ?? 'Sarabun';
             elem.style.fontSize = `${st.fontSize ?? 18}px`;
@@ -447,9 +888,10 @@
             span.setAttribute('aria-label', 'ข้อความเพิ่มเติม');
             span.textContent = st.text ?? '';
             elem.appendChild(span);
-            appendHandlesToElement(elem, id);
+            appendHandlesToElement(elem, id, true);
             preview.appendChild(elem);
             initElementEvents(elem);
+            applyTextModeLayout(elem, { save: false });
             return elem;
         }
         if (id.startsWith('custom_image_') && st.src) {
@@ -469,7 +911,7 @@
             img.alt = 'รูปภาพเพิ่มเติมบนเกียรติบัตร';
             img.className = 'w-full h-full object-contain pointer-events-none';
             elem.appendChild(img);
-            appendHandlesToElement(elem, id);
+            appendHandlesToElement(elem, id, false);
             preview.appendChild(elem);
             initElementEvents(elem);
             return elem;
@@ -481,18 +923,6 @@
             const isMatch = btn.dataset.align === align;
             btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
         });
-    };
-    const syncSizeUi = (val) => {
-        const rounded = Math.round(val);
-        const elemSize = document.getElementById('elem-size');
-        const elemSizeNum = document.getElementById('elem-size-num');
-        const elemSizeVal = document.getElementById('elem-size-val');
-        if (elemSize)
-            elemSize.value = String(rounded);
-        if (elemSizeNum && document.activeElement !== elemSizeNum)
-            elemSizeNum.value = String(rounded);
-        if (elemSizeVal)
-            elemSizeVal.textContent = `${rounded}px`;
     };
     const syncBgHeightUi = (val) => {
         const rounded = Math.round(val);
@@ -555,6 +985,8 @@
             document.getElementById('control-background-height-group')?.classList.add('hidden');
             fitBgBtn?.classList.add('hidden');
             document.getElementById('control-text-group')?.classList.remove('hidden');
+            document.getElementById('control-text-mode-group')?.classList.remove('hidden');
+            document.getElementById('control-text-width-group')?.classList.remove('hidden');
             document.getElementById('control-color-group')?.classList.remove('hidden');
             document.getElementById('control-font-group')?.classList.remove('hidden');
             document.getElementById('control-weight-group')?.classList.remove('hidden');
@@ -571,15 +1003,17 @@
                     elemText.value = editableTextSpan ? editableTextSpan.innerText.trim() : elem.innerText.trim();
                 }
             }
+            syncTextModeButtons(getTextMode(id));
+            syncTextWidthUi(state.w ?? elem.offsetWidth);
             const currentFS = parseFloat(window.getComputedStyle(elem).fontSize) || 16;
             const fsVal = state.fontSize ?? Math.round(currentFS);
             if (elemSize) {
-                elemSize.min = '8';
+                elemSize.min = String(MIN_FONT_SIZE);
                 elemSize.max = '120';
             }
             if (elemSizeNum) {
-                elemSizeNum.min = '8';
-                elemSizeNum.max = '160';
+                elemSizeNum.min = String(MIN_FONT_SIZE);
+                elemSizeNum.max = String(MAX_FONT_SIZE);
             }
             syncSizeUi(fsVal);
             const rgbColor = window.getComputedStyle(elem).color;
@@ -598,6 +1032,8 @@
         }
         else {
             document.getElementById('control-text-group')?.classList.add('hidden');
+            document.getElementById('control-text-mode-group')?.classList.add('hidden');
+            document.getElementById('control-text-width-group')?.classList.add('hidden');
             document.getElementById('control-color-group')?.classList.add('hidden');
             document.getElementById('control-font-group')?.classList.add('hidden');
             document.getElementById('control-weight-group')?.classList.add('hidden');
@@ -641,6 +1077,7 @@
         selectedElement = elem;
         if (elem) {
             elem.classList.add('selected-active');
+            updateRotateHandleFlip(elem);
             if (switchToInspector)
                 activateTab('tab-inspector');
             showInspector(elem);
@@ -650,6 +1087,7 @@
         }
         syncDeleteButton(elem);
         syncLayerChipSelection();
+        updateQuickToolbarPosition();
     };
     const applyPositionsToDom = (fields) => {
         preview.querySelectorAll('[data-id^="custom_"]').forEach((elem) => {
@@ -681,6 +1119,8 @@
                 elem.style.top = `${st.y}%`;
             if (typeof st.w === 'number')
                 elem.style.width = `${st.w}px`;
+            else if (isTextElement(elem))
+                elem.style.width = '';
             if (typeof st.h === 'number')
                 elem.style.height = `${st.h}px`;
             if (typeof st.fontSize === 'number')
@@ -706,6 +1146,9 @@
                     span.textContent = st.text;
                 }
             }
+            if (isTextElement(elem)) {
+                applyTextModeLayout(elem, { save: false });
+            }
         });
         if (fields) {
             ['title', 'signature', 'issuer'].forEach((dataId) => {
@@ -720,6 +1163,8 @@
                     const span = elem?.querySelector('.editable-content') ?? elem?.querySelector('span');
                     if (span)
                         span.textContent = val;
+                    if (elem && isTextElement(elem))
+                        applyTextModeLayout(elem, { save: false });
                 }
             });
         }
@@ -728,6 +1173,7 @@
             showInspector(selectedElement);
             syncDeleteButton(selectedElement);
             syncLayerChipSelection();
+            updateQuickToolbarPosition();
         }
         else {
             selectElement(null, false);
@@ -821,12 +1267,18 @@
             return;
         const id = selectedElement.dataset.id ?? '';
         if (isTextElement(selectedElement)) {
-            const val = Math.max(8, Math.min(160, Math.round(rawVal)));
+            const val = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(rawVal)));
             selectedElement.style.fontSize = `${val}px`;
             if (!positions[id])
                 positions[id] = { x: 50, y: 50 };
             positions[id].fontSize = val;
+            if (getTextMode(id) === 'autofit') {
+                positions[id].baseFontSize = val;
+            }
             syncSizeUi(val);
+            applyTextModeLayout(selectedElement, { save: true });
+            updateQuickToolbarPosition();
+            return;
         }
         else if (id === 'background') {
             const state = positions.background ?? { x: 50, y: 50 };
@@ -843,6 +1295,28 @@
             syncSizeUi(size.width);
         }
         saveAllPositions();
+    };
+    const applyTextWidthChange = (rawVal) => {
+        if (!selectedElement || !isTextElement(selectedElement) || Number.isNaN(rawVal))
+            return;
+        const id = selectedElement.dataset.id ?? '';
+        const newW = Math.max(MIN_TEXT_WIDTH, Math.min(MAX_TEXT_WIDTH, Math.round(rawVal)));
+        if (!positions[id])
+            positions[id] = { x: 50, y: 50 };
+        const prevW = positions[id].w ?? selectedElement.offsetWidth;
+        const mode = getTextMode(id);
+        selectedElement.style.width = `${newW}px`;
+        positions[id].w = newW;
+        if (mode === 'proportional' && prevW > 0) {
+            const curFs = positions[id].fontSize ?? (parseFloat(window.getComputedStyle(selectedElement).fontSize) || 18);
+            const scaledFs = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(curFs * (newW / prevW))));
+            selectedElement.style.fontSize = `${scaledFs}px`;
+            positions[id].fontSize = scaledFs;
+            syncSizeUi(scaledFs);
+        }
+        syncTextWidthUi(newW);
+        applyTextModeLayout(selectedElement, { save: true });
+        updateQuickToolbarPosition();
     };
     const applyBackgroundHeightChange = (rawVal) => {
         if (!selectedElement || selectedElement.dataset.id !== 'background' || Number.isNaN(rawVal))
@@ -865,6 +1339,7 @@
         selectedElement.style.transform = `translate(-50%, -50%) rotate(${val}deg)`;
         syncRotateUi(val);
         saveAllPositions();
+        updateQuickToolbarPosition();
     };
     const applyColorChange = (color) => {
         if (!selectedElement)
@@ -922,8 +1397,15 @@
                     selectedNameBadge.textContent = getElementLabel(selectedElement);
             }
         }
-        saveAllPositions();
+        applyTextModeLayout(selectedElement, { save: true });
+        updateQuickToolbarPosition();
     });
+    const elemTextWidthRange = document.getElementById('elem-text-width');
+    const elemTextWidthNum = document.getElementById('elem-text-width-num');
+    bindUndoOnInteract(elemTextWidthRange);
+    bindUndoOnInteract(elemTextWidthNum);
+    elemTextWidthRange?.addEventListener('input', (e) => applyTextWidthChange(parseFloat(e.target.value)));
+    elemTextWidthNum?.addEventListener('input', (e) => applyTextWidthChange(parseFloat(e.target.value)));
     const elemSizeRange = document.getElementById('elem-size');
     const elemSizeNum = document.getElementById('elem-size-num');
     bindUndoOnInteract(elemSizeRange);
@@ -973,7 +1455,8 @@
         if (!positions[id])
             positions[id] = { x: 50, y: 50 };
         positions[id].fontFamily = font;
-        saveAllPositions();
+        applyTextModeLayout(selectedElement, { save: true });
+        updateQuickToolbarPosition();
     });
     const elemWeightEl = document.getElementById('elem-weight');
     bindUndoOnInteract(elemWeightEl);
@@ -986,7 +1469,8 @@
         if (!positions[id])
             positions[id] = { x: 50, y: 50 };
         positions[id].fontWeight = weight;
-        saveAllPositions();
+        applyTextModeLayout(selectedElement, { save: true });
+        updateQuickToolbarPosition();
     });
     const elemXEl = document.getElementById('elem-x');
     const elemYEl = document.getElementById('elem-y');
@@ -1003,6 +1487,7 @@
         const state = positions[id] ?? { x: 50, y: 50 };
         selectedElement.style.left = `${val}%`;
         setElementPositionState(id, val, state.y ?? 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+        updateQuickToolbarPosition();
     });
     elemXEl?.addEventListener('blur', () => {
         if (!selectedElement)
@@ -1022,6 +1507,8 @@
         const state = positions[id] ?? { x: 50, y: 50 };
         selectedElement.style.top = `${val}%`;
         setElementPositionState(id, state.x ?? 50, val, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+        updateRotateHandleFlip(selectedElement);
+        updateQuickToolbarPosition();
     });
     elemYEl?.addEventListener('blur', () => {
         if (!selectedElement)
@@ -1039,7 +1526,7 @@
         if (!positions[id])
             positions[id] = { x: 50, y: 50 };
         positions[id].textAlign = align;
-        saveAllPositions();
+        applyTextModeLayout(selectedElement, { save: true });
         highlightAlignButton(align);
     };
     document.querySelectorAll('.align-btn[data-align]').forEach((btn) => {
@@ -1048,6 +1535,16 @@
             if (align)
                 win.setTextAlign?.(align);
         });
+    });
+    // Bind Text Mode buttons (both in Sidebar Inspector & Floating Quick Toolbar)
+    document.addEventListener('click', (event) => {
+        const modeBtn = event.target?.closest('[data-text-mode-btn]');
+        if (!modeBtn || !selectedElement)
+            return;
+        const mode = modeBtn.dataset.textModeBtn;
+        if (mode === 'wrap' || mode === 'proportional' || mode === 'squeeze' || mode === 'autofit') {
+            setElementTextMode(selectedElement, mode);
+        }
     });
     // ── Sidebar Basic Text Inputs -> Live Canvas Sync ──────────────────
     document.querySelectorAll('[data-sync-canvas]').forEach((field) => {
@@ -1146,6 +1643,7 @@
             selectedElement.style.left = '50%';
             setElementPositionState(id, 50, state.y ?? 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
             syncPositionInputs(50, state.y ?? 50);
+            updateQuickToolbarPosition();
             announce('จัดกึ่งกลางแนวนอนแล้ว');
         }
         else if (action === 'center-y' && selectedElement) {
@@ -1155,6 +1653,8 @@
             selectedElement.style.top = '50%';
             setElementPositionState(id, state.x ?? 50, 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
             syncPositionInputs(state.x ?? 50, 50);
+            updateRotateHandleFlip(selectedElement);
+            updateQuickToolbarPosition();
             announce('จัดกึ่งกลางแนวตั้งแล้ว');
         }
         else if (action === 'fit-background' && selectedElement && selectedElement.dataset.id === 'background') {
@@ -1178,7 +1678,7 @@
     customImageInput?.addEventListener('change', (event) => {
         win.handleCustomImageUpload?.(event);
     });
-    // ── Canvas Element Interactions (Drag, Resize, Rotate, Keyboard, Inline Edit) ──
+    // ── Canvas Element Interactions (Drag, 4-Corner Proportional Scale, Side Width Resize, Shift-15° Rotate) ──
     const initElementEvents = (elem) => {
         elem.addEventListener('keydown', (e) => {
             const target = e.target;
@@ -1197,6 +1697,7 @@
                     const editable = elem.querySelector('[contenteditable="true"]');
                     if (editable) {
                         elem.classList.add('is-editing-text');
+                        hideQuickToolbar();
                         editable.focus();
                     }
                 }
@@ -1225,7 +1726,9 @@
                 elem.style.left = `${newX}%`;
                 elem.style.top = `${newY}%`;
                 setElementPositionState(id, newX, newY, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+                updateRotateHandleFlip(elem);
                 showInspector(elem);
+                updateQuickToolbarPosition();
                 return;
             }
             if ((e.key === 'Delete' || e.key === 'Backspace') && id.startsWith('custom_')) {
@@ -1236,6 +1739,8 @@
             }
         });
         elem.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0)
+                return;
             const target = e.target;
             if (target?.closest('[data-delete-element], .delete-badge'))
                 return;
@@ -1245,11 +1750,11 @@
             pushUndoSnapshot();
             selectElement(elem);
             isInteracting = true;
+            hideQuickToolbar();
             try {
                 elem.setPointerCapture(e.pointerId);
             }
             catch { /* ignore */ }
-            const rect = elem.getBoundingClientRect();
             const id = elem.dataset.id ?? '';
             const state = positions[id] ?? { x: 50, y: 50, rotate: 0 };
             startPointerX = e.clientX;
@@ -1258,6 +1763,7 @@
             startElemY = parseFloat(elem.style.top) || 50;
             startElemW = elem.offsetWidth;
             startElemH = elem.offsetHeight;
+            startFontSize = parseFloat(window.getComputedStyle(elem).fontSize) || 16;
             startRotation = state.rotate ?? 0;
             startImageAspectRatio = getImageAspectRatio(elem);
             const handle = target?.closest('.resize-handle');
@@ -1265,13 +1771,10 @@
             if (handle) {
                 interactionType = 'resize';
                 activeHandle = handle.dataset.handle ?? null;
-                startFontSize = parseFloat(window.getComputedStyle(elem).fontSize) || 16;
-                const centerX = rect.left + rect.width / 2;
-                const centerY = rect.top + rect.height / 2;
-                startDistance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
             }
             else if (rotateH) {
                 interactionType = 'rotate';
+                elem.style.cursor = 'grabbing';
             }
             else {
                 interactionType = 'drag';
@@ -1285,31 +1788,44 @@
             const canvasRect = preview.getBoundingClientRect();
             const id = elem.dataset.id ?? '';
             const state = positions[id] ?? { x: 50, y: 50, rotate: 0 };
+            const scale = canvasScale || 1;
+            const rotationRadians = (startRotation * Math.PI) / 180;
             if (interactionType === 'drag') {
-                const deltaX = ((e.clientX - startPointerX) / canvasRect.width) * 100;
-                const deltaY = ((e.clientY - startPointerY) / canvasRect.height) * 100;
-                const newX = round2(clampPercent(startElemX + deltaX));
-                const newY = round2(clampPercent(startElemY + deltaY));
+                const rawCenterX = (startElemX / 100) * CANVAS_WIDTH + ((e.clientX - startPointerX) / canvasRect.width) * CANVAS_WIDTH;
+                const rawCenterY = (startElemY / 100) * CANVAS_HEIGHT + ((e.clientY - startPointerY) / canvasRect.height) * CANVAS_HEIGHT;
+                const snapped = computeSmartSnap(elem, rawCenterX, rawCenterY, e.altKey);
+                const newX = round2(clampPercent((snapped.cx / CANVAS_WIDTH) * 100));
+                const newY = round2(clampPercent((snapped.cy / CANVAS_HEIGHT) * 100));
                 elem.style.left = `${newX}%`;
                 elem.style.top = `${newY}%`;
                 setElementPositionState(id, newX, newY, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
                 syncPositionInputs(newX, newY);
+                updateRotateHandleFlip(elem);
+                renderSnapGuides(snapped.guides);
+                showDimensionTooltip(elem, `X ${newX.toFixed(1)}% · Y ${newY.toFixed(1)}%${snapped.snapTag}`);
+                return;
             }
-            else if (interactionType === 'resize') {
+            if (interactionType === 'resize') {
+                clearSnapGuides();
+                const pointerDeltaX = (e.clientX - startPointerX) / scale;
+                const pointerDeltaY = (e.clientY - startPointerY) / scale;
+                const localDeltaX = pointerDeltaX * Math.cos(rotationRadians) + pointerDeltaY * Math.sin(rotationRadians);
+                const localDeltaY = -pointerDeltaX * Math.sin(rotationRadians) + pointerDeltaY * Math.cos(rotationRadians);
+                // 1. Background image: free independent W/H resize (Shift locks aspect ratio on corners)
                 if (id === 'background') {
-                    const rotationRadians = (startRotation * Math.PI) / 180;
-                    const scale = canvasScale || 1;
-                    const pointerDeltaX = (e.clientX - startPointerX) / scale;
-                    const pointerDeltaY = (e.clientY - startPointerY) / scale;
-                    const localDeltaX = pointerDeltaX * Math.cos(rotationRadians) + pointerDeltaY * Math.sin(rotationRadians);
-                    const localDeltaY = -pointerDeltaX * Math.sin(rotationRadians) + pointerDeltaY * Math.cos(rotationRadians);
                     const resizeLeft = activeHandle === 'left' || activeHandle === 'tl' || activeHandle === 'bl';
                     const resizeRight = activeHandle === 'right' || activeHandle === 'tr' || activeHandle === 'br';
                     const resizeTop = activeHandle === 'top' || activeHandle === 'tl' || activeHandle === 'tr';
                     const resizeBottom = activeHandle === 'bottom' || activeHandle === 'bl' || activeHandle === 'br';
                     const widthDirection = resizeLeft ? -1 : (resizeRight ? 1 : 0);
                     const heightDirection = resizeTop ? -1 : (resizeBottom ? 1 : 0);
-                    const size = resizeBackgroundElement(elem, startElemW + widthDirection * localDeltaX, startElemH + heightDirection * localDeltaY);
+                    let targetW = startElemW + widthDirection * localDeltaX;
+                    let targetH = startElemH + heightDirection * localDeltaY;
+                    if (e.shiftKey && widthDirection !== 0 && heightDirection !== 0 && startElemH > 0) {
+                        const aspect = startElemW / startElemH;
+                        targetH = targetW / aspect;
+                    }
+                    const size = resizeBackgroundElement(elem, targetW, targetH);
                     const centerShiftLocalX = (widthDirection * (size.width - startElemW)) / 2;
                     const centerShiftLocalY = (heightDirection * (size.height - startElemH)) / 2;
                     const centerShiftX = centerShiftLocalX * Math.cos(rotationRadians) - centerShiftLocalY * Math.sin(rotationRadians);
@@ -1322,27 +1838,107 @@
                     syncPositionInputs(newX, newY);
                     syncSizeUi(size.width);
                     syncBgHeightUi(size.height);
+                    showDimensionTooltip(elem, `${size.width} × ${size.height} px`);
                     return;
                 }
-                const rect = elem.getBoundingClientRect();
-                const centerX = rect.left + rect.width / 2;
-                const centerY = rect.top + rect.height / 2;
-                const currentDistance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
-                const ratio = currentDistance / (startDistance || 1);
+                // 2. Text Elements: Distinct Side Handles (Width) vs 4 Corner Handles (1:1 Proportional Scale)
                 if (isTextElement(elem)) {
-                    const newFS = Math.max(8, Math.min(160, Math.round(startFontSize * ratio)));
-                    elem.style.fontSize = `${newFS}px`;
-                    setElementPositionState(id, state.x, state.y, null, null, newFS, state.rotate ?? 0);
-                    syncSizeUi(newFS);
+                    const isSideHandle = activeHandle === 'left' || activeHandle === 'right';
+                    const mode = getTextMode(id);
+                    if (isSideHandle) {
+                        const dirX = activeHandle === 'left' ? -1 : 1;
+                        const newW = Math.max(MIN_TEXT_WIDTH, Math.min(MAX_TEXT_WIDTH, Math.round(startElemW + dirX * localDeltaX)));
+                        const centerShiftLocalX = (dirX * (newW - startElemW)) / 2;
+                        const worldShiftX = centerShiftLocalX * Math.cos(rotationRadians);
+                        const worldShiftY = centerShiftLocalX * Math.sin(rotationRadians);
+                        const newX = round2(clampPercent(startElemX + (worldShiftX / CANVAS_WIDTH) * 100));
+                        const newY = round2(clampPercent(startElemY + (worldShiftY / CANVAS_HEIGHT) * 100));
+                        elem.style.width = `${newW}px`;
+                        elem.style.left = `${newX}%`;
+                        elem.style.top = `${newY}%`;
+                        let activeFs = state.fontSize ?? Math.round(startFontSize);
+                        if (mode === 'proportional' || e.shiftKey) {
+                            const scaleFactor = newW / Math.max(1, startElemW);
+                            activeFs = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(startFontSize * scaleFactor)));
+                            elem.style.fontSize = `${activeFs}px`;
+                            setElementPositionState(id, newX, newY, newW, null, activeFs, state.rotate ?? 0, {
+                                baseFontSize: activeFs,
+                            });
+                            syncSizeUi(activeFs);
+                        }
+                        else {
+                            setElementPositionState(id, newX, newY, newW, null, null, state.rotate ?? 0);
+                        }
+                        applyTextModeLayout(elem, { save: true, preserveAutoFitTargetH: startElemH });
+                        syncPositionInputs(newX, newY);
+                        syncTextWidthUi(newW);
+                        const currentFs = positions[id]?.fontSize ?? activeFs;
+                        const squeezePct = positions[id]?.scaleX ? ` · บีบ ${Math.round((positions[id].scaleX ?? 1) * 100)}%` : '';
+                        const modeSuffix = mode === 'autofit' ? ' · Auto-Fit' : (mode === 'proportional' || e.shiftKey ? ' · 1:1' : squeezePct);
+                        showDimensionTooltip(elem, `${newW} × ${Math.round(elem.offsetHeight)} px · ${Math.round(currentFs)}px${modeSuffix}`);
+                        return;
+                    }
+                    // 4 Corner Handles: True 1:1 Proportional Scaling (anchored at opposite corner)
+                    const dirX = activeHandle === 'tl' || activeHandle === 'bl' ? -1 : 1;
+                    const dirY = activeHandle === 'tl' || activeHandle === 'tr' ? -1 : 1;
+                    const baseDiagLen = Math.max(20, Math.hypot(startElemW, startElemH));
+                    const vec0X = dirX * startElemW;
+                    const vec0Y = dirY * startElemH;
+                    const vec1X = vec0X + localDeltaX;
+                    const vec1Y = vec0Y + localDeltaY;
+                    const projLen = (vec1X * vec0X + vec1Y * vec0Y) / baseDiagLen;
+                    const rawScale = Math.max(0.15, projLen / baseDiagLen);
+                    const clampedFs = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(startFontSize * rawScale)));
+                    const effectiveScale = clampedFs / Math.max(1, startFontSize);
+                    const newW = Math.max(MIN_TEXT_WIDTH, Math.min(MAX_TEXT_WIDTH, Math.round(startElemW * effectiveScale)));
+                    elem.style.fontSize = `${clampedFs}px`;
+                    elem.style.width = `${newW}px`;
+                    const actualH = elem.offsetHeight;
+                    const centerShiftLocalX = (dirX * (newW - startElemW)) / 2;
+                    const centerShiftLocalY = (dirY * (actualH - startElemH)) / 2;
+                    const centerShiftX = centerShiftLocalX * Math.cos(rotationRadians) - centerShiftLocalY * Math.sin(rotationRadians);
+                    const centerShiftY = centerShiftLocalX * Math.sin(rotationRadians) + centerShiftLocalY * Math.cos(rotationRadians);
+                    const newX = round2(clampPercent(startElemX + (centerShiftX / CANVAS_WIDTH) * 100));
+                    const newY = round2(clampPercent(startElemY + (centerShiftY / CANVAS_HEIGHT) * 100));
+                    elem.style.left = `${newX}%`;
+                    elem.style.top = `${newY}%`;
+                    setElementPositionState(id, newX, newY, newW, null, clampedFs, state.rotate ?? 0, {
+                        baseFontSize: mode === 'autofit' ? clampedFs : positions[id]?.baseFontSize ?? null,
+                    });
+                    applyTextModeLayout(elem, { save: true, preserveAutoFitTargetH: actualH });
+                    syncPositionInputs(newX, newY);
+                    syncSizeUi(clampedFs);
+                    syncTextWidthUi(newW);
+                    updateRotateHandleFlip(elem);
+                    showDimensionTooltip(elem, `${newW} × ${Math.round(elem.offsetHeight)} px · ${clampedFs}px · 1:1`);
+                    return;
                 }
-                else {
-                    const newW = Math.max(10, Math.min(MAX_IMAGE_WIDTH, startElemW * ratio));
-                    const size = resizeImageElement(elem, newW, startImageAspectRatio);
-                    setElementPositionState(id, state.x, state.y, size.width, size.height, null, state.rotate ?? 0);
-                    syncSizeUi(size.width);
-                }
+                // 3. Logo / Signature / Custom Images: Proportional corner resize anchored at opposite corner
+                const dirX = activeHandle === 'tl' || activeHandle === 'bl' ? -1 : 1;
+                const dirY = activeHandle === 'tl' || activeHandle === 'tr' ? -1 : 1;
+                const baseDiagLen = Math.max(20, Math.hypot(startElemW, startElemH));
+                const vec0X = dirX * startElemW;
+                const vec0Y = dirY * startElemH;
+                const projLen = ((vec0X + localDeltaX) * vec0X + (vec0Y + localDeltaY) * vec0Y) / baseDiagLen;
+                const rawScale = Math.max(0.1, projLen / baseDiagLen);
+                const newW = Math.max(10, Math.min(MAX_IMAGE_WIDTH, startElemW * rawScale));
+                const size = resizeImageElement(elem, newW, startImageAspectRatio);
+                const centerShiftLocalX = (dirX * (size.width - startElemW)) / 2;
+                const centerShiftLocalY = (dirY * (size.height - startElemH)) / 2;
+                const centerShiftX = centerShiftLocalX * Math.cos(rotationRadians) - centerShiftLocalY * Math.sin(rotationRadians);
+                const centerShiftY = centerShiftLocalX * Math.sin(rotationRadians) + centerShiftLocalY * Math.cos(rotationRadians);
+                const newX = round2(clampPercent(startElemX + (centerShiftX / CANVAS_WIDTH) * 100));
+                const newY = round2(clampPercent(startElemY + (centerShiftY / CANVAS_HEIGHT) * 100));
+                elem.style.left = `${newX}%`;
+                elem.style.top = `${newY}%`;
+                setElementPositionState(id, newX, newY, size.width, size.height, null, state.rotate ?? 0);
+                syncPositionInputs(newX, newY);
+                syncSizeUi(size.width);
+                showDimensionTooltip(elem, `${size.width} × ${size.height} px`);
+                return;
             }
-            else if (interactionType === 'rotate') {
+            if (interactionType === 'rotate') {
+                clearSnapGuides();
                 const rect = elem.getBoundingClientRect();
                 const centerX = rect.left + rect.width / 2;
                 const centerY = rect.top + rect.height / 2;
@@ -1350,10 +1946,16 @@
                 let deg = (angle * 180) / Math.PI + 90;
                 if (deg < 0)
                     deg += 360;
-                deg = Math.round(deg % 360);
+                if (e.shiftKey) {
+                    deg = (Math.round(deg / 15) * 15) % 360;
+                }
+                else {
+                    deg = Math.round(deg % 360);
+                }
                 elem.style.transform = `translate(-50%, -50%) rotate(${deg}deg)`;
                 setElementPositionState(id, state.x, state.y, state.w ?? null, state.h ?? null, state.fontSize ?? null, deg);
                 syncRotateUi(deg);
+                showDimensionTooltip(elem, e.shiftKey ? `${deg}° · Snap 15°` : `${deg}°`);
             }
         });
         const stopInteraction = (e) => {
@@ -1364,11 +1966,27 @@
             }
             catch { /* ignore */ }
             isInteracting = false;
+            interactionType = null;
+            activeHandle = null;
             elem.style.cursor = 'move';
+            clearSnapGuides();
+            hideDimensionTooltip();
             saveAllPositions();
+            updateQuickToolbarPosition();
         };
         elem.addEventListener('pointerup', stopInteraction);
         elem.addEventListener('pointercancel', stopInteraction);
+        elem.addEventListener('lostpointercapture', () => {
+            if (!isInteracting || selectedElement !== elem)
+                return;
+            isInteracting = false;
+            interactionType = null;
+            activeHandle = null;
+            elem.style.cursor = 'move';
+            clearSnapGuides();
+            hideDimensionTooltip();
+            updateQuickToolbarPosition();
+        });
         const editableSpan = elem.querySelector('[contenteditable="true"]');
         if (editableSpan) {
             const id = elem.dataset.id ?? '';
@@ -1380,6 +1998,7 @@
                 e.stopPropagation();
                 selectElement(elem);
                 elem.classList.add('is-editing-text');
+                hideQuickToolbar();
                 editableSpan.focus();
                 const selection = window.getSelection();
                 if (selection) {
@@ -1407,6 +2026,8 @@
                     editableSpan.dataset.templateText = rawTemplate;
                     editableSpan.textContent = renderBodyTemplatePreview(rawTemplate);
                 }
+                applyTextModeLayout(elem, { save: true });
+                updateQuickToolbarPosition();
             });
             editableSpan.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') {
@@ -1421,7 +2042,7 @@
                 if (id === 'body') {
                     editableSpan.dataset.templateText = text;
                 }
-                saveAllPositions();
+                applyTextModeLayout(elem, { save: true });
                 const syncField = editableSpan.dataset.sync;
                 if (syncField) {
                     const inputElem = getFieldInput(syncField);
@@ -1438,7 +2059,22 @@
             });
         }
     };
-    preview.querySelectorAll('.interactive-element').forEach(initElementEvents);
+    preview.querySelectorAll('.interactive-element').forEach((el) => {
+        initElementEvents(el);
+        if (isTextElement(el)) {
+            applyTextModeLayout(el, { save: false });
+        }
+    });
+    if (document.fonts?.ready) {
+        document.fonts.ready.then(() => {
+            preview.querySelectorAll('.interactive-element').forEach((el) => {
+                if (isTextElement(el) && getTextMode(el.dataset.id ?? '') !== 'wrap') {
+                    applyTextModeLayout(el, { save: false });
+                }
+            });
+            updateQuickToolbarPosition();
+        }).catch(() => { });
+    }
     renderLayerChips();
     preview.addEventListener('pointerdown', (e) => {
         const target = e.target;
@@ -1465,17 +2101,19 @@
         const state = {
             x: 50,
             y: 50,
-            fontSize: 18,
+            w: 320,
+            fontSize: 20,
             rotate: 0,
             text,
-            color: '#475569',
+            color: '#0f172a',
             fontFamily: 'Sarabun',
             fontWeight: 'normal',
+            textMode: 'wrap',
         };
         const elem = createCustomDomElement(id, state);
         if (!elem)
             return;
-        setElementPositionState(id, 50, 50, null, null, 18, 0, state);
+        setElementPositionState(id, 50, 50, 320, null, 20, 0, state);
         renderLayerChips();
         selectElement(elem);
         announce('เพิ่มกล่องข้อความใหม่แล้ว');
@@ -1639,6 +2277,9 @@
     }));
     const renderPreviewToCanvas = async (kind) => {
         selectElement(null, false);
+        clearSnapGuides();
+        hideDimensionTooltip();
+        hideQuickToolbar();
         await waitForPreviewImages();
         if (document.fonts?.ready) {
             await document.fonts.ready;
@@ -1796,6 +2437,11 @@
         }
         else {
             span.textContent = text;
+        }
+        if (isTextElement(elem)) {
+            applyTextModeLayout(elem, { save: true });
+            if (selectedElement === elem)
+                updateQuickToolbarPosition();
         }
     };
 })();

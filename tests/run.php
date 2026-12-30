@@ -186,5 +186,38 @@ assert_true(
 );
 assert_true(substr_count($certDesignerPhp, 'form="settings-form"') >= 2, 'CERT: sticky Save buttons target settings-form');
 
+// 10. Certificate Designer: Canva-style text modes (wrap/proportional/squeeze/autofit) & handles
+$modePos = clean_certificate_positions(json_encode([
+    'body' => [
+        'x' => 50,
+        'y' => 51,
+        'w' => 420,
+        'fontSize' => 20,
+        'baseFontSize' => 22,
+        'textMode' => 'squeeze',
+        'scaleX' => 0.812,
+        'letterSpacing' => -0.35,
+        'textAlign' => 'center',
+    ],
+    'title' => [
+        'x' => 50,
+        'y' => 25,
+        'w' => 600,
+        'fontSize' => 32,
+        'textMode' => 'invalid_mode',
+        'scaleX' => 0.1,
+    ],
+]));
+assert_same('squeeze', $modePos['body']['textMode'] ?? null, 'CERT: clean_certificate_positions preserves valid textMode');
+assert_same(0.812, $modePos['body']['scaleX'] ?? null, 'CERT: clean_certificate_positions preserves scaleX');
+assert_same(-0.35, $modePos['body']['letterSpacing'] ?? null, 'CERT: clean_certificate_positions preserves letterSpacing');
+assert_same(22.0, $modePos['body']['baseFontSize'] ?? null, 'CERT: clean_certificate_positions preserves baseFontSize');
+assert_same(null, $modePos['title']['textMode'] ?? null, 'CERT: rejects invalid textMode');
+assert_same(0.45, $modePos['title']['scaleX'] ?? null, 'CERT: clamps scaleX to safe minimum 0.45');
+require_once $rootDir . '/includes/certificate_renderer.php';
+$squeezeContentStyle = certificate_renderer_text_content_style($modePos['body']);
+assert_true(str_contains($squeezeContentStyle, 'transform:scaleX(0.812)') && str_contains($squeezeContentStyle, 'white-space:pre'), 'CERT: renderer outputs scaleX and nowrap for squeeze mode');
+assert_true(str_contains($certDesignerPhp, 'id="cert-snap-guides"') && str_contains($certDesignerPhp, 'id="cert-dim-tooltip"') && str_contains($certDesignerPhp, 'id="cert-quick-toolbar"'), 'CERT: studio includes snap guides, dimension tooltip, and quick toolbar overlays');
+
 echo "\nSummary: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

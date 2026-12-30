@@ -1794,6 +1794,15 @@ function clean_certificate_text_align(mixed $value): ?string
     return in_array($trimmed, ['left', 'center', 'right'], true) ? $trimmed : null;
 }
 
+function clean_certificate_text_mode(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+    $trimmed = strtolower(trim($value));
+    return in_array($trimmed, ['wrap', 'proportional', 'squeeze', 'autofit'], true) ? $trimmed : null;
+}
+
 function clean_certificate_asset_src(mixed $value): ?string
 {
     if (!is_string($value)) {
@@ -1847,18 +1856,39 @@ function clean_certificate_positions(string $json): array
             continue;
         }
 
+        $textMode = clean_certificate_text_mode($item['textMode'] ?? null);
+        $scaleX = isset($item['scaleX']) && is_numeric($item['scaleX'])
+            ? round(max(0.45, min(1.0, (float) $item['scaleX'])), 3)
+            : null;
+        if ($scaleX !== null && $scaleX >= 0.999) {
+            $scaleX = null;
+        }
+        $letterSpacing = isset($item['letterSpacing']) && is_numeric($item['letterSpacing'])
+            ? round(max(-2.0, min(20.0, (float) $item['letterSpacing'])), 2)
+            : null;
+        if ($letterSpacing !== null && abs($letterSpacing) < 0.01) {
+            $letterSpacing = null;
+        }
+        $baseFontSize = isset($item['baseFontSize']) && is_numeric($item['baseFontSize'])
+            ? round(max(8, min(160, (float) $item['baseFontSize'])), 2)
+            : null;
+
         $positions[$key] = [
             'x' => round($x, 2),
             'y' => round($y, 2),
             'w' => clean_certificate_dimension($item['w'] ?? null),
             'h' => clean_certificate_dimension($item['h'] ?? null),
             'fontSize' => $fontSize,
+            'baseFontSize' => $baseFontSize,
             'rotate' => $rotate,
             'text' => isset($item['text']) ? mb_substr((string) $item['text'], 0, 500, 'UTF-8') : null,
             'color' => clean_certificate_color($item['color'] ?? null),
             'fontFamily' => clean_certificate_font_family($item['fontFamily'] ?? null),
             'fontWeight' => clean_certificate_font_weight($item['fontWeight'] ?? null),
             'textAlign' => clean_certificate_text_align($item['textAlign'] ?? null),
+            'textMode' => $textMode,
+            'scaleX' => $scaleX,
+            'letterSpacing' => $letterSpacing,
             'src' => $cleanSrc,
         ];
     }

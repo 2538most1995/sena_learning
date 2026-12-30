@@ -29,6 +29,10 @@ function cert_designer_icon(string $name): string
         'maximize' => '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
         'rotate-ccw' => '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/>',
         'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Zm9 9-9 5-9-5m18 4-9 5-9-5"/>',
+        'aspect-lock' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 12h6m-6 0 2-2m-2 2 2 2m4-2-2-2m2 2-2 2"/>',
+        'text-wrap' => '<path d="M3 6h18M3 12h14a3 3 0 1 1 0 6h-4m0 0 2-2m-2 2 2 2M3 18h6"/>',
+        'squeeze' => '<path d="M4 12h5m0 0-2-2m2 2-2 2m13-2h-5m0 0 2-2m-2 2 2 2M12 5v14"/>',
+        'autofit' => '<path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 15l3-7 3 7m-5-2h4"/>',
         default => '',
     };
     return '<svg class="cert-studio-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $path . '</svg>';
@@ -337,6 +341,38 @@ render_header(
                                     </div>
                                 </div>
 
+                                <!-- โหมดการย่อ-ขยายกล่องข้อความ -->
+                                <fieldset id="control-text-mode-group" class="cd-field border-0 p-0">
+                                    <legend class="cd-field-label">โหมดย่อ-ขยายกล่องข้อความ</legend>
+                                    <div class="cd-mode-grid">
+                                        <button type="button" class="cd-mode-btn" data-text-mode-btn="proportional" aria-pressed="false" title="ย่อ-ขยายฟอนต์และกล่องไปพร้อมกันตามสัดส่วนเดิม">
+                                            <?= cert_designer_icon('aspect-lock') ?> ล็อกอัตราส่วน
+                                        </button>
+                                        <button type="button" class="cd-mode-btn" data-text-mode-btn="wrap" aria-pressed="true" title="ปรับความกว้างกล่องแล้วข้อความตัดคำขึ้นบรรทัดใหม่อัตโนมัติ">
+                                            <?= cert_designer_icon('text-wrap') ?> ตัดคำอัตโนมัติ
+                                        </button>
+                                        <button type="button" class="cd-mode-btn" data-text-mode-btn="squeeze" aria-pressed="false" title="บีบอัดความกว้างตัวอักษรให้พอดีบรรทัดเดิมโดยไม่ล้นขอบ">
+                                            <?= cert_designer_icon('squeeze') ?> บีบอัดตัวอักษร
+                                        </button>
+                                        <button type="button" class="cd-mode-btn" data-text-mode-btn="autofit" aria-pressed="false" title="คำนวณและย่อขนาดฟอนต์อัตโนมัติให้พอดีกรอบ">
+                                            <?= cert_designer_icon('autofit') ?> Auto-Fit
+                                        </button>
+                                    </div>
+                                    <p id="text-mode-hint" class="cd-field-hint">ลากปุ่มมุมเพื่อปรับขนาดฟอนต์ 1:1 หรือลากขอบซ้าย-ขวาเพื่อปรับความกว้างกล่อง</p>
+                                </fieldset>
+
+                                <!-- ความกว้างกล่องข้อความ (ปรับแยกจากขนาดฟอนต์ได้) -->
+                                <div id="control-text-width-group" class="cd-field">
+                                    <label for="elem-text-width" class="cd-field-label">ความกว้างกล่องข้อความ</label>
+                                    <div class="cd-range-row">
+                                        <input type="range" id="elem-text-width" min="60" max="1000" step="1" class="cd-range">
+                                        <div class="cd-unit-input">
+                                            <input type="number" id="elem-text-width-num" min="60" max="1000" step="any" inputmode="decimal" aria-label="ความกว้างกล่องข้อความเป็นพิกเซล">
+                                            <span>px</span>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <!-- ขนาดตัวอักษร / ความกว้างรูปภาพ -->
                                 <div id="control-size-group" class="cd-field">
                                     <label id="size-label" for="elem-size" class="cd-field-label">ขนาด</label>
@@ -629,10 +665,36 @@ render_header(
                             'canvas_classes' => 'a4-canvas shrink-0 select-none',
                         ]); ?>
                     </div>
+
+                    <!-- เส้นไกด์ดูดแนวอัจฉริยะ (อยู่นอก #certificate-preview ไม่ติดไปตอน Export) -->
+                    <div id="cert-snap-guides" class="cert-snap-guides" aria-hidden="true"></div>
+
+                    <!-- ป้ายบอกขนาดกว้าง × สูง / ฟอนต์ / องศา แบบเรียลไทม์ -->
+                    <div id="cert-dim-tooltip" class="cert-dim-tooltip" role="status" aria-live="off" hidden></div>
+
+                    <!-- แถบเครื่องมือลอยใต้กล่องข้อความที่เลือก -->
+                    <div id="cert-quick-toolbar" class="cert-quick-toolbar" role="toolbar" aria-label="โหมดย่อ-ขยายกล่องข้อความที่เลือก" hidden>
+                        <button type="button" class="cert-qt-btn" data-text-mode-btn="proportional" aria-pressed="false" title="ย่อ-ขยายฟอนต์และกล่องตามอัตราส่วน 1:1">
+                            <?= cert_designer_icon('aspect-lock') ?>
+                            <span>ล็อกอัตราส่วน</span>
+                        </button>
+                        <button type="button" class="cert-qt-btn" data-text-mode-btn="autofit" aria-pressed="false" title="ย่อขนาดฟอนต์อัตโนมัติให้พอดีกรอบ">
+                            <?= cert_designer_icon('autofit') ?>
+                            <span>Auto-Fit</span>
+                        </button>
+                        <button type="button" class="cert-qt-btn" data-text-mode-btn="wrap" aria-pressed="true" title="ตัดคำขึ้นบรรทัดใหม่อัตโนมัติตามความกว้างกล่อง">
+                            <?= cert_designer_icon('text-wrap') ?>
+                            <span>ตัดคำอัตโนมัติ</span>
+                        </button>
+                        <button type="button" class="cert-qt-btn" data-text-mode-btn="squeeze" aria-pressed="false" title="บีบอัดตัวอักษรให้อยู่ในบรรทัดเดิมโดยไม่ล้นขอบ">
+                            <?= cert_designer_icon('squeeze') ?>
+                            <span>บีบอัดตัวอักษร</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
-            <p class="cert-stage-hint">ลากองค์ประกอบและพื้นหลังได้อิสระ · ดับเบิลคลิกที่ข้อความเพื่อพิมพ์แก้ · ปุ่มลูกศรขยับ 0.5% (Alt+ลูกศร 0.1% · Shift+ลูกศร 2%) · Ctrl+S บันทึก</p>
+            <p class="cert-stage-hint">ลากมุม: ย่อ-ขยายคงสัดส่วน 1:1 · ลากขอบซ้าย-ขวา: ปรับความกว้างกล่อง · Shift+หมุน: ล็อกทีละ 15° · Alt+ลาก: อิสระไม่ดูดแนว · Ctrl+S บันทึก</p>
             <p id="cert-live-status" class="sr-only" role="status" aria-live="polite"></p>
         </section>
     </div>

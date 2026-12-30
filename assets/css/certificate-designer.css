@@ -961,10 +961,11 @@ body.cert-designer-page .hc-context {
     text-align: center;
 }
 
-/* ── Interactive Elements & Handles on Canvas ─────────────────────────── */
+/* ── Interactive Elements & Handles on Canvas (Canva / MS Word Style) ─── */
 .interactive-element {
     position: absolute;
     cursor: move;
+    -webkit-user-select: none;
     user-select: none;
     transform-origin: center center;
     touch-action: none;
@@ -977,14 +978,21 @@ body.cert-designer-page .hc-context {
     pointer-events: none;
 }
 
+@media (hover: hover) {
+    .interactive-element:not(.cert-background):not(.selected-active):hover {
+        outline: 1.5px dashed rgba(8, 99, 84, 0.55);
+        outline-offset: 0;
+    }
+}
+
 .interactive-element:focus-visible,
 .interactive-element.selected-active {
-    outline: 2px solid #086354;
-    outline-offset: 4px;
+    outline: 1.5px solid #086354;
+    outline-offset: 0;
 }
 
 .interactive-element.cert-background.selected-active {
-    outline: 3px dashed #086354;
+    outline: 2.5px dashed #086354;
     outline-offset: -3px;
 }
 
@@ -996,15 +1004,25 @@ body.cert-designer-page .hc-context {
     white-space: pre-wrap;
 }
 
+.interactive-element[data-text-mode="squeeze"] .editable-content {
+    white-space: pre;
+    max-width: none;
+}
+
 .interactive-element .editable-content {
     pointer-events: none;
 }
 
-.interactive-element.is-editing-text .editable-content {
+.interactive-element.is-editing-text {
     cursor: text;
     outline: 1.5px dashed #086354;
-    outline-offset: 3px;
+    outline-offset: 2px;
+}
+
+.interactive-element.is-editing-text .editable-content {
+    cursor: text;
     pointer-events: auto;
+    -webkit-user-select: text;
     user-select: text;
 }
 
@@ -1014,24 +1032,66 @@ body.cert-designer-page .hc-context {
 
 .resize-handle {
     position: absolute;
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
     background: #ffffff;
     border: 2px solid #086354;
     border-radius: 50%;
     display: none;
-    z-index: 10;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    z-index: 20;
+    box-shadow: 0 1px 4px rgba(16, 43, 49, 0.3);
+    touch-action: none;
 }
 
 .interactive-element.selected-active .resize-handle {
     display: block;
 }
 
+@media (hover: hover) {
+    .resize-handle:hover {
+        background: #086354;
+        border-color: #ffffff;
+        transform: scale(1.18);
+    }
+    .side-resize-handle:hover,
+    .axis-resize-handle.handle-left:hover,
+    .axis-resize-handle.handle-right:hover {
+        transform: translateY(-50%) scale(1.12);
+    }
+    .axis-resize-handle.handle-top:hover,
+    .axis-resize-handle.handle-bottom:hover {
+        transform: translateX(-50%) scale(1.12);
+    }
+}
+
 .handle-tl { top: -6px; left: -6px; cursor: nwse-resize; }
 .handle-tr { top: -6px; right: -6px; cursor: nesw-resize; }
 .handle-bl { bottom: -6px; left: -6px; cursor: nesw-resize; }
 .handle-br { bottom: -6px; right: -6px; cursor: nwse-resize; }
+
+/* Canva-style Side Pill Handles on Text Boxes */
+.side-resize-handle {
+    width: 7px;
+    height: 24px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 2px solid #086354;
+    z-index: 22;
+}
+
+.side-resize-handle.handle-left {
+    left: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    cursor: ew-resize;
+}
+
+.side-resize-handle.handle-right {
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    cursor: ew-resize;
+}
 
 .axis-resize-handle {
     background: #ea580c;
@@ -1057,57 +1117,80 @@ body.cert-designer-page .hc-context {
 .interactive-element.cert-background .rotate-handle { top: 28px; }
 .interactive-element.cert-background .rotate-handle::after { display: none; }
 
-.handle-top,
-.handle-bottom {
+.axis-resize-handle.handle-top,
+.axis-resize-handle.handle-bottom {
     height: 11px;
     width: 38px;
 }
 
-.handle-left,
-.handle-right {
+.axis-resize-handle.handle-left,
+.axis-resize-handle.handle-right {
     height: 38px;
     width: 11px;
 }
 
-.handle-top { cursor: ns-resize; left: 50%; top: -6px; transform: translateX(-50%); }
-.handle-bottom { bottom: -6px; cursor: ns-resize; left: 50%; transform: translateX(-50%); }
-.handle-left { cursor: ew-resize; left: -6px; top: 50%; transform: translateY(-50%); }
-.handle-right { cursor: ew-resize; right: -6px; top: 50%; transform: translateY(-50%); }
+.axis-resize-handle.handle-top { cursor: ns-resize; left: 50%; top: -6px; transform: translateX(-50%); }
+.axis-resize-handle.handle-bottom { bottom: -6px; cursor: ns-resize; left: 50%; transform: translateX(-50%); }
+.axis-resize-handle.handle-left { cursor: ew-resize; left: -6px; top: 50%; transform: translateY(-50%); }
+.axis-resize-handle.handle-right { cursor: ew-resize; right: -6px; top: 50%; transform: translateY(-50%); }
 
+/* Sleek Canva-style Rotate Handle with Icon */
 .rotate-handle {
     position: absolute;
-    width: 13px;
-    height: 13px;
-    background: #ea580c;
-    border: 2px solid #ffffff;
+    width: 24px;
+    height: 24px;
+    background: #ffffff;
+    color: #086354;
+    border: 1.8px solid #086354;
     border-radius: 50%;
-    top: -26px;
+    top: -36px;
     left: 50%;
     transform: translateX(-50%);
     cursor: grab;
     display: none;
-    z-index: 10;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    align-items: center;
+    justify-content: center;
+    z-index: 25;
+    box-shadow: 0 2px 8px rgba(16, 43, 49, 0.22);
+    touch-action: none;
 }
 
 .rotate-handle::after {
     content: "";
     position: absolute;
-    width: 2px;
-    height: 14px;
-    background: #ea580c;
+    width: 1.5px;
+    height: 13px;
+    background: #086354;
     left: 50%;
-    top: 11px;
+    top: 22px;
     transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.interactive-element.rotate-flip-bottom .rotate-handle {
+    top: auto;
+    bottom: -36px;
+}
+
+.interactive-element.rotate-flip-bottom .rotate-handle::after {
+    top: auto;
+    bottom: 22px;
 }
 
 .interactive-element.selected-active .rotate-handle {
-    display: block;
+    display: flex;
+}
+
+@media (hover: hover) {
+    .rotate-handle:hover {
+        background: #086354;
+        color: #ffffff;
+    }
 }
 
 .delete-badge {
     position: absolute;
-    top: -32px;
+    top: -34px;
     right: -12px;
     background: #dc2626;
     color: #ffffff;
@@ -1124,10 +1207,178 @@ body.cert-designer-page .hc-context {
     font-weight: 700;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
     padding: 0;
+    z-index: 26;
 }
 
 .interactive-element.selected-active .delete-badge {
     display: flex;
+}
+
+/* ── Smart Snapping Guides, Dimension Tooltip & Floating Quick Toolbar ── */
+.cert-snap-guides {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    overflow: hidden;
+    border-radius: 6px;
+}
+
+.cert-snap-line {
+    position: absolute;
+    pointer-events: none;
+}
+
+.cert-snap-line.is-vertical {
+    top: 0;
+    bottom: 0;
+    width: 0;
+    border-left: 1.5px dashed #0ea5e9;
+}
+
+.cert-snap-line.is-horizontal {
+    left: 0;
+    right: 0;
+    height: 0;
+    border-top: 1.5px dashed #0ea5e9;
+}
+
+.cert-snap-line.is-center.is-vertical {
+    border-left: 1.5px solid #ec4899;
+}
+
+.cert-snap-line.is-center.is-horizontal {
+    border-top: 1.5px solid #ec4899;
+}
+
+.cert-snap-tag {
+    position: absolute;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: #ffffff;
+    background: #0ea5e9;
+    white-space: nowrap;
+}
+
+.cert-snap-line.is-center .cert-snap-tag {
+    background: #ec4899;
+}
+
+.cert-snap-line.is-vertical .cert-snap-tag {
+    top: 6px;
+    left: 5px;
+}
+
+.cert-snap-line.is-horizontal .cert-snap-tag {
+    left: 6px;
+    top: 5px;
+}
+
+/* Live Dimension & Angle Tooltip */
+.cert-dim-tooltip {
+    position: absolute;
+    z-index: 46;
+    pointer-events: none;
+    padding: 0.28rem 0.6rem;
+    border-radius: 7px;
+    background: rgba(15, 23, 42, 0.92);
+    color: #ffffff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.3);
+    transform: translate(-50%, 0);
+}
+
+/* Floating Quick Toolbar below Selected Text Box */
+.cert-quick-toolbar {
+    position: absolute;
+    z-index: 44;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.22rem;
+    padding: 0.26rem;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 28px rgba(16, 43, 49, 0.18), 0 2px 6px rgba(16, 43, 49, 0.08);
+    transform: translate(-50%, 0);
+    max-width: calc(100% - 12px);
+}
+
+.cert-qt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 32px;
+    padding: 0.25rem 0.55rem;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--cd-ink);
+    font-size: 0.73rem;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.cert-qt-btn[aria-pressed="true"] {
+    background: var(--cd-brand);
+    border-color: var(--cd-brand);
+    color: #ffffff;
+}
+
+@media (hover: hover) {
+    .cert-qt-btn:not([aria-pressed="true"]):hover {
+        background: var(--cd-brand-soft);
+        color: var(--cd-brand);
+    }
+}
+
+/* Text Resize Mode Grid inside Sidebar Inspector */
+.cd-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+}
+
+.cd-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    min-height: 36px;
+    padding: 0.3rem 0.5rem;
+    border-radius: 8px;
+    border: 1px solid var(--cd-border-strong);
+    background: var(--cd-surface);
+    color: var(--cd-ink);
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cd-mode-btn[aria-pressed="true"] {
+    border-color: var(--cd-brand);
+    background: var(--cd-brand);
+    color: #ffffff;
+}
+
+@media (hover: hover) {
+    .cd-mode-btn:not([aria-pressed="true"]):hover {
+        border-color: var(--cd-brand-line);
+        background: var(--cd-brand-soft);
+        color: var(--cd-brand);
+    }
 }
 
 /* Focus rings */
