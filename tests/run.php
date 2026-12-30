@@ -259,5 +259,43 @@ assert_same(
     'HOME: custom admin dashboard section order is preserved'
 );
 
+// 12. Homepage Stats Hub: shows only latest item inline & opens native dialog with all items
+require_once $rootDir . '/includes/homepage_view.php';
+$mockHomeData = [
+    'user' => null,
+    'total' => 7,
+    'matching' => [],
+    'tracked' => [
+        ['id' => 10, 'title' => 'วิชาล่าสุดหนึ่ง', 'percent' => 80, 'attempt' => ['id' => 1, 'access_token' => 'tok1', 'status' => 'learning']],
+        ['id' => 11, 'title' => 'วิชาเก่าสอง', 'percent' => 40, 'attempt' => ['id' => 2, 'access_token' => 'tok2', 'status' => 'learning']],
+    ],
+    'resume' => null,
+    'certificates' => [
+        // Associatively keyed by course_id (matches uasort output in homepage_load_learning_data)
+        42 => ['id' => 9, 'course_title' => 'เกียรติบัตรใบล่าสุด', 'access_token' => 'ct1', 'status' => 'passed', 'updated_at' => '2026-12-30 10:00:00'],
+        15 => ['id' => 4, 'course_title' => 'เกียรติบัตรใบเก่า', 'access_token' => 'ct2', 'status' => 'passed', 'updated_at' => '2026-12-01 10:00:00'],
+    ],
+    'overall' => 58,
+    'categories' => ['lifelong' => 'การเรียนรู้ตลอดชีวิต', 'self_development' => 'พัฒนาตนเอง'],
+    'categoryCounts' => ['lifelong' => 5, 'self_development' => 2],
+    'statusCounts' => ['not_started' => 0, 'learning' => 6, 'review' => 0, 'passed' => 1],
+    'query' => '',
+    'category' => '',
+    'status' => '',
+    'filters' => false,
+];
+ob_start();
+homepage_render_stats($mockHomeData, ['progress', 'certificates', 'categories'], false);
+$statsHtml = ob_get_clean();
+assert_true(str_contains($statsHtml, 'วิชาล่าสุดหนึ่ง') && !str_contains($statsHtml, 'วิชาเก่าสอง'), 'HOME: stats hub shows only the latest tracked course inline');
+assert_true(str_contains($statsHtml, 'เกียรติบัตรใบล่าสุด') && !str_contains($statsHtml, 'เกียรติบัตรใบเก่า'), 'HOME: stats hub shows only the latest certificate inline (assoc keys)');
+assert_true(str_contains($statsHtml, 'data-hub-open="progress"') && str_contains($statsHtml, 'data-hub-open="certificates"') && str_contains($statsHtml, 'data-hub-open="categories"'), 'HOME: stats hub renders popup triggers for all embedded sections');
+
+ob_start();
+homepage_render_hub_dialog($mockHomeData, ['progress', 'certificates', 'categories'], ['welcome', 'resume', 'stats', 'library', 'progress', 'certificates', 'categories'], false);
+$dialogHtml = ob_get_clean();
+assert_true(str_contains($dialogHtml, '<dialog id="nh-hub-dialog"') && str_contains($dialogHtml, 'closedby="any"'), 'HOME: hub popup uses native <dialog closedby="any">');
+assert_true(str_contains($dialogHtml, 'วิชาเก่าสอง') && str_contains($dialogHtml, 'เกียรติบัตรใบเก่า'), 'HOME: hub popup contains all items for full viewing');
+
 echo "\nSummary: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

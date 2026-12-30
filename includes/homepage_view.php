@@ -469,7 +469,7 @@ function homepage_render_resume(array $data, array $enabled, bool $preview): voi
     <?php
 }
 
-function homepage_render_stats(array $data): void
+function homepage_render_stats(array $data, array $embeddedSections = [], bool $preview = false): void
 {
     $counts = $data['statusCounts'];
     $stats = [
@@ -477,8 +477,20 @@ function homepage_render_stats(array $data): void
         ['กำลังเรียน', $counts['learning'] + $counts['review'], 'activity'],
         ['ผ่านแล้ว', $counts['passed'], 'check'],
     ];
+    $hasProgress = in_array('progress', $embeddedSections, true);
+    $hasCategories = in_array('categories', $embeddedSections, true);
+    $hasCertificates = in_array('certificates', $embeddedSections, true);
+    $hasHub = $hasProgress || $hasCategories || $hasCertificates;
+    $latestProgress = $hasProgress && !empty($data['tracked']) ? $data['tracked'][0] : null;
+    $latestCertificate = $hasCertificates && !empty($data['certificates']) ? array_values($data['certificates'])[0] : null;
+    $certificateQuery = ['from' => 'certificates'] + homepage_certificate_filters($data);
     ?>
-    <?php homepage_section_heading('สถิติการเรียน', 'activity'); ?>
+    <div class="nh-section-heading flex flex-wrap items-center justify-between gap-2">
+        <?php homepage_section_heading('สถิติการเรียน', 'activity'); ?>
+        <?php if ($hasProgress): ?>
+            <span class="nh-count">ความคืบหน้า <?= (int) $data['overall'] ?>%</span>
+        <?php endif; ?>
+    </div>
     <dl class="nh-stats-list">
         <?php foreach ($stats as [$label, $count, $icon]): ?>
             <div>
@@ -487,6 +499,124 @@ function homepage_render_stats(array $data): void
             </div>
         <?php endforeach; ?>
     </dl>
+    <?php if ($hasHub): ?>
+        <div class="nh-stats-hub">
+            <?php if ($hasProgress): ?>
+                <div id="learning-progress" class="nh-stats-latest" data-homepage-section="progress">
+                    <span class="nh-stats-latest-icon is-progress" aria-hidden="true"><?= homepage_icon('chart') ?></span>
+                    <div class="nh-stats-latest-copy">
+                        <span class="nh-stats-latest-kicker">ความคืบหน้าล่าสุด</span>
+                        <?php if ($latestProgress): ?>
+                            <?php if ($preview): ?>
+                                <strong title="<?= e($latestProgress['title']) ?>"><?= e($latestProgress['title']) ?></strong>
+                            <?php else: ?>
+                                <a href="<?= e(homepage_attempt_url($latestProgress['attempt'])) ?>" title="<?= e($latestProgress['title']) ?>"><?= e($latestProgress['title']) ?></a>
+                            <?php endif; ?>
+                        <?php else: ?>
+                            <span class="nh-stats-latest-empty">ความคืบหน้าเฉลี่ย <?= (int) $data['overall'] ?>%</span>
+                        <?php endif; ?>
+                    </div>
+                    <?php if ($latestProgress): ?>
+                        <span class="nh-stats-latest-pct"><?= (int) $latestProgress['percent'] ?>%</span>
+                    <?php endif; ?>
+                    <button type="button" class="nh-hub-pill" data-hub-open="progress" <?= $preview ? 'disabled' : '' ?>>
+                        <span>ทั้งหมด<?= count($data['tracked']) ? ' (' . count($data['tracked']) . ')' : '' ?></span>
+                        <?= homepage_icon('chevron') ?>
+                    </button>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($hasCertificates): ?>
+                <div id="learning-certificates" class="nh-stats-latest" data-homepage-section="certificates">
+                    <span class="nh-stats-latest-icon is-cert" aria-hidden="true"><?= homepage_icon('award') ?></span>
+                    <div class="nh-stats-latest-copy">
+                        <span class="nh-stats-latest-kicker">เกียรติบัตรล่าสุด<?= count($data['certificates']) ? ' · ' . count($data['certificates']) . ' ใบ' : '' ?></span>
+                        <?php if ($latestCertificate): ?>
+                            <strong title="<?= e($latestCertificate['course_title']) ?>"><?= e($latestCertificate['course_title']) ?></strong>
+                        <?php else: ?>
+                            <span class="nh-stats-latest-empty">จะแสดงเมื่อผ่านเกณฑ์หลักสูตร</span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="nh-stats-latest-actions">
+                        <?php if ($latestCertificate): ?>
+                            <?php homepage_action('เปิดดู', attempt_url(app_base_url() . '/certificate.php', $latestCertificate, $certificateQuery), 'outline', $preview); ?>
+                        <?php endif; ?>
+                        <button type="button" class="nh-hub-pill" data-hub-open="certificates" <?= $preview ? 'disabled' : '' ?>>
+                            <span>ทั้งหมด<?= count($data['certificates']) ? ' (' . count($data['certificates']) . ')' : '' ?></span>
+                            <?= homepage_icon('chevron') ?>
+                        </button>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($hasCategories): ?>
+                <div id="learning-categories" class="nh-stats-latest" data-homepage-section="categories">
+                    <span class="nh-stats-latest-icon is-cat" aria-hidden="true"><?= homepage_icon('grid') ?></span>
+                    <div class="nh-stats-latest-copy">
+                        <span class="nh-stats-latest-kicker">หมวดหมู่การเรียนรู้</span>
+                        <strong><?= count($data['categories']) ?> หมวด · <?= (int) $data['total'] ?> หลักสูตร</strong>
+                    </div>
+                    <button type="button" class="nh-hub-pill" data-hub-open="categories" <?= $preview ? 'disabled' : '' ?>>
+                        <span>เลือกหมวด</span>
+                        <?= homepage_icon('chevron') ?>
+                    </button>
+                </div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+    <?php
+}
+
+function homepage_render_hub_dialog(array $data, array $embeddedSections, array $enabled, bool $preview): void
+{
+    if (!$embeddedSections || $preview) {
+        return;
+    }
+    $tabLabels = [
+        'progress' => ['ความคืบหน้า', 'chart', $data['overall'] . '%'],
+        'certificates' => ['เกียรติบัตร', 'award', count($data['certificates']) . ' ใบ'],
+        'categories' => ['หมวดหมู่', 'grid', count($data['categories']) . ' หมวด'],
+    ];
+    $firstTab = $embeddedSections[0];
+    ?>
+    <dialog id="nh-hub-dialog" class="nh-hub-dialog" closedby="any" aria-labelledby="nh-hub-dialog-title">
+        <div class="nh-hub-sheet">
+            <span class="nh-hub-grabber" aria-hidden="true"></span>
+            <header class="nh-hub-dialog-header">
+                <h2 id="nh-hub-dialog-title">ภาพรวมการเรียนของคุณ</h2>
+                <form method="dialog">
+                    <button type="submit" class="nh-hub-close" aria-label="ปิดหน้าต่าง" autofocus>
+                        <svg class="nh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </form>
+            </header>
+
+            <?php if (count($embeddedSections) > 1): ?>
+                <div class="nh-hub-tabs" role="tablist" aria-label="เลือกดูรายละเอียด">
+                    <?php foreach ($embeddedSections as $tabId): ?>
+                        <?php [$label, $icon, $meta] = $tabLabels[$tabId]; ?>
+                        <button type="button" role="tab" id="nh-hub-tab-<?= e($tabId) ?>" class="nh-hub-tab" data-hub-tab="<?= e($tabId) ?>" aria-selected="<?= $tabId === $firstTab ? 'true' : 'false' ?>">
+                            <?= homepage_icon($icon) ?>
+                            <span><?= e($label) ?></span>
+                            <small><?= e($meta) ?></small>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
+            <div class="nh-hub-dialog-body">
+                <?php foreach ($embeddedSections as $tabId): ?>
+                    <div id="nh-hub-panel-<?= e($tabId) ?>" class="nh-hub-panel" role="tabpanel" aria-labelledby="nh-hub-tab-<?= e($tabId) ?>"<?= $tabId === $firstTab ? '' : ' hidden' ?>>
+                        <?php match ($tabId) {
+                            'progress' => homepage_render_progress($data, false),
+                            'certificates' => homepage_render_certificates($data, false),
+                            'categories' => homepage_render_categories($data, $enabled, false),
+                        }; ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </dialog>
     <?php
 }
 
@@ -728,13 +858,18 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                 <?php endif; ?>
                 <?php if (!$enabled): ?><p class="nh-empty">ยังไม่มีส่วนที่เปิดแสดงในหน้าเรียน</p><?php endif; ?>
                 <?php
-                $renderHomepageSection = static function (string $section) use ($data, $enabled, $preview): void {
+                $embedCandidates = ['progress', 'certificates', 'categories'];
+                $embedIntoStats = $settings['template'] === 'dashboard' && in_array('stats', $enabled, true);
+                $embeddedSections = $embedIntoStats
+                    ? array_values(array_intersect($embedCandidates, $enabled))
+                    : [];
+                $renderHomepageSection = static function (string $section) use ($data, $enabled, $preview, $embeddedSections): void {
                     ?>
-                    <section id="<?= e(homepage_section_anchor($section)) ?>" class="nh-section nh-section-<?= e($section) ?>" data-homepage-section="<?= e($section) ?>">
+                    <section id="<?= e(homepage_section_anchor($section)) ?>" class="nh-section nh-section-<?= e($section) ?><?= ($section === 'stats' && $embeddedSections) ? ' nh-stats-has-hub' : '' ?>" data-homepage-section="<?= e($section) ?>">
                         <?php match ($section) {
                             'welcome' => homepage_render_welcome($data, $enabled, $preview),
                             'resume' => homepage_render_resume($data, $enabled, $preview),
-                            'stats' => homepage_render_stats($data),
+                            'stats' => homepage_render_stats($data, $embeddedSections, $preview),
                             'progress' => homepage_render_progress($data, $preview),
                             'library' => homepage_render_library($data, $preview),
                             'certificates' => homepage_render_certificates($data, $preview),
@@ -744,13 +879,16 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                     <?php
                 };
                 $stripMembers = ['progress', 'categories', 'certificates'];
-                $supportsOverviewStrip = in_array($settings['template'], ['dashboard', 'featured', 'quick'], true);
-                $sectionCount = count($enabled);
+                $supportsOverviewStrip = !$embedIntoStats && in_array($settings['template'], ['featured', 'quick'], true);
+                $visibleSections = $embedIntoStats
+                    ? array_values(array_diff($enabled, $embeddedSections))
+                    : $enabled;
+                $sectionCount = count($visibleSections);
                 for ($idx = 0; $idx < $sectionCount; $idx++):
-                    if ($supportsOverviewStrip && in_array($enabled[$idx], $stripMembers, true)) {
+                    if ($supportsOverviewStrip && in_array($visibleSections[$idx], $stripMembers, true)) {
                         $group = [];
-                        while ($idx < $sectionCount && in_array($enabled[$idx], $stripMembers, true)) {
-                            $group[] = $enabled[$idx];
+                        while ($idx < $sectionCount && in_array($visibleSections[$idx], $stripMembers, true)) {
+                            $group[] = $visibleSections[$idx];
                             $idx++;
                         }
                         $idx--;
@@ -767,11 +905,12 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                         $renderHomepageSection($group[0]);
                         continue;
                     }
-                    $renderHomepageSection($enabled[$idx]);
+                    $renderHomepageSection($visibleSections[$idx]);
                 endfor;
                 ?>
             </main>
         </div>
+        <?php homepage_render_hub_dialog($data, $embeddedSections, $enabled, $preview); ?>
         <?php homepage_render_nav($mobileNavItems, 'bottom'); ?>
         <?php if (!$preview): ?>
             <?php render_help_tour(false); ?>
