@@ -4,12 +4,20 @@
     const preview = document.getElementById('certificate-preview');
     const positionsInput = document.getElementById('positions');
     const settingsForm = document.getElementById('settings-form');
+    const copyLayoutForm = document.getElementById('copy-layout-form');
     const canvasContainer = document.getElementById('canvas-container');
     const canvasStage = document.getElementById('canvas-scale-stage');
     const canvasWrapper = document.getElementById('canvas-scale-wrapper');
     const undoBtn = document.getElementById('btn-undo-cert');
     const deleteBtn = document.getElementById('btn-delete-elem');
+    const lockBgBtn = document.getElementById('btn-lock-bg');
     const courseSelect = document.getElementById('course_id');
+    const dirtyBadge = document.getElementById('cert-dirty-badge');
+    const zoomLabel = document.getElementById('cert-zoom-label');
+    const liveStatus = document.getElementById('cert-live-status');
+    const layerChipsContainer = document.getElementById('cert-layer-chips');
+    const selectedNameBadge = document.getElementById('inspector-selected-name');
+    const fitBgBtn = document.getElementById('btn-fit-background');
     const configEl = document.getElementById('cert-designer-config');
     if (!preview || !positionsInput)
         return;
@@ -36,6 +44,18 @@
     const MAX_IMAGE_HEIGHT = 1500;
     const MAX_UNDO = 40;
     const SYNC_FIELD_IDS = ['title_text', 'body_text', 'signature_name', 'issuer_name'];
+    const BUILTIN_LABELS = {
+        background: 'พื้นหลัง',
+        logo: 'ตราสัญลักษณ์',
+        title: 'หัวข้อ',
+        name: 'ชื่อผู้รับ',
+        body: 'คำรับรอง',
+        course: 'ชื่อหลักสูตร',
+        signature_image: 'รูปลายเซ็น',
+        signature: 'ผู้ลงนาม',
+        issuer: 'หน่วยงาน',
+        code: 'รหัส/วันที่',
+    };
     let positions = (() => {
         try {
             return JSON.parse(positionsInput.value || '{}');
@@ -46,7 +66,31 @@
     })();
     let canvasScale = 1;
     let isDirty = false;
+    let isBackgroundLocked = false;
+    let isSubmitting = false;
     const undoStack = [];
+    const announce = (message) => {
+        if (!liveStatus)
+            return;
+        liveStatus.textContent = '';
+        window.requestAnimationFrame(() => {
+            liveStatus.textContent = message;
+        });
+    };
+    const round2 = (value) => Math.round(value * 100) / 100;
+    const clampPercent = (value) => Math.max(0, Math.min(100, value));
+    const getElementLabel = (elem) => {
+        const id = elem.dataset.id ?? '';
+        if (BUILTIN_LABELS[id])
+            return BUILTIN_LABELS[id];
+        if (id.startsWith('custom_text_')) {
+            const raw = (elem.querySelector('.editable-content')?.innerText ?? '').trim();
+            return raw ? `ข้อความ: ${raw.slice(0, 12)}${raw.length > 12 ? '…' : ''}` : 'ข้อความเพิ่มเติม';
+        }
+        if (id.startsWith('custom_image_'))
+            return 'รูปภาพเพิ่มเติม';
+        return id || 'องค์ประกอบ';
+    };
     const renderBodyTemplatePreview = (template) => {
         return template
             .replace(/\{\{name\}\}/g, config.sampleName)
@@ -64,6 +108,117 @@
         });
         return result;
     };
+    // ── Studio Tabs (ARIA + keyboard fallback) ─────────────────────────
+    const tablist = document.querySelector('.cert-tablist[role="tablist"]');
+    const tabs = Array.from(document.querySelectorAll('.cert-tab[role="tab"]'));
+    const supportsFocusGroup = 'focusGroup' in HTMLElement.prototype;
+    const activateTab = (targetTabId, shouldFocus = false) => {
+        const targetTab = tabs.find((tab) => tab.id === targetTabId || tab.dataset.tabTarget === targetTabId);
+        if (!targetTab)
+            return;
+        tabs.forEach((tab) => {
+            const isActive = tab === targetTab;
+            tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            tab.toggleAttribute('focusgroupstart', isActive);
+            if (!supportsFocusGroup) {
+                tab.tabIndex = isActive ? 0 : -1;
+            }
+            const panelId = tab.dataset.tabTarget;
+            if (panelId) {
+                const panel = document.getElementById(panelId);
+                if (panel)
+                    panel.hidden = !isActive;
+            }
+        });
+        if (shouldFocus)
+            targetTab.focus();
+    };
+    tabs.forEach((tab, index) => {
+        if (!supportsFocusGroup) {
+            tab.tabIndex = index === 0 ? 0 : -1;
+        }
+        tab.addEventListener('click', () => {
+            activateTab(tab.id);
+        });
+    });
+    if (tablist && !supportsFocusGroup) {
+        tablist.addEventListener('keydown', (event) => {
+            const currentIndex = tabs.findIndex((t) => t === document.activeElement);
+            if (currentIndex === -1)
+                return;
+            let nextIndex = -1;
+            if (event.key === 'ArrowRight')
+                nextIndex = (currentIndex + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft')
+                nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'Home')
+                nextIndex = 0;
+            else if (event.key === 'End')
+                nextIndex = tabs.length - 1;
+            if (nextIndex !== -1) {
+                event.preventDefault();
+                activateTab(tabs[nextIndex].id, true);
+            }
+        });
+    }
+    // ── Canvas Toolbar roving-tabindex fallback when focusgroup unsupported ──
+    const canvasToolbar = document.querySelector('.cert-canvas-toolbar[role="toolbar"]');
+    if (canvasToolbar && !supportsFocusGroup) {
+        const toolbarItems = Array.from(canvasToolbar.querySelectorAll('button'));
+        toolbarItems.forEach((btn, idx) => {
+            btn.tabIndex = idx === 0 ? 0 : -1;
+        });
+        canvasToolbar.addEventListener('focusin', (event) => {
+            const target = event.target;
+            if (target instanceof HTMLButtonElement && toolbarItems.includes(target)) {
+                toolbarItems.forEach((b) => {
+                    b.tabIndex = b === target ? 0 : -1;
+                });
+            }
+        });
+        canvasToolbar.addEventListener('keydown', (event) => {
+            const currentIndex = toolbarItems.findIndex((b) => b === document.activeElement);
+            if (currentIndex === -1)
+                return;
+            let nextIndex = -1;
+            if (event.key === 'ArrowRight')
+                nextIndex = (currentIndex + 1) % toolbarItems.length;
+            else if (event.key === 'ArrowLeft')
+                nextIndex = (currentIndex - 1 + toolbarItems.length) % toolbarItems.length;
+            else if (event.key === 'Home')
+                nextIndex = 0;
+            else if (event.key === 'End')
+                nextIndex = toolbarItems.length - 1;
+            if (nextIndex !== -1) {
+                event.preventDefault();
+                toolbarItems[nextIndex].focus();
+            }
+        });
+    }
+    // ── Sticky Offsets Sync (prevents overlap at any viewport width) ───
+    const studioRoot = document.querySelector('.cert-studio');
+    const shellHeader = document.querySelector('.admin-shell-header');
+    const studioTopbar = document.querySelector('.cert-studio-topbar');
+    const syncStudioStickyOffsets = () => {
+        if (!studioRoot)
+            return;
+        const shellH = shellHeader ? Math.round(shellHeader.getBoundingClientRect().height) : 65;
+        const topbarH = studioTopbar ? Math.round(studioTopbar.getBoundingClientRect().height) : 58;
+        studioRoot.style.setProperty('--cd-shell-h', `${shellH}px`);
+        studioRoot.style.setProperty('--cd-topbar-h', `${topbarH}px`);
+    };
+    syncStudioStickyOffsets();
+    if (typeof ResizeObserver !== 'undefined') {
+        const offsetObserver = new ResizeObserver(syncStudioStickyOffsets);
+        if (shellHeader)
+            offsetObserver.observe(shellHeader);
+        if (studioTopbar)
+            offsetObserver.observe(studioTopbar);
+    }
+    else {
+        window.addEventListener('resize', syncStudioStickyOffsets);
+    }
+    // ── Viewport Scaling ───────────────────────────────────────────────
     const fitCanvasViewport = () => {
         if (!canvasContainer || !canvasStage || !canvasWrapper)
             return;
@@ -74,6 +229,9 @@
         canvasWrapper.style.transform = `scale(${canvasScale})`;
         canvasStage.style.width = `${Math.round(CANVAS_WIDTH * canvasScale)}px`;
         canvasStage.style.height = `${Math.round(CANVAS_HEIGHT * canvasScale)}px`;
+        if (zoomLabel) {
+            zoomLabel.textContent = `${Math.round(canvasScale * 100)}%`;
+        }
     };
     fitCanvasViewport();
     if (canvasContainer && typeof ResizeObserver !== 'undefined') {
@@ -82,9 +240,36 @@
     else {
         window.addEventListener('resize', fitCanvasViewport);
     }
+    // ── Dirty State & Save UI ──────────────────────────────────────────
+    const saveButtons = Array.from(document.querySelectorAll('[data-cert-save-btn]'));
+    const syncDirtyIndicators = () => {
+        if (dirtyBadge) {
+            dirtyBadge.textContent = isDirty ? 'ยังไม่บันทึก' : 'บันทึกแล้ว';
+            dirtyBadge.classList.toggle('is-dirty', isDirty);
+        }
+        saveButtons.forEach((btn) => {
+            btn.classList.toggle('has-unsaved', isDirty);
+        });
+    };
+    const markDirty = () => {
+        if (!isDirty) {
+            isDirty = true;
+            syncDirtyIndicators();
+        }
+    };
     const syncUndoButton = () => {
-        if (undoBtn)
-            undoBtn.disabled = undoStack.length === 0;
+        if (undoBtn) {
+            undoBtn.setAttribute('aria-disabled', undoStack.length === 0 ? 'true' : 'false');
+        }
+    };
+    const syncDeleteButton = (elem) => {
+        if (!deleteBtn)
+            return;
+        const canDelete = Boolean(elem && (elem.dataset.id ?? '').startsWith('custom_'));
+        deleteBtn.setAttribute('aria-disabled', canDelete ? 'false' : 'true');
+        deleteBtn.title = canDelete
+            ? 'ลบองค์ประกอบเพิ่มเติมที่เลือก'
+            : 'เลือกข้อความหรือรูปภาพที่เพิ่มเข้ามาใหม่เพื่อลบ';
     };
     const pushUndoSnapshot = () => {
         const snapshot = JSON.stringify({
@@ -98,17 +283,41 @@
             undoStack.shift();
         syncUndoButton();
     };
-    const markDirty = () => {
-        isDirty = true;
-    };
-    settingsForm?.addEventListener('submit', () => {
-        isDirty = false;
-    });
-    settingsForm?.addEventListener('input', (event) => {
-        const target = event.target;
-        if (target && target.id !== 'course_id' && target.id !== 'layout_source_course_id') {
-            markDirty();
+    settingsForm?.addEventListener('submit', (event) => {
+        if (isSubmitting) {
+            event.preventDefault();
+            return;
         }
+        positionsInput.value = JSON.stringify(positions);
+        isDirty = false;
+        isSubmitting = true;
+        syncDirtyIndicators();
+        saveButtons.forEach((btn) => {
+            btn.disabled = true;
+            const label = btn.querySelector('span');
+            if (label)
+                label.textContent = 'กำลังบันทึก...';
+        });
+    });
+    settingsForm?.addEventListener('input', () => {
+        markDirty();
+    });
+    settingsForm?.addEventListener('change', () => {
+        markDirty();
+    });
+    copyLayoutForm?.addEventListener('submit', (event) => {
+        const select = document.getElementById('layout_source_course_id');
+        if (!select || !select.value) {
+            event.preventDefault();
+            window.alert('กรุณาเลือกหลักสูตรต้นแบบก่อน');
+            select?.focus();
+            return;
+        }
+        if (!window.confirm('นำตำแหน่งจากหลักสูตรต้นแบบมาใช้แทนตำแหน่งปัจจุบันหรือไม่?')) {
+            event.preventDefault();
+            return;
+        }
+        isDirty = false;
     });
     window.addEventListener('beforeunload', (event) => {
         if (!isDirty)
@@ -181,6 +390,39 @@
         del.textContent = '×';
         elem.appendChild(del);
     };
+    // ── Quick Layer Selector Chips ─────────────────────────────────────
+    const renderLayerChips = () => {
+        if (!layerChipsContainer)
+            return;
+        const elements = Array.from(preview.querySelectorAll('.interactive-element'));
+        layerChipsContainer.innerHTML = '';
+        elements.forEach((elem) => {
+            if (elem.style.display === 'none')
+                return;
+            const id = elem.dataset.id ?? '';
+            if (!id)
+                return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cd-layer-chip';
+            btn.dataset.layerId = id;
+            btn.setAttribute('aria-pressed', selectedElement === elem ? 'true' : 'false');
+            btn.textContent = getElementLabel(elem);
+            btn.addEventListener('click', () => {
+                selectElement(elem, false);
+                announce(`เลือก${getElementLabel(elem)}แล้ว`);
+            });
+            layerChipsContainer.appendChild(btn);
+        });
+    };
+    const syncLayerChipSelection = () => {
+        if (!layerChipsContainer)
+            return;
+        const activeId = selectedElement?.dataset.id ?? '';
+        layerChipsContainer.querySelectorAll('[data-layer-id]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.layerId === activeId ? 'true' : 'false');
+        });
+    };
     const createCustomDomElement = (id, st) => {
         if (id.startsWith('custom_text_')) {
             const elem = document.createElement('div');
@@ -238,28 +480,72 @@
         document.querySelectorAll('.align-btn').forEach((btn) => {
             const isMatch = btn.dataset.align === align;
             btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
-            if (isMatch) {
-                btn.classList.remove('bg-slate-700');
-                btn.classList.add('bg-teal-600', 'border-teal-500');
-            }
-            else {
-                btn.classList.remove('bg-teal-600', 'border-teal-500');
-                btn.classList.add('bg-slate-700');
-            }
         });
+    };
+    const syncSizeUi = (val) => {
+        const rounded = Math.round(val);
+        const elemSize = document.getElementById('elem-size');
+        const elemSizeNum = document.getElementById('elem-size-num');
+        const elemSizeVal = document.getElementById('elem-size-val');
+        if (elemSize)
+            elemSize.value = String(rounded);
+        if (elemSizeNum && document.activeElement !== elemSizeNum)
+            elemSizeNum.value = String(rounded);
+        if (elemSizeVal)
+            elemSizeVal.textContent = `${rounded}px`;
+    };
+    const syncBgHeightUi = (val) => {
+        const rounded = Math.round(val);
+        const bgH = document.getElementById('elem-background-height');
+        const bgHNum = document.getElementById('elem-background-height-num');
+        const bgHVal = document.getElementById('elem-background-height-val');
+        if (bgH)
+            bgH.value = String(rounded);
+        if (bgHNum && document.activeElement !== bgHNum)
+            bgHNum.value = String(rounded);
+        if (bgHVal)
+            bgHVal.textContent = `${rounded}px`;
+    };
+    const syncRotateUi = (deg) => {
+        const normalized = Math.round(deg);
+        const rotRange = document.getElementById('elem-rotate');
+        const rotNum = document.getElementById('elem-rotate-num');
+        const rotVal = document.getElementById('elem-rotate-val');
+        if (rotRange)
+            rotRange.value = String(((normalized % 360) + 360) % 360);
+        if (rotNum && document.activeElement !== rotNum)
+            rotNum.value = String(normalized);
+        if (rotVal)
+            rotVal.textContent = `${normalized}°`;
+    };
+    const syncPositionInputs = (x, y) => {
+        const elemXInput = document.getElementById('elem-x');
+        const elemYInput = document.getElementById('elem-y');
+        if (elemXInput && document.activeElement !== elemXInput)
+            elemXInput.value = String(round2(x));
+        if (elemYInput && document.activeElement !== elemYInput)
+            elemYInput.value = String(round2(y));
     };
     const hideInspector = () => {
         document.getElementById('inspector-empty')?.classList.remove('hidden');
         document.getElementById('inspector-controls')?.classList.add('hidden');
+        if (selectedNameBadge) {
+            selectedNameBadge.hidden = true;
+            selectedNameBadge.textContent = '';
+        }
     };
     const showInspector = (elem) => {
         const id = elem.dataset.id ?? '';
         const state = positions[id] ?? { x: 50, y: 50, rotate: 0 };
         document.getElementById('inspector-empty')?.classList.add('hidden');
         document.getElementById('inspector-controls')?.classList.remove('hidden');
+        if (selectedNameBadge) {
+            selectedNameBadge.textContent = getElementLabel(elem);
+            selectedNameBadge.hidden = false;
+        }
         const elemText = document.getElementById('elem-text');
         const elemSize = document.getElementById('elem-size');
-        const elemSizeVal = document.getElementById('elem-size-val');
+        const elemSizeNum = document.getElementById('elem-size-num');
         const elemColor = document.getElementById('elem-color');
         const elemColorHex = document.getElementById('elem-color-hex');
         const elemFont = document.getElementById('elem-font');
@@ -267,6 +553,7 @@
         const sizeLabel = document.getElementById('size-label');
         if (isTextElement(elem)) {
             document.getElementById('control-background-height-group')?.classList.add('hidden');
+            fitBgBtn?.classList.add('hidden');
             document.getElementById('control-text-group')?.classList.remove('hidden');
             document.getElementById('control-color-group')?.classList.remove('hidden');
             document.getElementById('control-font-group')?.classList.remove('hidden');
@@ -277,7 +564,6 @@
             const editableTextSpan = elem.querySelector('.editable-content') ?? elem.querySelector('span');
             if (elemText) {
                 if (id === 'body') {
-                    // Always expose raw template with {{name}}/{{course}} in Inspector (ADM-001).
                     const bodyField = getFieldInput('body_text');
                     elemText.value = bodyField ? bodyField.value : (editableTextSpan?.dataset.templateText ?? editableTextSpan?.innerText.trim() ?? '');
                 }
@@ -286,13 +572,16 @@
                 }
             }
             const currentFS = parseFloat(window.getComputedStyle(elem).fontSize) || 16;
+            const fsVal = state.fontSize ?? Math.round(currentFS);
             if (elemSize) {
                 elemSize.min = '8';
-                elemSize.max = '100';
-                elemSize.value = String(state.fontSize ?? currentFS);
+                elemSize.max = '120';
             }
-            if (elemSizeVal)
-                elemSizeVal.textContent = `${state.fontSize ?? Math.round(currentFS)}px`;
+            if (elemSizeNum) {
+                elemSizeNum.min = '8';
+                elemSizeNum.max = '160';
+            }
+            syncSizeUi(fsVal);
             const rgbColor = window.getComputedStyle(elem).color;
             const hexColor = rgbToHex(rgbColor) ?? '#475569';
             if (elemColor)
@@ -319,64 +608,56 @@
             if (elemSize) {
                 elemSize.min = '10';
                 elemSize.max = String(MAX_IMAGE_WIDTH);
-                elemSize.value = String(state.w ?? currentW);
             }
-            if (elemSizeVal)
-                elemSizeVal.textContent = `${state.w ?? currentW}px`;
+            if (elemSizeNum) {
+                elemSizeNum.min = '10';
+                elemSizeNum.max = String(MAX_IMAGE_WIDTH);
+            }
+            syncSizeUi(state.w ?? currentW);
             const backgroundHeightGroup = document.getElementById('control-background-height-group');
             const bgHeightInput = document.getElementById('elem-background-height');
-            const bgHeightVal = document.getElementById('elem-background-height-val');
             if (id === 'background') {
                 const currentH = elem.offsetHeight;
                 backgroundHeightGroup?.classList.remove('hidden');
-                if (bgHeightInput) {
+                fitBgBtn?.classList.remove('hidden');
+                if (bgHeightInput)
                     bgHeightInput.max = String(MAX_IMAGE_HEIGHT);
-                    bgHeightInput.value = String(state.h ?? currentH);
-                }
-                if (bgHeightVal)
-                    bgHeightVal.textContent = `${state.h ?? currentH}px`;
+                syncBgHeightUi(state.h ?? currentH);
             }
             else {
                 backgroundHeightGroup?.classList.add('hidden');
+                fitBgBtn?.classList.add('hidden');
             }
         }
-        const elemRotate = document.getElementById('elem-rotate');
-        const elemRotateVal = document.getElementById('elem-rotate-val');
-        if (elemRotate)
-            elemRotate.value = String(state.rotate ?? 0);
-        if (elemRotateVal)
-            elemRotateVal.textContent = `${state.rotate ?? 0}°`;
-        const elemXInput = document.getElementById('elem-x');
-        const elemYInput = document.getElementById('elem-y');
-        if (elemXInput)
-            elemXInput.value = String(typeof state.x === 'number' ? state.x : (parseFloat(elem.style.left) || 50));
-        if (elemYInput)
-            elemYInput.value = String(typeof state.y === 'number' ? state.y : (parseFloat(elem.style.top) || 50));
+        syncRotateUi(state.rotate ?? 0);
+        const curX = typeof state.x === 'number' ? state.x : (parseFloat(elem.style.left) || 50);
+        const curY = typeof state.y === 'number' ? state.y : (parseFloat(elem.style.top) || 50);
+        syncPositionInputs(curX, curY);
     };
-    const selectElement = (elem) => {
+    const selectElement = (elem, switchToInspector = true) => {
         if (selectedElement) {
             selectedElement.classList.remove('selected-active', 'is-editing-text');
         }
         selectedElement = elem;
         if (elem) {
             elem.classList.add('selected-active');
-            deleteBtn?.removeAttribute('disabled');
+            if (switchToInspector)
+                activateTab('tab-inspector');
             showInspector(elem);
         }
         else {
-            deleteBtn?.setAttribute('disabled', 'true');
             hideInspector();
         }
+        syncDeleteButton(elem);
+        syncLayerChipSelection();
     };
     const applyPositionsToDom = (fields) => {
-        // 1. Remove any custom_* elements that no longer exist in the restored snapshot (ADM-008)
         preview.querySelectorAll('[data-id^="custom_"]').forEach((elem) => {
             const id = elem.dataset.id ?? '';
             if (id && !Object.prototype.hasOwnProperty.call(positions, id)) {
                 elem.remove();
             }
         });
-        // 2. Restore sidebar text inputs when snapshot includes them
         if (fields) {
             SYNC_FIELD_IDS.forEach((fid) => {
                 const input = getFieldInput(fid);
@@ -385,7 +666,6 @@
                 }
             });
         }
-        // 3. Re-create missing custom_* elements & apply styles/text to all elements
         Object.entries(positions).forEach(([id, st]) => {
             if (!st || typeof st !== 'object')
                 return;
@@ -427,7 +707,6 @@
                 }
             }
         });
-        // Also ensure core synced elements reflect restored sidebar values
         if (fields) {
             ['title', 'signature', 'issuer'].forEach((dataId) => {
                 const fieldMap = {
@@ -444,11 +723,14 @@
                 }
             });
         }
+        renderLayerChips();
         if (selectedElement && preview.contains(selectedElement)) {
             showInspector(selectedElement);
+            syncDeleteButton(selectedElement);
+            syncLayerChipSelection();
         }
         else {
-            selectElement(null);
+            selectElement(null, false);
         }
     };
     win.undoCertificateChange = () => {
@@ -463,13 +745,28 @@
             positionsInput.value = JSON.stringify(positions);
             applyPositionsToDom(parsed.fields);
             syncUndoButton();
+            announce('เลิกทำการแก้ไขล่าสุดแล้ว');
         }
         catch {
             // ignore malformed snapshot
         }
     };
+    // Global keyboard shortcuts: Ctrl+Z (Undo) & Ctrl+S / Cmd+S (Save)
     document.addEventListener('keydown', (event) => {
-        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+        const mod = event.metaKey || event.ctrlKey;
+        if (mod && !event.shiftKey && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            if (settingsForm && !isSubmitting) {
+                if (typeof settingsForm.requestSubmit === 'function') {
+                    settingsForm.requestSubmit();
+                }
+                else {
+                    settingsForm.submit();
+                }
+            }
+            return;
+        }
+        if (mod && !event.shiftKey && event.key.toLowerCase() === 'z') {
             const active = document.activeElement;
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable))
                 return;
@@ -482,8 +779,8 @@
     const setElementPositionState = (id, x, y, w = null, h = null, fontSize = null, rotate = null, extraProps = {}) => {
         if (!positions[id])
             positions[id] = { x: 50, y: 50 };
-        positions[id].x = Math.round(x * 100) / 100;
-        positions[id].y = Math.round(y * 100) / 100;
+        positions[id].x = round2(clampPercent(x));
+        positions[id].y = round2(clampPercent(y));
         if (w !== null)
             positions[id].w = Math.round(w);
         if (h !== null)
@@ -505,7 +802,7 @@
         return width > 0 && height > 0 ? width / height : 1;
     };
     const resizeImageElement = (elem, width, aspectRatio = null) => {
-        const safeWidth = Math.max(10, Math.min(MAX_IMAGE_WIDTH, width));
+        const safeWidth = Math.max(10, Math.min(MAX_IMAGE_WIDTH, Math.round(width)));
         const ratio = aspectRatio || getImageAspectRatio(elem);
         const safeHeight = Math.max(10, Math.round(safeWidth / (ratio || 1)));
         elem.style.width = `${safeWidth}px`;
@@ -513,14 +810,86 @@
         return { width: safeWidth, height: safeHeight };
     };
     const resizeBackgroundElement = (elem, width, height) => {
-        const safeWidth = Math.max(10, Math.min(MAX_IMAGE_WIDTH, width));
-        const safeHeight = Math.max(10, Math.min(MAX_IMAGE_HEIGHT, height));
+        const safeWidth = Math.max(10, Math.min(MAX_IMAGE_WIDTH, Math.round(width)));
+        const safeHeight = Math.max(10, Math.min(MAX_IMAGE_HEIGHT, Math.round(height)));
         elem.style.width = `${safeWidth}px`;
         elem.style.height = `${safeHeight}px`;
         return { width: safeWidth, height: safeHeight };
     };
-    // Inspector control listeners
-    document.getElementById('elem-text')?.addEventListener('input', (e) => {
+    const applySizeChange = (rawVal) => {
+        if (!selectedElement || Number.isNaN(rawVal))
+            return;
+        const id = selectedElement.dataset.id ?? '';
+        if (isTextElement(selectedElement)) {
+            const val = Math.max(8, Math.min(160, Math.round(rawVal)));
+            selectedElement.style.fontSize = `${val}px`;
+            if (!positions[id])
+                positions[id] = { x: 50, y: 50 };
+            positions[id].fontSize = val;
+            syncSizeUi(val);
+        }
+        else if (id === 'background') {
+            const state = positions.background ?? { x: 50, y: 50 };
+            const size = resizeBackgroundElement(selectedElement, rawVal, state.h ?? selectedElement.offsetHeight);
+            positions.background = { ...state, w: size.width, h: size.height };
+            syncSizeUi(size.width);
+        }
+        else {
+            const size = resizeImageElement(selectedElement, rawVal);
+            if (!positions[id])
+                positions[id] = { x: 50, y: 50 };
+            positions[id].w = size.width;
+            positions[id].h = size.height;
+            syncSizeUi(size.width);
+        }
+        saveAllPositions();
+    };
+    const applyBackgroundHeightChange = (rawVal) => {
+        if (!selectedElement || selectedElement.dataset.id !== 'background' || Number.isNaN(rawVal))
+            return;
+        const height = Math.max(10, Math.min(MAX_IMAGE_HEIGHT, Math.round(rawVal)));
+        const state = positions.background ?? { x: 50, y: 50, w: selectedElement.offsetWidth };
+        selectedElement.style.height = `${height}px`;
+        positions.background = { ...state, h: height };
+        syncBgHeightUi(height);
+        saveAllPositions();
+    };
+    const applyRotateChange = (rawVal) => {
+        if (!selectedElement || Number.isNaN(rawVal))
+            return;
+        const val = Math.max(-360, Math.min(360, Math.round(rawVal)));
+        const id = selectedElement.dataset.id ?? '';
+        if (!positions[id])
+            positions[id] = { x: 50, y: 50 };
+        positions[id].rotate = val;
+        selectedElement.style.transform = `translate(-50%, -50%) rotate(${val}deg)`;
+        syncRotateUi(val);
+        saveAllPositions();
+    };
+    const applyColorChange = (color) => {
+        if (!selectedElement)
+            return;
+        const picker = document.getElementById('elem-color');
+        const hexInput = document.getElementById('elem-color-hex');
+        if (picker)
+            picker.value = color;
+        if (hexInput && document.activeElement !== hexInput)
+            hexInput.value = color;
+        selectedElement.style.color = color;
+        const id = selectedElement.dataset.id ?? '';
+        if (!positions[id])
+            positions[id] = { x: 50, y: 50 };
+        positions[id].color = color;
+        saveAllPositions();
+    };
+    // ── Inspector Control Listeners ────────────────────────────────────
+    const bindUndoOnInteract = (el) => {
+        el?.addEventListener('pointerdown', () => pushUndoSnapshot());
+        el?.addEventListener('focus', () => pushUndoSnapshot());
+    };
+    const elemTextEl = document.getElementById('elem-text');
+    bindUndoOnInteract(elemTextEl);
+    elemTextEl?.addEventListener('input', (e) => {
         if (!selectedElement)
             return;
         const rawText = e.target.value;
@@ -531,7 +900,6 @@
         if (!positions[id])
             positions[id] = { x: 50, y: 50 };
         if (id === 'body') {
-            // Keep raw template ({{name}}/{{course}}) in #body_text & positions, render substituted preview on canvas (ADM-001).
             positions[id].text = rawText;
             targetSpan.dataset.templateText = rawText;
             targetSpan.textContent = renderBodyTemplatePreview(rawText);
@@ -548,94 +916,55 @@
                 if (formInput)
                     formInput.value = rawText;
             }
+            if (id.startsWith('custom_text_')) {
+                renderLayerChips();
+                if (selectedNameBadge)
+                    selectedNameBadge.textContent = getElementLabel(selectedElement);
+            }
         }
         saveAllPositions();
     });
-    document.getElementById('elem-size')?.addEventListener('input', (e) => {
-        if (!selectedElement)
-            return;
-        const val = parseInt(e.target.value, 10);
-        const sizeVal = document.getElementById('elem-size-val');
-        if (sizeVal)
-            sizeVal.textContent = `${val}px`;
-        const id = selectedElement.dataset.id ?? '';
-        if (isTextElement(selectedElement)) {
-            selectedElement.style.fontSize = `${val}px`;
-            if (!positions[id])
-                positions[id] = { x: 50, y: 50 };
-            positions[id].fontSize = val;
-        }
-        else if (id === 'background') {
-            const state = positions.background ?? { x: 50, y: 50 };
-            const size = resizeBackgroundElement(selectedElement, val, state.h ?? selectedElement.offsetHeight);
-            positions.background = { ...state, w: size.width, h: size.height };
-        }
-        else {
-            const size = resizeImageElement(selectedElement, val);
-            if (!positions[id])
-                positions[id] = { x: 50, y: 50 };
-            positions[id].w = size.width;
-            positions[id].h = size.height;
-        }
-        saveAllPositions();
-    });
-    document.getElementById('elem-background-height')?.addEventListener('input', (e) => {
-        if (!selectedElement || selectedElement.dataset.id !== 'background')
-            return;
-        const height = Math.max(10, Math.min(MAX_IMAGE_HEIGHT, parseInt(e.target.value, 10)));
-        const state = positions.background ?? { x: 50, y: 50, w: selectedElement.offsetWidth };
-        selectedElement.style.height = `${height}px`;
-        positions.background = { ...state, h: height };
-        const valEl = document.getElementById('elem-background-height-val');
-        if (valEl)
-            valEl.textContent = `${height}px`;
-        saveAllPositions();
-    });
-    document.getElementById('elem-rotate')?.addEventListener('input', (e) => {
-        if (!selectedElement)
-            return;
-        const val = parseInt(e.target.value, 10);
-        const valEl = document.getElementById('elem-rotate-val');
-        if (valEl)
-            valEl.textContent = `${val}°`;
-        const id = selectedElement.dataset.id ?? '';
-        if (!positions[id])
-            positions[id] = { x: 50, y: 50 };
-        positions[id].rotate = val;
-        selectedElement.style.transform = `translate(-50%, -50%) rotate(${val}deg)`;
-        saveAllPositions();
-    });
-    document.getElementById('elem-color')?.addEventListener('input', (e) => {
-        if (!selectedElement)
-            return;
-        const color = e.target.value;
-        const hexInput = document.getElementById('elem-color-hex');
-        if (hexInput)
-            hexInput.value = color;
-        selectedElement.style.color = color;
-        const id = selectedElement.dataset.id ?? '';
-        if (!positions[id])
-            positions[id] = { x: 50, y: 50 };
-        positions[id].color = color;
-        saveAllPositions();
-    });
-    document.getElementById('elem-color-hex')?.addEventListener('input', (e) => {
-        if (!selectedElement)
-            return;
-        const color = e.target.value;
+    const elemSizeRange = document.getElementById('elem-size');
+    const elemSizeNum = document.getElementById('elem-size-num');
+    bindUndoOnInteract(elemSizeRange);
+    bindUndoOnInteract(elemSizeNum);
+    elemSizeRange?.addEventListener('input', (e) => applySizeChange(parseFloat(e.target.value)));
+    elemSizeNum?.addEventListener('input', (e) => applySizeChange(parseFloat(e.target.value)));
+    const bgHeightRange = document.getElementById('elem-background-height');
+    const bgHeightNum = document.getElementById('elem-background-height-num');
+    bindUndoOnInteract(bgHeightRange);
+    bindUndoOnInteract(bgHeightNum);
+    bgHeightRange?.addEventListener('input', (e) => applyBackgroundHeightChange(parseFloat(e.target.value)));
+    bgHeightNum?.addEventListener('input', (e) => applyBackgroundHeightChange(parseFloat(e.target.value)));
+    const rotateRange = document.getElementById('elem-rotate');
+    const rotateNum = document.getElementById('elem-rotate-num');
+    bindUndoOnInteract(rotateRange);
+    bindUndoOnInteract(rotateNum);
+    rotateRange?.addEventListener('input', (e) => applyRotateChange(parseFloat(e.target.value)));
+    rotateNum?.addEventListener('input', (e) => applyRotateChange(parseFloat(e.target.value)));
+    const elemColorEl = document.getElementById('elem-color');
+    const elemColorHexEl = document.getElementById('elem-color-hex');
+    bindUndoOnInteract(elemColorEl);
+    bindUndoOnInteract(elemColorHexEl);
+    elemColorEl?.addEventListener('input', (e) => applyColorChange(e.target.value));
+    elemColorHexEl?.addEventListener('input', (e) => {
+        const color = e.target.value.trim();
         if (/^#[0-9A-F]{6}$/i.test(color)) {
-            const picker = document.getElementById('elem-color');
-            if (picker)
-                picker.value = color;
-            selectedElement.style.color = color;
-            const id = selectedElement.dataset.id ?? '';
-            if (!positions[id])
-                positions[id] = { x: 50, y: 50 };
-            positions[id].color = color;
-            saveAllPositions();
+            applyColorChange(color.toLowerCase());
         }
     });
-    document.getElementById('elem-font')?.addEventListener('change', (e) => {
+    document.querySelectorAll('[data-color-swatch]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const hex = btn.dataset.colorSwatch;
+            if (!hex || !selectedElement)
+                return;
+            pushUndoSnapshot();
+            applyColorChange(hex);
+        });
+    });
+    const elemFontEl = document.getElementById('elem-font');
+    bindUndoOnInteract(elemFontEl);
+    elemFontEl?.addEventListener('change', (e) => {
         if (!selectedElement)
             return;
         const font = e.target.value;
@@ -646,7 +975,9 @@
         positions[id].fontFamily = font;
         saveAllPositions();
     });
-    document.getElementById('elem-weight')?.addEventListener('change', (e) => {
+    const elemWeightEl = document.getElementById('elem-weight');
+    bindUndoOnInteract(elemWeightEl);
+    elemWeightEl?.addEventListener('change', (e) => {
         if (!selectedElement)
             return;
         const weight = e.target.value;
@@ -657,23 +988,47 @@
         positions[id].fontWeight = weight;
         saveAllPositions();
     });
-    document.getElementById('elem-x')?.addEventListener('input', (e) => {
+    const elemXEl = document.getElementById('elem-x');
+    const elemYEl = document.getElementById('elem-y');
+    bindUndoOnInteract(elemXEl);
+    bindUndoOnInteract(elemYEl);
+    elemXEl?.addEventListener('input', () => {
         if (!selectedElement)
             return;
-        const val = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+        const parsed = parseFloat(elemXEl.value);
+        if (Number.isNaN(parsed))
+            return;
+        const val = round2(clampPercent(parsed));
         const id = selectedElement.dataset.id ?? '';
         const state = positions[id] ?? { x: 50, y: 50 };
         selectedElement.style.left = `${val}%`;
         setElementPositionState(id, val, state.y ?? 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
     });
-    document.getElementById('elem-y')?.addEventListener('input', (e) => {
+    elemXEl?.addEventListener('blur', () => {
         if (!selectedElement)
             return;
-        const val = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+        const id = selectedElement.dataset.id ?? '';
+        const state = positions[id] ?? { x: 50, y: 50 };
+        elemXEl.value = String(round2(state.x ?? 50));
+    });
+    elemYEl?.addEventListener('input', () => {
+        if (!selectedElement)
+            return;
+        const parsed = parseFloat(elemYEl.value);
+        if (Number.isNaN(parsed))
+            return;
+        const val = round2(clampPercent(parsed));
         const id = selectedElement.dataset.id ?? '';
         const state = positions[id] ?? { x: 50, y: 50 };
         selectedElement.style.top = `${val}%`;
         setElementPositionState(id, state.x ?? 50, val, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+    });
+    elemYEl?.addEventListener('blur', () => {
+        if (!selectedElement)
+            return;
+        const id = selectedElement.dataset.id ?? '';
+        const state = positions[id] ?? { x: 50, y: 50 };
+        elemYEl.value = String(round2(state.y ?? 50));
     });
     win.setTextAlign = (align) => {
         if (!selectedElement)
@@ -687,6 +1042,143 @@
         saveAllPositions();
         highlightAlignButton(align);
     };
+    document.querySelectorAll('.align-btn[data-align]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const align = btn.dataset.align;
+            if (align)
+                win.setTextAlign?.(align);
+        });
+    });
+    // ── Sidebar Basic Text Inputs -> Live Canvas Sync ──────────────────
+    document.querySelectorAll('[data-sync-canvas]').forEach((field) => {
+        field.addEventListener('input', () => {
+            const dataId = field.dataset.syncCanvas ?? '';
+            if (!dataId)
+                return;
+            win.syncCanvasText?.(dataId, field.id, field.value);
+            if (selectedElement && selectedElement.dataset.id === dataId) {
+                const inspectorText = document.getElementById('elem-text');
+                if (inspectorText)
+                    inspectorText.value = field.value;
+            }
+        });
+    });
+    // ── Variable Placeholder Chips for Body Text ───────────────────────
+    document.querySelectorAll('[data-insert-var]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            const token = chip.dataset.insertVar ?? '';
+            const bodyField = getFieldInput('body_text');
+            if (!token || !bodyField)
+                return;
+            pushUndoSnapshot();
+            const start = bodyField.selectionStart ?? bodyField.value.length;
+            const end = bodyField.selectionEnd ?? bodyField.value.length;
+            const before = bodyField.value.slice(0, start);
+            const after = bodyField.value.slice(end);
+            bodyField.value = before + token + after;
+            const nextPos = start + token.length;
+            bodyField.focus();
+            bodyField.setSelectionRange(nextPos, nextPos);
+            win.syncCanvasText?.('body', 'body_text', bodyField.value);
+            if (selectedElement && selectedElement.dataset.id === 'body') {
+                const inspectorText = document.getElementById('elem-text');
+                if (inspectorText)
+                    inspectorText.value = bodyField.value;
+            }
+            markDirty();
+            announce(`แทรกตัวแปร ${token} แล้ว`);
+        });
+    });
+    // ── Background Lock Helper ─────────────────────────────────────────
+    const toggleBackgroundLock = () => {
+        const bgElem = preview.querySelector('[data-id="background"]');
+        isBackgroundLocked = !isBackgroundLocked;
+        bgElem?.classList.toggle('is-bg-locked', isBackgroundLocked);
+        if (lockBgBtn) {
+            lockBgBtn.setAttribute('aria-pressed', isBackgroundLocked ? 'true' : 'false');
+            const label = lockBgBtn.querySelector('[data-bg-lock-label]');
+            const iconSlot = lockBgBtn.querySelector('[data-bg-lock-icon]');
+            if (label)
+                label.textContent = isBackgroundLocked ? 'พื้นหลัง: ล็อกอยู่' : 'พื้นหลัง: อิสระ';
+            if (iconSlot) {
+                iconSlot.innerHTML = isBackgroundLocked
+                    ? '<svg class="cert-studio-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+                    : '<svg class="cert-studio-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
+            }
+        }
+        announce(isBackgroundLocked ? 'ล็อกตำแหน่งพื้นหลังแล้ว' : 'ปลดล็อกพื้นหลัง สามารถลากได้อย่างอิสระ');
+    };
+    // ── Action Button Delegation ───────────────────────────────────────
+    document.addEventListener('click', (event) => {
+        const trigger = event.target?.closest('[data-cert-action]');
+        if (!trigger)
+            return;
+        if (trigger.getAttribute('aria-disabled') === 'true') {
+            event.preventDefault();
+            return;
+        }
+        const action = trigger.dataset.certAction;
+        if (action === 'add-text') {
+            win.addCustomTextBox?.();
+        }
+        else if (action === 'add-image') {
+            win.triggerCustomImageUpload?.();
+        }
+        else if (action === 'undo') {
+            win.undoCertificateChange?.();
+        }
+        else if (action === 'delete') {
+            win.deleteSelectedElement?.();
+        }
+        else if (action === 'toggle-bg-lock') {
+            toggleBackgroundLock();
+        }
+        else if (action === 'export-png') {
+            win.exportAsPNG?.();
+        }
+        else if (action === 'export-pdf') {
+            win.exportAsPDF?.();
+        }
+        else if (action === 'center-x' && selectedElement) {
+            pushUndoSnapshot();
+            const id = selectedElement.dataset.id ?? '';
+            const state = positions[id] ?? { x: 50, y: 50 };
+            selectedElement.style.left = '50%';
+            setElementPositionState(id, 50, state.y ?? 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+            syncPositionInputs(50, state.y ?? 50);
+            announce('จัดกึ่งกลางแนวนอนแล้ว');
+        }
+        else if (action === 'center-y' && selectedElement) {
+            pushUndoSnapshot();
+            const id = selectedElement.dataset.id ?? '';
+            const state = positions[id] ?? { x: 50, y: 50 };
+            selectedElement.style.top = '50%';
+            setElementPositionState(id, state.x ?? 50, 50, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
+            syncPositionInputs(state.x ?? 50, 50);
+            announce('จัดกึ่งกลางแนวตั้งแล้ว');
+        }
+        else if (action === 'fit-background' && selectedElement && selectedElement.dataset.id === 'background') {
+            pushUndoSnapshot();
+            selectedElement.style.left = '50%';
+            selectedElement.style.top = '50%';
+            selectedElement.style.width = `${CANVAS_WIDTH}px`;
+            selectedElement.style.height = `${CANVAS_HEIGHT}px`;
+            selectedElement.style.transform = 'translate(-50%, -50%) rotate(0deg)';
+            setElementPositionState('background', 50, 50, CANVAS_WIDTH, CANVAS_HEIGHT, null, 0);
+            showInspector(selectedElement);
+            announce('ปรับพื้นหลังพอดีแผ่น A4 แล้ว');
+        }
+        else if (action === 'reset-rotate' && selectedElement) {
+            pushUndoSnapshot();
+            applyRotateChange(0);
+            announce('รีเซ็ตมุมหมุนเป็น 0 องศาแล้ว');
+        }
+    });
+    const customImageInput = document.getElementById('custom-image-input');
+    customImageInput?.addEventListener('change', (event) => {
+        win.handleCustomImageUpload?.(event);
+    });
+    // ── Canvas Element Interactions (Drag, Resize, Rotate, Keyboard, Inline Edit) ──
     const initElementEvents = (elem) => {
         elem.addEventListener('keydown', (e) => {
             const target = e.target;
@@ -717,17 +1209,19 @@
                 e.preventDefault();
                 selectElement(elem);
                 pushUndoSnapshot();
-                const step = e.shiftKey ? 2 : 0.5;
+                const step = e.altKey ? 0.1 : (e.shiftKey ? 2 : 0.5);
                 let newX = typeof state.x === 'number' ? state.x : (parseFloat(elem.style.left) || 50);
                 let newY = typeof state.y === 'number' ? state.y : (parseFloat(elem.style.top) || 50);
                 if (e.key === 'ArrowLeft')
-                    newX = Math.max(0, newX - step);
+                    newX = clampPercent(newX - step);
                 if (e.key === 'ArrowRight')
-                    newX = Math.min(100, newX + step);
+                    newX = clampPercent(newX + step);
                 if (e.key === 'ArrowUp')
-                    newY = Math.max(0, newY - step);
+                    newY = clampPercent(newY - step);
                 if (e.key === 'ArrowDown')
-                    newY = Math.min(100, newY + step);
+                    newY = clampPercent(newY + step);
+                newX = round2(newX);
+                newY = round2(newY);
                 elem.style.left = `${newX}%`;
                 elem.style.top = `${newY}%`;
                 setElementPositionState(id, newX, newY, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
@@ -794,17 +1288,12 @@
             if (interactionType === 'drag') {
                 const deltaX = ((e.clientX - startPointerX) / canvasRect.width) * 100;
                 const deltaY = ((e.clientY - startPointerY) / canvasRect.height) * 100;
-                const newX = Math.max(0, Math.min(100, startElemX + deltaX));
-                const newY = Math.max(0, Math.min(100, startElemY + deltaY));
+                const newX = round2(clampPercent(startElemX + deltaX));
+                const newY = round2(clampPercent(startElemY + deltaY));
                 elem.style.left = `${newX}%`;
                 elem.style.top = `${newY}%`;
                 setElementPositionState(id, newX, newY, state.w ?? null, state.h ?? null, state.fontSize ?? null, state.rotate ?? null);
-                const elemXInput = document.getElementById('elem-x');
-                const elemYInput = document.getElementById('elem-y');
-                if (elemXInput)
-                    elemXInput.value = String(Math.round(newX * 100) / 100);
-                if (elemYInput)
-                    elemYInput.value = String(Math.round(newY * 100) / 100);
+                syncPositionInputs(newX, newY);
             }
             else if (interactionType === 'resize') {
                 if (id === 'background') {
@@ -825,24 +1314,14 @@
                     const centerShiftLocalY = (heightDirection * (size.height - startElemH)) / 2;
                     const centerShiftX = centerShiftLocalX * Math.cos(rotationRadians) - centerShiftLocalY * Math.sin(rotationRadians);
                     const centerShiftY = centerShiftLocalX * Math.sin(rotationRadians) + centerShiftLocalY * Math.cos(rotationRadians);
-                    // Unscaled 1024x724 coordinate space (fixes double-scaling bug ADM-008)
-                    const newX = Math.max(0, Math.min(100, startElemX + (centerShiftX / CANVAS_WIDTH) * 100));
-                    const newY = Math.max(0, Math.min(100, startElemY + (centerShiftY / CANVAS_HEIGHT) * 100));
+                    const newX = round2(clampPercent(startElemX + (centerShiftX / CANVAS_WIDTH) * 100));
+                    const newY = round2(clampPercent(startElemY + (centerShiftY / CANVAS_HEIGHT) * 100));
                     elem.style.left = `${newX}%`;
                     elem.style.top = `${newY}%`;
                     setElementPositionState(id, newX, newY, size.width, size.height, null, state.rotate ?? 0);
-                    const elemSize = document.getElementById('elem-size');
-                    const elemSizeVal = document.getElementById('elem-size-val');
-                    const bgH = document.getElementById('elem-background-height');
-                    const bgHVal = document.getElementById('elem-background-height-val');
-                    if (elemSize)
-                        elemSize.value = String(Math.round(size.width));
-                    if (elemSizeVal)
-                        elemSizeVal.textContent = `${Math.round(size.width)}px`;
-                    if (bgH)
-                        bgH.value = String(Math.round(size.height));
-                    if (bgHVal)
-                        bgHVal.textContent = `${Math.round(size.height)}px`;
+                    syncPositionInputs(newX, newY);
+                    syncSizeUi(size.width);
+                    syncBgHeightUi(size.height);
                     return;
                 }
                 const rect = elem.getBoundingClientRect();
@@ -850,25 +1329,17 @@
                 const centerY = rect.top + rect.height / 2;
                 const currentDistance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
                 const ratio = currentDistance / (startDistance || 1);
-                const elemSize = document.getElementById('elem-size');
-                const elemSizeVal = document.getElementById('elem-size-val');
                 if (isTextElement(elem)) {
-                    const newFS = Math.max(8, Math.min(150, startFontSize * ratio));
+                    const newFS = Math.max(8, Math.min(160, Math.round(startFontSize * ratio)));
                     elem.style.fontSize = `${newFS}px`;
                     setElementPositionState(id, state.x, state.y, null, null, newFS, state.rotate ?? 0);
-                    if (elemSize)
-                        elemSize.value = String(Math.round(newFS));
-                    if (elemSizeVal)
-                        elemSizeVal.textContent = `${Math.round(newFS)}px`;
+                    syncSizeUi(newFS);
                 }
                 else {
                     const newW = Math.max(10, Math.min(MAX_IMAGE_WIDTH, startElemW * ratio));
                     const size = resizeImageElement(elem, newW, startImageAspectRatio);
                     setElementPositionState(id, state.x, state.y, size.width, size.height, null, state.rotate ?? 0);
-                    if (elemSize)
-                        elemSize.value = String(Math.round(size.width));
-                    if (elemSizeVal)
-                        elemSizeVal.textContent = `${Math.round(size.width)}px`;
+                    syncSizeUi(size.width);
                 }
             }
             else if (interactionType === 'rotate') {
@@ -882,12 +1353,7 @@
                 deg = Math.round(deg % 360);
                 elem.style.transform = `translate(-50%, -50%) rotate(${deg}deg)`;
                 setElementPositionState(id, state.x, state.y, state.w ?? null, state.h ?? null, state.fontSize ?? null, deg);
-                const rotInput = document.getElementById('elem-rotate');
-                const rotVal = document.getElementById('elem-rotate-val');
-                if (rotInput)
-                    rotInput.value = String(deg);
-                if (rotVal)
-                    rotVal.textContent = `${deg}°`;
+                syncRotateUi(deg);
             }
         });
         const stopInteraction = (e) => {
@@ -924,8 +1390,6 @@
                     selection.addRange(range);
                 }
             });
-            // ADM-001: When focusing cert-body on canvas, swap to raw template ({{name}}/{{course}})
-            // so inline editing preserves placeholders, then re-render live preview on blur.
             editableSpan.addEventListener('focus', () => {
                 if (id === 'body') {
                     const bodyField = getFieldInput('body_text');
@@ -968,14 +1432,18 @@
                 if (selectedElement === elem && elemText) {
                     elemText.value = text;
                 }
+                if (id.startsWith('custom_text_')) {
+                    renderLayerChips();
+                }
             });
         }
     };
     preview.querySelectorAll('.interactive-element').forEach(initElementEvents);
+    renderLayerChips();
     preview.addEventListener('pointerdown', (e) => {
         const target = e.target;
         if (target === preview || target?.id === 'certificate-border') {
-            selectElement(null);
+            selectElement(null, false);
         }
     });
     preview.addEventListener('click', (e) => {
@@ -1008,7 +1476,9 @@
         if (!elem)
             return;
         setElementPositionState(id, 50, 50, null, null, 18, 0, state);
+        renderLayerChips();
         selectElement(elem);
+        announce('เพิ่มกล่องข้อความใหม่แล้ว');
     };
     win.triggerCustomImageUpload = () => {
         document.getElementById('custom-image-input')?.click();
@@ -1044,8 +1514,10 @@
             if (!elem)
                 return;
             setElementPositionState(id, 50, 50, 120, 120, null, 0, { src });
+            renderLayerChips();
             selectElement(elem);
             input.value = '';
+            announce('เพิ่มรูปภาพเพิ่มเติมแล้ว');
         };
         reader.readAsDataURL(file);
     };
@@ -1054,7 +1526,7 @@
             return;
         const id = selectedElement.dataset.id ?? '';
         if (!id.startsWith('custom_')) {
-            window.alert('คุณสามารถลบได้เฉพาะองค์ประกอบที่เพิ่มเข้ามาใหม่เท่านั้นครับ องค์ประกอบหลักระบบสามารถย้ายหรือจัดขนาดหลบซ่อนได้ครับ');
+            window.alert('คุณสามารถลบได้เฉพาะองค์ประกอบที่เพิ่มเข้ามาใหม่เท่านั้นครับ องค์ประกอบหลักระบบสามารถย้ายหรือปรับขนาดได้ครับ');
             return;
         }
         if (window.confirm('ยืนยันลบองค์ประกอบนี้หรือไม่?')) {
@@ -1067,10 +1539,13 @@
         elem?.remove();
         delete positions[id];
         saveAllPositions();
+        renderLayerChips();
         if (selectedElement?.dataset.id === id) {
-            selectElement(null);
+            selectElement(null, false);
         }
+        announce('ลบองค์ประกอบที่เลือกแล้ว');
     };
+    // ── Asset Upload & Gallery Pickers ─────────────────────────────────
     document.querySelectorAll('[data-asset-canvas-id]').forEach((picker) => {
         const canvasId = picker.dataset.assetCanvasId ?? '';
         const element = preview.querySelector(`[data-id="${CSS.escape(canvasId)}"]`);
@@ -1092,9 +1567,10 @@
             status.textContent = name || 'ยังไม่ได้เลือกภาพ';
             element.querySelector('img')?.remove();
             element.style.display = url ? '' : 'none';
+            renderLayerChips();
             if (!url) {
                 if (selectedElement === element)
-                    selectElement(null);
+                    selectElement(null, false);
                 return;
             }
             const image = document.createElement('img');
@@ -1104,7 +1580,7 @@
                 const position = positions[canvasId];
                 if (!element.contains(image) || canvasId === 'background' || !position?.w || !image.naturalWidth)
                     return;
-                position.h = Math.round(((position.w * image.naturalHeight) / image.naturalWidth) * 100) / 100;
+                position.h = round2((position.w * image.naturalHeight) / image.naturalWidth);
                 element.style.height = `${position.h}px`;
                 saveAllPositions();
                 if (selectedElement === element)
@@ -1140,6 +1616,7 @@
                 libraryChoice.checked = false;
             uploadUrl = URL.createObjectURL(file);
             showAsset(uploadUrl, file.name);
+            markDirty();
         });
         picker.addEventListener('change', (event) => {
             const target = event.target;
@@ -1148,9 +1625,10 @@
             libraryChoice = target;
             fileInput.value = '';
             showLibraryChoice();
+            markDirty();
         });
     });
-    // Aligned PNG/PDF export pipeline matching assets/ts/certificate-export.ts (ADM-008)
+    // ── Aligned PNG/PDF Export Pipeline (matches assets/ts/certificate-export.ts) ──
     const waitForPreviewImages = () => Promise.all(Array.from(preview.querySelectorAll('img')).map((img) => {
         if (img.complete)
             return Promise.resolve();
@@ -1160,7 +1638,7 @@
         });
     }));
     const renderPreviewToCanvas = async (kind) => {
-        selectElement(null);
+        selectElement(null, false);
         await waitForPreviewImages();
         if (document.fonts?.ready) {
             await document.fonts.ready;
@@ -1189,7 +1667,6 @@
                 const clone = clonedDocument.getElementById('certificate-preview');
                 if (!clone)
                     return;
-                // Detach from responsive wrapper so output matches learner certificate-export.ts pixel-for-pixel.
                 clonedDocument.body.append(clone);
                 Object.assign(clone.style, {
                     position: 'absolute',
@@ -1268,23 +1745,42 @@
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    const setExportBusy = (actionName, busy) => {
+        const btn = document.querySelector(`[data-cert-action="${actionName}"]`);
+        if (btn)
+            btn.disabled = busy;
+    };
     win.exportAsPNG = () => {
+        setExportBusy('export-png', true);
+        announce('กำลังสร้างไฟล์ PNG');
         renderPreviewToCanvas('png')
             .then((canvas) => {
             const link = document.createElement('a');
             link.download = `เกียรติบัตร-${config.subjectTitle}.png`;
             link.href = canvas.toDataURL('image/png');
             link.click();
+            announce('ดาวน์โหลดไฟล์ PNG แล้ว');
         })
             .catch((error) => {
             window.alert(error instanceof Error ? error.message : 'สร้างไฟล์ PNG ไม่สำเร็จ');
+        })
+            .finally(() => {
+            setExportBusy('export-png', false);
         });
     };
     win.exportAsPDF = () => {
+        setExportBusy('export-pdf', true);
+        announce('กำลังสร้างไฟล์ PDF');
         renderPreviewToCanvas('pdf')
-            .then((canvas) => downloadBlob(createOptimizedPdfBlob(canvas), `เกียรติบัตร-${config.subjectTitle}.pdf`))
+            .then((canvas) => {
+            downloadBlob(createOptimizedPdfBlob(canvas), `เกียรติบัตร-${config.subjectTitle}.pdf`);
+            announce('ดาวน์โหลดไฟล์ PDF แล้ว');
+        })
             .catch((error) => {
             window.alert(error instanceof Error ? error.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
+        })
+            .finally(() => {
+            setExportBusy('export-pdf', false);
         });
     };
     win.syncCanvasText = (dataId, _fieldId, text) => {

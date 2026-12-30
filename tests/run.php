@@ -168,5 +168,23 @@ assert_same([], $strayDebug, 'OPS-002: zero stray test_*.php scripts in webroot'
 $sitemapXml = (string) file_get_contents($rootDir . '/sitemap.xml');
 assert_true(str_contains($sitemapXml, '<loc>https://'), 'FE-002: sitemap.xml uses absolute HTTPS URLs');
 
+// 9. Certificate Designer: free decimal positioning & accessible Save structure
+$freePos = clean_certificate_positions(json_encode([
+    'background' => ['x' => 47.23, 'y' => 51.87, 'w' => 1023, 'h' => 724, 'rotate' => 0],
+    'title' => ['x' => 49.14, 'y' => 24.63, 'fontSize' => 35, 'color' => '#0f172a', 'fontFamily' => 'Sarabun', 'fontWeight' => '800', 'textAlign' => 'center'],
+]));
+assert_same(47.23, $freePos['background']['x'] ?? null, 'CERT: clean_certificate_positions preserves free decimal X');
+assert_same(51.87, $freePos['background']['y'] ?? null, 'CERT: clean_certificate_positions preserves free decimal Y');
+assert_true(str_contains(cert_item_style($freePos['background']), 'left:47.23%;top:51.87%'), 'CERT: cert_item_style renders arbitrary decimal coordinates');
+$certDesignerPhp = (string) file_get_contents($rootDir . '/admin/certificate_settings.php');
+assert_true(!str_contains($certDesignerPhp, 'step="0.5"'), 'CERT: certificate designer has no restrictive step="0.5"');
+assert_true(
+    strpos($certDesignerPhp, 'id="elem-x"') !== false
+    && strpos($certDesignerPhp, 'id="settings-form"') !== false
+    && strpos($certDesignerPhp, 'id="elem-x"') < strpos($certDesignerPhp, 'id="settings-form"'),
+    'CERT: inspector coordinate inputs sit outside #settings-form'
+);
+assert_true(substr_count($certDesignerPhp, 'form="settings-form"') >= 2, 'CERT: sticky Save buttons target settings-form');
+
 echo "\nSummary: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

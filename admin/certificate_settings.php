@@ -5,6 +5,35 @@ require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/certificate_renderer.php';
 require_admin();
 
+function cert_designer_icon(string $name): string
+{
+    $path = match ($name) {
+        'back' => '<path d="M19 12H5m6-6-6 6 6 6"/>',
+        'save' => '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+        'sliders' => '<path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/>',
+        'text' => '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+        'image' => '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>',
+        'copy' => '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        'plus' => '<path d="M12 5v14M5 12h14"/>',
+        'undo' => '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+        'trash' => '<path d="M4 7h16M6 7l1 14h10l1-14M9 7V4h6v3m-5 4v6m4-6v6"/>',
+        'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        'unlock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',
+        'download' => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+        'pdf' => '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 14h8m-8 3h5"/>',
+        'align-left' => '<path d="M4 6h16M4 12h10M4 18h14"/>',
+        'align-center' => '<path d="M4 6h16M7 12h10M5 18h14"/>',
+        'align-right' => '<path d="M4 6h16M10 12h10M6 18h14"/>',
+        'center-x' => '<path d="M12 3v18M5 8h14v3H5zm2 5h10v3H7z"/>',
+        'center-y' => '<path d="M3 12h18M8 5h3v14H8zm5 2h3v10h-3z"/>',
+        'maximize' => '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+        'rotate-ccw' => '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/>',
+        'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Zm9 9-9 5-9-5m18 4-9 5-9-5"/>',
+        default => '',
+    };
+    return '<svg class="cert-studio-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $path . '</svg>';
+}
+
 $courses = db()->query('SELECT id, title FROM courses ORDER BY title')->fetchAll();
 $shareId = get_int('share_id');
 $isPublicQuizDesigner = $shareId > 0;
@@ -137,555 +166,475 @@ $sampleAttempt = [
     'certificate_code' => ($isPublicQuizDesigner ? 'SENA-Q-' : 'SENA-') . date('Ymd') . '-DEMO',
 ];
 
+$colorSwatches = [
+    '#0f172a' => 'กรมท่าเข้ม',
+    '#1e3a5f' => 'น้ำเงินราชการ',
+    '#0f766e' => 'เขียวเสนา',
+    '#92400e' => 'ทองอำพัน',
+    '#7c2d12' => 'น้ำตาลเข้ม',
+    '#475569' => 'เทาเข้ม',
+    '#991b1b' => 'แดงเลือดหมู',
+    '#ffffff' => 'ขาว',
+];
+
+$base = app_base_url();
+$designerCssVer = is_file(__DIR__ . '/../assets/css/certificate-designer.css')
+    ? filemtime(__DIR__ . '/../assets/css/certificate-designer.css')
+    : time();
+$designerJsVer = is_file(__DIR__ . '/../assets/js/admin-certificate-designer.js')
+    ? filemtime(__DIR__ . '/../assets/js/admin-certificate-designer.js')
+    : time();
+
 $designerHeadHtml = <<<'HTML'
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&family=Charm:wght@400;700&family=Mitr:wght@300;400;500;600&family=Chakra+Petch:wght@300;400;500;600;700&family=Sriracha&display=swap" rel="stylesheet">
 HTML;
-$designerHeadHtml .= "\n" . '<script src="' . e(app_base_url()) . '/assets/vendor/html2canvas-1.4.1.min.js" defer></script>'
-    . "\n" . '<script src="' . e(app_base_url()) . '/assets/vendor/jspdf-2.5.1.umd.min.js" defer></script>'
-    . "\n" . '<style>
-    /* สไตล์คีย์หลักของ Workspace ออกแบบ */
-    .designer-workspace {
-        background: #0f172a;
-        min-height: calc(100vh - 120px);
-    }
-    .canvas-container {
-        position: relative;
-        background: #1e293b;
-        box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.4);
-        overflow: auto;
-    }
-    .canvas-scale-stage {
-        margin-inline: auto;
-        position: relative;
-        overflow: hidden;
-        width: 1024px;
-        height: 724px;
-    }
-    .canvas-scale-wrapper {
-        width: 1024px;
-        height: 724px;
-        transform-origin: top left;
-    }
-    .a4-canvas {
-        background: #ffffff;
-        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
-        transition: transform 0.2s ease;
-        position: relative;
-        overflow: hidden;
-        width: 1024px !important;
-        height: 724px !important;
-    }
-    .interactive-element {
-        position: absolute;
-        cursor: move;
-        user-select: none;
-        transform-origin: center center;
-        touch-action: none;
-        white-space: normal;
-        word-break: break-word;
-        box-sizing: border-box;
-    }
-    .interactive-element:focus-visible,
-    .interactive-element.selected-active {
-        outline: 2px solid #0f766e;
-        outline-offset: 4px;
-    }
-    .interactive-element span,
-    .interactive-element .editable-content {
-        display: inline-block;
-        text-align: inherit;
-        box-sizing: border-box;
-        white-space: pre-wrap;
-    }
-    .interactive-element .editable-content {
-        pointer-events: none;
-    }
-    .interactive-element.is-editing-text .editable-content {
-        cursor: text;
-        outline: 1px dashed #0f766e;
-        outline-offset: 3px;
-        pointer-events: auto;
-        user-select: text;
-    }
-    .interactive-element.cert-body .editable-content {
-        width: 100%;
-    }
-    .resize-handle {
-        position: absolute;
-        width: 10px;
-        height: 10px;
-        background: #ffffff;
-        border: 2px solid #0f766e;
-        border-radius: 50%;
-        display: none;
-        z-index: 10;
-    }
-    .interactive-element.selected-active .resize-handle {
-        display: block;
-    }
-    .handle-tl { top: -5px; left: -5px; cursor: nwse-resize; }
-    .handle-tr { top: -5px; right: -5px; cursor: nesw-resize; }
-    .handle-bl { bottom: -5px; left: -5px; cursor: nesw-resize; }
-    .handle-br { bottom: -5px; right: -5px; cursor: nwse-resize; }
-    .axis-resize-handle {
-        background: #f97316;
-        border-color: #ffffff;
-        border-radius: 999px;
-        pointer-events: auto;
-        z-index: 30;
-    }
-    .interactive-element.cert-background > img {
-        pointer-events: none;
-    }
-    .handle-top,
-    .handle-bottom {
-        height: 10px;
-        width: 34px;
-    }
-    .handle-left,
-    .handle-right {
-        height: 34px;
-        width: 10px;
-    }
-    .handle-top { cursor: ns-resize; left: 50%; top: -5px; transform: translateX(-50%); }
-    .handle-bottom { bottom: -5px; cursor: ns-resize; left: 50%; transform: translateX(-50%); }
-    .handle-left { cursor: ew-resize; left: -5px; top: 50%; transform: translateY(-50%); }
-    .handle-right { cursor: ew-resize; right: -5px; top: 50%; transform: translateY(-50%); }
-    .rotate-handle {
-        position: absolute;
-        width: 12px;
-        height: 12px;
-        background: #ea580c;
-        border: 2px solid #ffffff;
-        border-radius: 50%;
-        top: -25px;
-        left: 50%;
-        transform: translateX(-50%);
-        cursor: grab;
-        display: none;
-        z-index: 10;
-    }
-    .rotate-handle::after {
-        content: "";
-        position: absolute;
-        width: 2px;
-        height: 14px;
-        background: #ea580c;
-        left: 50%;
-        top: 10px;
-        transform: translateX(-50%);
-    }
-    .interactive-element.selected-active .rotate-handle { display: block; }
-    .delete-badge {
-        position: absolute;
-        top: -32px;
-        right: -12px;
-        background: #dc2626;
-        color: #ffffff;
-        border: 2px solid #ffffff;
-        border-radius: 50%;
-        width: 24px;
-        height: 24px;
-        display: none;
-        align-items: center;
-        justify-content: center;
-        font-size: 13px;
-        line-height: 1;
-        cursor: pointer;
-        font-weight: bold;
-        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
-        padding: 0;
-    }
-    .interactive-element.selected-active .delete-badge { display: flex; }
-    .sidebar-tab { transition: all 0.2s; }
-    .certificate-asset-picker {
-        display: grid;
-        gap: 0.7rem;
-        min-width: 0;
-        padding: 0.8rem;
-        border: 1px solid #475569;
-        border-radius: 0.75rem;
-        background: #1e293b;
-    }
-    .certificate-asset-current {
-        display: grid;
-        grid-template-columns: 4.5rem minmax(0, 1fr);
-        gap: 0.65rem;
-        align-items: center;
-    }
-    .certificate-asset-thumb {
-        display: block;
-        width: 100%;
-        aspect-ratio: 4 / 3;
-        object-fit: contain;
-        border: 1px solid #94a3b8;
-        border-radius: 0.45rem;
-        background: #f1f5f9;
-    }
-    .certificate-asset-thumb[hidden] { display: none; }
-    .certificate-asset-current:has(img[hidden]) { grid-template-columns: minmax(0, 1fr); }
-    .certificate-asset-file { min-height: 2.75rem; min-width: 0; width: 100%; }
-    .certificate-asset-file::file-selector-button {
-        margin-inline-end: 0.4rem;
-        padding: 0.6rem 0.65rem;
-        border: 0;
-        border-radius: 0.45rem;
-        background: #0f766e;
-        color: #fff;
-        font: inherit;
-        font-weight: 700;
-        cursor: pointer;
-    }
-    .certificate-asset-library summary {
-        min-height: 2.75rem;
-        padding: 0.65rem;
-        border: 1px solid #64748b;
-        border-radius: 0.5rem;
-        color: #ccfbf1;
-        cursor: pointer;
-        overflow-wrap: anywhere;
-    }
-    .certificate-asset-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
-        gap: 0.5rem;
-        max-height: 19rem;
-        overflow-y: auto;
-        margin-top: 0.5rem;
-        padding: 0.2rem;
-    }
-    .certificate-asset-choice {
-        display: grid;
-        gap: 0.35rem;
-        min-width: 0;
-        min-height: 2.75rem;
-        padding: 0.45rem;
-        border: 1px solid #64748b;
-        border-radius: 0.5rem;
-        background: #334155;
-        color: #f1f5f9;
-        cursor: pointer;
-    }
-    .certificate-asset-choice.is-empty {
-        grid-column: 1 / -1;
-        grid-template-columns: auto minmax(0, 1fr);
-        align-items: center;
-    }
-    .certificate-asset-choice > input { margin: 0; accent-color: #0f766e; }
-    .certificate-asset-choice:has(input:checked) { border-color: #5eead4; background: #164e47; }
-    .certificate-asset-choice:focus-within,
-    .designer-workspace :is(input, select, textarea, button, summary, a):focus-visible {
-        outline: 2px solid #5eead4;
-        outline-offset: 2px;
-    }
-</style>';
+$designerHeadHtml .= "\n" . '<link rel="stylesheet" href="' . e($base) . '/assets/css/certificate-designer.css?v=' . $designerCssVer . '">'
+    . "\n" . '<script src="' . e($base) . '/assets/vendor/html2canvas-1.4.1.min.js" defer></script>'
+    . "\n" . '<script src="' . e($base) . '/assets/vendor/jspdf-2.5.1.umd.min.js" defer></script>';
+
+$saveButtonLabel = $isPublicQuizDesigner ? 'บันทึกแม่แบบแบบทดสอบ' : 'บันทึกเกียรติบัตร';
 
 render_header(
-    ($isPublicQuizDesigner ? 'ออกแบบเกียรติบัตรแบบทดสอบ' : 'ระบบออกแบบเกียรติบัตรอัจฉริยะ'),
+    ($isPublicQuizDesigner ? 'ออกแบบเกียรติบัตรแบบทดสอบ' : 'ออกแบบเกียรติบัตร A4'),
     'admin',
-    '',
+    'cert-designer-page',
     ['head_html' => $designerHeadHtml]
 );
 ?>
 
-<div class="designer-workspace text-slate-100 flex flex-col xl:flex-row">
-    <!-- แถบด้านซ้าย: แผงควบคุมและฟอร์มเครื่องมือ -->
-    <div class="w-full xl:w-[440px] bg-slate-800 border-r border-slate-700 flex flex-col max-h-none xl:max-h-[calc(100vh-64px)] overflow-y-auto">
-        <div class="p-6 border-b border-slate-700">
-            <a href="<?= e($backUrl) ?>" class="text-xs font-bold text-teal-400 hover:underline">← <?= $isPublicQuizDesigner ? 'กลับไปตั้งค่าการแชร์' : 'กลับหลังบ้าน' ?></a>
-            <h1 class="text-2xl font-black mt-2 text-white flex items-center gap-2">
-                🎨 <?= $isPublicQuizDesigner ? 'เกียรติบัตรเฉพาะแบบทดสอบ' : 'ออกแบบเกียรติบัตร A4' ?>
-            </h1>
-            <?php if ($isPublicQuizDesigner): ?>
-                <p class="mt-2 rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm font-bold text-amber-200"><?= e($certificateSubjectTitle) ?></p>
-            <?php endif; ?>
-            <p class="text-xs text-slate-300 mt-1">ลาก วาง ย่อขยาย หมุน และส่งออกเป็น PNG/PDF ขนาด A4 ได้ทันที</p>
-            <p class="text-xs text-teal-300 mt-2">คลิกหรือกด Tab เลือกองค์ประกอบ ใช้ปุ่มลูกศรเลื่อนตำแหน่ง ดับเบิลคลิกเพื่อพิมพ์แก้ไขในเกียรติบัตร</p>
+<div class="cert-studio">
+    <!-- แถบเครื่องมือด้านบนแบบปักหมุด: ปุ่มบันทึกและสลับหลักสูตรเข้าถึงได้ตลอดเวลา -->
+    <div class="cert-studio-topbar">
+        <div class="cert-topbar-left">
+            <a href="<?= e($backUrl) ?>" class="cert-back-link">
+                <?= cert_designer_icon('back') ?>
+                <span><?= $isPublicQuizDesigner ? 'กลับการแชร์' : 'กลับหลังบ้าน' ?></span>
+            </a>
+
+            <div class="cert-title-cluster">
+                <h1 class="cert-studio-title"><?= $isPublicQuizDesigner ? 'เกียรติบัตรแบบทดสอบ' : 'ออกแบบเกียรติบัตร' ?></h1>
+
+                <?php if (!$isPublicQuizDesigner): ?>
+                    <div class="cert-course-picker">
+                        <label class="sr-only" for="course_id">หลักสูตรที่กำลังตั้งค่า</label>
+                        <select id="course_id" data-current-course="<?= $courseId ?>">
+                            <?php foreach ($courses as $item): ?>
+                                <option value="<?= (int) $item['id'] ?>" <?= (int) $item['id'] === $courseId ? 'selected' : '' ?>><?= e($item['title']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php else: ?>
+                    <span class="cert-quiz-subject-pill" title="<?= e($certificateSubjectTitle) ?>"><?= e($certificateSubjectTitle) ?></span>
+                <?php endif; ?>
+
+                <span id="cert-dirty-badge" class="cert-save-status" role="status" aria-live="polite">บันทึกแล้ว</span>
+            </div>
         </div>
 
-        <form id="settings-form" method="post" enctype="multipart/form-data" class="p-6 space-y-6">
-            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-            <!-- เก็บพิกัด JSON ขนาด และการหมุนทั้งหมด -->
-            <input type="hidden" id="positions" name="positions" value="<?= e(json_encode($positions, JSON_UNESCAPED_UNICODE)) ?>">
-
-            <!-- ส่วนหัวข้อหลักสูตร -->
-            <?php if (!$isPublicQuizDesigner): ?>
-            <div>
-                <label class="block text-xs font-bold text-slate-200" for="course_id">หลักสูตรที่กำลังตั้งค่า</label>
-                <select id="course_id" name="course_id" data-current-course="<?= $courseId ?>" class="mt-2 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-sm">
-                    <?php foreach ($courses as $item): ?>
-                        <option value="<?= (int) $item['id'] ?>" <?= (int) $item['id'] === $courseId ? 'selected' : '' ?>><?= e($item['title']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <?php else: ?>
-            <div class="rounded-lg border border-slate-700 bg-slate-900/50 p-4">
-                <p class="text-xs font-bold text-slate-300">ประเภทแม่แบบ</p>
-                <strong class="mt-1 block text-sm text-white">แบบทดสอบสาธารณะ · แยกจากหลักสูตร</strong>
-                <p class="mt-1 text-xs leading-5 text-slate-300">การแก้ไขหน้านี้ไม่เปลี่ยนแม่แบบเกียรติบัตรของหลักสูตร <?= e((string) $course['title']) ?></p>
-            </div>
-            <?php endif; ?>
-
-            <!-- ใช้ layout ที่จัดไว้แล้วจากหลักสูตรอื่น -->
-            <div class="rounded-lg border border-teal-500/30 bg-teal-950/30 p-4">
-                <div class="flex items-center gap-1.5">
-                    <h2 class="text-sm font-bold text-teal-300"><?= $isPublicQuizDesigner ? 'เริ่มจากแม่แบบหลักสูตร' : 'ใช้ตำแหน่งจากหลักสูตรอื่น' ?></h2>
-                    <?php render_help_tooltip('การคัดลอกตำแหน่งเกียรติบัตร', 'คัดลอกตำแหน่ง ขนาด ฟอนต์ และสีจากหลักสูตรต้นแบบได้ทันที โดยไม่เขียนทับภาพพื้นหลังหรือชื่อหลักสูตรปัจจุบัน', 'admin-certificates'); ?>
-                </div>
-                <p class="mt-1 text-xs leading-5 text-slate-300"><?= $isPublicQuizDesigner ? 'คัดลอกรูปภาพ ผู้ลงนาม รูปแบบ และตำแหน่งมาเป็นจุดเริ่มต้น โดยยังคงหัวข้อและข้อความรับรองเฉพาะแบบทดสอบนี้ไว้' : 'คัดลอกตำแหน่ง ขนาด การหมุน ฟอนต์ และสี โดยยังคงรูปภาพและข้อความหลักของหลักสูตรนี้ไว้' ?></p>
-                <?php if ($layoutCourses): ?>
-                    <label class="mt-3 block text-xs font-semibold text-slate-200" for="layout_source_course_id">เลือกหลักสูตรต้นแบบ</label>
-                    <select id="layout_source_course_id" name="layout_source_course_id" class="mt-1.5 w-full rounded-lg border border-slate-500 bg-slate-700 px-3 py-2 text-xs text-white">
-                        <option value="">-- เลือกแบบตำแหน่งที่ต้องการ --</option>
-                        <?php foreach ($layoutCourses as $layoutCourse): ?>
-                            <option value="<?= (int) $layoutCourse['id'] ?>"><?= e($layoutCourse['title']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <button
-                        type="submit"
-                        name="certificate_action"
-                        value="copy_layout"
-                        onclick="if (!document.getElementById('layout_source_course_id').value) { alert('กรุณาเลือกหลักสูตรต้นแบบก่อน'); return false; } return confirm('นำตำแหน่งจากหลักสูตรต้นแบบมาใช้แทนตำแหน่งปัจจุบันหรือไม่?')"
-                        class="mt-3 w-full min-h-[44px] rounded-lg border border-teal-500/40 bg-teal-600/20 px-3 py-2 text-xs font-bold text-teal-200 transition-colors hover:bg-teal-600/30">
-                        <?= $isPublicQuizDesigner ? 'คัดลอกแม่แบบหลักสูตรที่เลือก' : 'ใช้ตำแหน่งจากหลักสูตรที่เลือก' ?>
-                    </button>
-                <?php else: ?>
-                    <p class="mt-3 rounded-md bg-slate-900/50 px-3 py-2 text-xs text-slate-300">ยังไม่มีหลักสูตรอื่นที่บันทึกตำแหน่งไว้</p>
-                <?php endif; ?>
-            </div>
-
-            <!-- เครื่องมือปรับแต่งองค์ประกอบที่เลือก (Dynamic Inspector) -->
-            <div id="inspector-panel" class="rounded-lg border border-slate-700 bg-slate-900/60 p-4 space-y-4">
-                <h2 class="text-sm font-bold text-teal-300 flex items-center gap-2">
-                    <span aria-hidden="true">⚙️</span> ตัวช่วยปรับแต่งองค์ประกอบ
-                </h2>
-                <div id="inspector-empty" class="text-xs text-slate-300 py-3 text-center">
-                    คลิกหรือกด Tab เลือกองค์ประกอบในเกียรติบัตร เพื่อปรับตำแหน่ง ขนาด ฟอนต์ หรือสี
-                </div>
-                <div id="inspector-controls" class="hidden space-y-3">
-                    <!-- แก้ไขข้อความในช่องกรอก -->
-                    <div id="control-text-group">
-                        <label for="elem-text" class="block text-xs font-semibold text-slate-200">เนื้อหาข้อความ</label>
-                        <textarea id="elem-text" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs"></textarea>
-                    </div>
-
-                    <!-- พิกัดตำแหน่ง X / Y สำหรับปรับละเอียดด้วยคีย์บอร์ด -->
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label for="elem-x" class="block text-xs font-semibold text-slate-200">ตำแหน่งแนวนอน X (%)</label>
-                            <input type="number" id="elem-x" min="0" max="100" step="0.5" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-2.5 py-1.5 text-xs font-mono">
-                        </div>
-                        <div>
-                            <label for="elem-y" class="block text-xs font-semibold text-slate-200">ตำแหน่งแนวตั้ง Y (%)</label>
-                            <input type="number" id="elem-y" min="0" max="100" step="0.5" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-2.5 py-1.5 text-xs font-mono">
-                        </div>
-                    </div>
-
-                    <!-- ขนาดอักษร / ขนาดกว้าง-ยาวรูปภาพ -->
-                    <div id="control-size-group">
-                        <label id="size-label" for="elem-size" class="block text-xs font-semibold text-slate-200">ขนาด</label>
-                        <div class="flex items-center gap-3">
-                            <input type="range" id="elem-size" min="10" max="1500" class="w-full accent-teal-500">
-                            <span id="elem-size-val" class="text-xs font-mono font-bold bg-slate-800 px-2 py-1 rounded">16px</span>
-                        </div>
-                    </div>
-
-                    <!-- ความสูงพื้นหลังแบบอิสระ ไม่เปลี่ยนความกว้าง -->
-                    <div id="control-background-height-group" class="hidden">
-                        <label for="elem-background-height" class="block text-xs font-semibold text-slate-200">ความสูงรูปพื้นหลัง</label>
-                        <div class="flex items-center gap-3">
-                            <input type="range" id="elem-background-height" min="10" max="1500" class="w-full accent-teal-500">
-                            <span id="elem-background-height-val" class="text-xs font-mono font-bold bg-slate-800 px-2 py-1 rounded">724px</span>
-                        </div>
-                        <p class="mt-1 text-[11px] text-slate-300">ปรับความกว้างและความสูงแยกกันได้ ภาพจะย่อหรือยืดจริงตามค่าที่กำหนด</p>
-                    </div>
-
-                    <!-- การหมุนแบบละเอียด -->
-                    <div>
-                        <label for="elem-rotate" class="block text-xs font-semibold text-slate-200">องศาการหมุน</label>
-                        <div class="flex items-center gap-3">
-                            <input type="range" id="elem-rotate" min="0" max="360" class="w-full accent-teal-500">
-                            <span id="elem-rotate-val" class="text-xs font-mono font-bold bg-slate-800 px-2 py-1 rounded">0°</span>
-                        </div>
-                    </div>
-
-                    <!-- สีตัวอักษร -->
-                    <div id="control-color-group">
-                        <label for="elem-color" class="block text-xs font-semibold text-slate-200">สีข้อความ</label>
-                        <div class="flex items-center gap-3 mt-1">
-                            <input type="color" id="elem-color" class="h-9 w-12 rounded border border-slate-500 bg-transparent cursor-pointer">
-                            <input type="text" id="elem-color-hex" aria-label="รหัสสีข้อความ (Hex)" class="w-24 rounded border border-slate-500 bg-slate-700 text-white px-2 py-1.5 text-xs text-center font-mono">
-                        </div>
-                    </div>
-
-                    <!-- ฟอนต์ที่เลือก -->
-                    <div id="control-font-group">
-                        <label for="elem-font" class="block text-xs font-semibold text-slate-200">ตระกูลฟอนต์ (Font Family)</label>
-                        <select id="elem-font" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs">
-                            <option value="Sarabun">Sarabun (ทางการ)</option>
-                            <option value="Charm">Charm (เขียนมือ/คลาสสิก)</option>
-                            <option value="Mitr">Mitr (ร่วมสมัย/โมเดิร์น)</option>
-                            <option value="Chakra Petch">Chakra Petch (กึ่งเทคโนโลยี)</option>
-                            <option value="Sriracha">Sriracha (ลายมือน่ารัก)</option>
-                        </select>
-                    </div>
-
-                    <!-- ความหนาอักษร -->
-                    <div id="control-weight-group">
-                        <label for="elem-weight" class="block text-xs font-semibold text-slate-200">ความหนาตัวอักษร</label>
-                        <select id="elem-weight" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs">
-                            <option value="normal">ปกติ (400)</option>
-                            <option value="500">ปานกลาง (500)</option>
-                            <option value="bold">หนา (700)</option>
-                            <option value="800">หนามาก (800)</option>
-                        </select>
-                    </div>
-
-                    <!-- จัดตำแหน่งข้อความ -->
-                    <fieldset id="control-align-group" class="border-0 p-0">
-                        <legend class="block text-xs font-semibold text-slate-200">จัดตำแหน่งข้อความ</legend>
-                        <div class="flex gap-1 mt-1">
-                            <button type="button" data-align="left" aria-pressed="false" class="align-btn flex-1 min-h-[40px] rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('left')">
-                                ◀ ซ้าย
-                            </button>
-                            <button type="button" data-align="center" aria-pressed="false" class="align-btn flex-1 min-h-[40px] rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('center')">
-                                ◆ กลาง
-                            </button>
-                            <button type="button" data-align="right" aria-pressed="false" class="align-btn flex-1 min-h-[40px] rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs font-bold hover:bg-slate-600 transition-colors" onclick="setTextAlign('right')">
-                                ▶ ขวา
-                            </button>
-                        </div>
-                    </fieldset>
-                </div>
-            </div>
-
-            <div class="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
-                <h2 class="text-sm font-bold text-white">ไฟล์รูปภาพหลัก</h2>
-                <?php foreach ($assetFields as $field => $asset): ?>
-                    <?php
-                    $currentPath = (string) ($settings[$field] ?? '');
-                    $currentUrl = certificate_renderer_asset_url($currentPath);
-                    $choices = $existingImages[$field];
-                    if ($currentPath !== '' && !isset($choices[$currentPath])) {
-                        $choices = [$currentPath => 'ภาพที่บันทึกไว้'] + $choices;
-                    }
-                    $canvasId = match ($field) {
-                        'background_image' => 'background',
-                        'logo_image' => 'logo',
-                        default => 'signature_image',
-                    };
-                    ?>
-                    <fieldset class="certificate-asset-picker" data-asset-canvas-id="<?= e($canvasId) ?>">
-                        <legend class="px-1 text-xs font-extrabold text-white"><?= e($asset['title']) ?></legend>
-                        <div class="certificate-asset-current">
-                            <img class="certificate-asset-thumb" alt="" data-asset-preview <?= $currentUrl === '' ? 'hidden' : 'src="' . e($currentUrl) . '"' ?>>
-                            <p class="min-w-0 text-xs text-slate-200">
-                                <span class="block font-bold">ตัวอย่างภาพที่เลือก</span>
-                                <span class="block break-words" role="status" data-asset-status><?= e($choices[$currentPath] ?? 'ยังไม่ได้เลือกภาพ') ?></span>
-                            </p>
-                        </div>
-                        <label class="text-xs font-bold text-slate-100" for="<?= e($field) ?>">อัปโหลด<?= e($asset['title']) ?>ใหม่</label>
-                        <input id="<?= e($field) ?>" name="<?= e($field) ?>" type="file" accept="image/png,image/jpeg,image/webp" class="certificate-asset-file text-xs text-slate-200" aria-describedby="asset-hint-<?= e($field) ?>">
-                        <p id="asset-hint-<?= e($field) ?>" class="text-xs leading-5 text-slate-300">PNG, JPG หรือ WEBP · <?= e($asset['hint']) ?></p>
-                        <details class="certificate-asset-library">
-                            <summary class="text-xs font-bold">เลือกจากคลัง<?= e($asset['title']) ?> (<?= count($choices) ?>)</summary>
-                            <div class="certificate-asset-grid">
-                                <label class="certificate-asset-choice is-empty text-xs">
-                                    <input type="radio" name="existing_<?= e($field) ?>" value="" <?= $currentPath === '' ? 'checked' : '' ?>>
-                                    <span>ไม่ใช้ภาพ</span>
-                                </label>
-                                <?php foreach ($choices as $path => $name): ?>
-                                    <?php $choiceUrl = certificate_renderer_asset_url((string) $path); ?>
-                                    <label class="certificate-asset-choice text-xs">
-                                        <input type="radio" name="existing_<?= e($field) ?>" value="<?= e((string) $path) ?>" data-asset-url="<?= e($choiceUrl) ?>" data-asset-name="<?= e($name) ?>" <?= $currentPath === $path ? 'checked' : '' ?>>
-                                        <img class="certificate-asset-thumb" src="<?= e($choiceUrl) ?>" alt="" loading="lazy" decoding="async">
-                                        <span class="truncate" title="<?= e($name) ?>"><?= e($name) ?></span>
-                                    </label>
-                                <?php endforeach; ?>
-                            </div>
-                            <?php if (!$choices): ?><p class="mt-2 text-xs text-slate-300">ยังไม่มีรูปในคลังประเภทนี้</p><?php endif; ?>
-                        </details>
-                    </fieldset>
-                <?php endforeach; ?>
-            </div>
-
-            <!-- ข้อความรับรองและฟิลด์ซิงค์ฐานข้อมูลเริ่มต้น -->
-            <div class="rounded-lg border border-slate-700 bg-slate-900/40 p-4 space-y-4">
-                <h2 class="text-sm font-bold text-white flex items-center gap-2">
-                    <span aria-hidden="true">📝</span> ข้อความพื้นฐาน (เพื่อจัดเก็บในระบบ)
-                </h2>
-                <div class="space-y-3">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-200" for="title_text">หัวข้อเกียรติบัตร</label>
-                        <textarea id="title_text" name="title_text" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('title','title_text',this.value)"><?= e($settings['title_text'] ?? '') ?></textarea>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-200" for="body_text">ข้อความคำรับรอง</label>
-                        <textarea id="body_text" name="body_text" rows="3" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('body','body_text',this.value)"><?= e($settings['body_text'] ?? '') ?></textarea>
-                        <p class="text-[11px] text-slate-300 mt-1">ใช้ตัวแปรได้: {{name}} (ผู้รับ), {{course}} (<?= $isPublicQuizDesigner ? 'ชื่อแบบทดสอบ' : 'วิชา' ?>), {{code}} (รหัสเกียรติบัตร), {{date}} (วันที่)</p>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-200" for="signature_name">ชื่อผู้ลงนาม</label>
-                        <textarea id="signature_name" name="signature_name" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('signature','signature_name',this.value)"><?= e($settings['signature_name'] ?? '') ?></textarea>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-200" for="issuer_name">หน่วยงานที่ออกให้</label>
-                        <textarea id="issuer_name" name="issuer_name" rows="2" class="mt-1 w-full rounded-lg border border-slate-500 bg-slate-700 text-white px-3 py-2 text-xs" oninput="syncCanvasText('issuer','issuer_name',this.value)"><?= e($settings['issuer_name'] ?? '') ?></textarea>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ปุ่มบันทึกข้อมูลหลักสูตร -->
-            <button type="submit" class="w-full min-h-[44px] rounded-lg bg-teal-600 hover:bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-lg flex items-center justify-center gap-2 transition-colors">
-                💾 <?= $isPublicQuizDesigner ? 'บันทึกแม่แบบเฉพาะแบบทดสอบ' : 'บันทึกแบบเกียรติบัตรลงระบบ' ?>
+        <div class="cert-topbar-actions">
+            <button type="button" class="cd-btn cd-btn-sm" data-cert-action="export-png" title="ดาวน์โหลดภาพเกียรติบัตร PNG">
+                <?= cert_designer_icon('download') ?>
+                <span>PNG</span>
             </button>
-        </form>
+            <button type="button" class="cd-btn cd-btn-sm" data-cert-action="export-pdf" title="ส่งออกไฟล์ PDF ขนาด A4">
+                <?= cert_designer_icon('pdf') ?>
+                <span>PDF (A4)</span>
+            </button>
+            <button type="submit" form="settings-form" class="cd-btn cd-btn-primary" data-cert-save-btn>
+                <?= cert_designer_icon('save') ?>
+                <span><?= e($saveButtonLabel) ?></span>
+                <kbd class="cd-kbd">Ctrl+S</kbd>
+            </button>
+        </div>
     </div>
 
-    <!-- ส่วนขวา: พื้นที่ Canvas ออกแบบในกระดาษ A4 Landscape -->
-    <div class="flex-1 p-4 sm:p-6 flex flex-col items-center justify-center min-w-0">
-        <!-- แถบปุ่มควบคุมรวดเร็ว (Toolbar) -->
-        <div class="w-full max-w-5xl mb-4 flex flex-wrap gap-2 items-center justify-between">
-            <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="addCustomTextBox()" class="min-h-[40px] rounded-lg bg-teal-600/20 text-teal-200 border border-teal-500/40 px-3 py-2 text-xs font-bold hover:bg-teal-600/30 flex items-center gap-1.5 transition-colors">
-                    ➕ เพิ่มข้อความ
+    <!-- พื้นที่ทำงานแบบ 2 ฝั่ง: แผงควบคุมแบบแท็บ (ซ้าย) + แคนวาส A4 (ขวา) -->
+    <div class="cert-studio-body">
+        <aside class="cert-sidebar" aria-label="แผงควบคุมการออกแบบเกียรติบัตร">
+            <div class="cert-tablist" role="tablist" focusgroup="tablist nomemory" aria-label="หมวดเครื่องมือออกแบบ">
+                <button type="button" role="tab" id="tab-inspector" class="cert-tab" data-tab-target="panel-inspector" aria-selected="true" focusgroupstart>
+                    <?= cert_designer_icon('sliders') ?>
+                    <span>ปรับแต่ง</span>
                 </button>
-                <button type="button" onclick="triggerCustomImageUpload()" class="min-h-[40px] rounded-lg bg-teal-600/20 text-teal-200 border border-teal-500/40 px-3 py-2 text-xs font-bold hover:bg-teal-600/30 flex items-center gap-1.5 transition-colors">
-                    🖼️ เพิ่มรูปภาพอิสระ
+                <button type="button" role="tab" id="tab-text" class="cert-tab" data-tab-target="panel-text" aria-selected="false">
+                    <?= cert_designer_icon('text') ?>
+                    <span>ข้อความ</span>
                 </button>
-                <input type="file" id="custom-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="handleCustomImageUpload(event)">
-                <button type="button" id="btn-undo-cert" onclick="undoCertificateChange()" class="min-h-[40px] rounded-lg bg-slate-700 text-slate-100 border border-slate-500 px-3 py-2 text-xs font-bold hover:bg-slate-600 flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled title="เลิกทำ (Ctrl+Z)">
-                    ↩ เลิกทำ
+                <button type="button" role="tab" id="tab-assets" class="cert-tab" data-tab-target="panel-assets" aria-selected="false">
+                    <?= cert_designer_icon('image') ?>
+                    <span>รูปภาพ</span>
                 </button>
-                <button type="button" id="btn-delete-elem" onclick="deleteSelectedElement()" class="min-h-[40px] rounded-lg bg-red-950/50 text-red-300 border border-red-500/30 px-3 py-2 text-xs font-bold hover:bg-red-900/40 flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled>
-                    🗑️ ลบองค์ประกอบ
+                <button type="button" role="tab" id="tab-templates" class="cert-tab" data-tab-target="panel-templates" aria-selected="false">
+                    <?= cert_designer_icon('copy') ?>
+                    <span>แม่แบบ</span>
                 </button>
             </div>
 
-            <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="exportAsPNG()" class="min-h-[40px] rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-500 px-3 py-2 text-xs font-bold text-white flex items-center gap-1.5 transition-colors">
-                    🖼️ ดาวน์โหลด PNG
-                </button>
-                <button type="button" onclick="exportAsPDF()" class="min-h-[40px] rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 px-4 py-2 text-xs font-bold text-white flex items-center gap-1.5 transition-colors shadow-md">
-                    📄 ส่งออก PDF (A4)
-                </button>
-            </div>
-        </div>
+            <div class="cert-sidebar-scroll">
+                <!-- แท็บ 1: ปรับแต่งองค์ประกอบ (แยกอยู่นอก #settings-form เพื่อไม่ให้การตรวจสอบฟิลด์มาขวางการบันทึก) -->
+                <div id="panel-inspector" role="tabpanel" aria-labelledby="tab-inspector">
+                    <div class="cert-panel-inner">
+                        <?php if ($isPublicQuizDesigner): ?>
+                            <div class="cd-card cd-card-muted">
+                                <p class="cd-field-hint">
+                                    <strong>แม่แบบเฉพาะแบบทดสอบ:</strong> การบันทึกหน้านี้ไม่กระทบแม่แบบหลักสูตร <?= e((string) $course['title']) ?>
+                                </p>
+                            </div>
+                        <?php endif; ?>
 
-        <!-- หน้าต่าง Canvas สำหรับลากวาง ออกแบบด้วยอัตราส่วนทองคำ A4 แนวนอน (1.414:1) -->
-        <div id="canvas-container" class="canvas-container p-4 sm:p-6 rounded-2xl w-full max-w-5xl border border-slate-700">
-            <div id="canvas-scale-stage" class="canvas-scale-stage">
-                <div id="canvas-scale-wrapper" class="canvas-scale-wrapper">
-                    <?php render_certificate_canvas($settings, $sampleAttempt, [
-                        'id' => 'certificate-preview',
-                        'interactive' => true,
-                        'canvas_classes' => 'a4-canvas shrink-0 select-none rounded-lg',
-                    ]); ?>
+                        <!-- แถบเลือกชั้นองค์ประกอบได้ทันทีใน 1 คลิก -->
+                        <section class="cd-card cd-card-muted" aria-labelledby="layers-heading">
+                            <div class="cd-card-header">
+                                <h2 id="layers-heading" class="cd-card-title"><?= cert_designer_icon('layers') ?> เลือกองค์ประกอบ</h2>
+                                <span class="cd-field-hint">คลิกเพื่อเลือกทันที</span>
+                            </div>
+                            <div id="cert-layer-chips" class="cd-layer-chips" role="group" aria-label="รายการองค์ประกอบบนเกียรติบัตร"></div>
+                        </section>
+
+                        <!-- ตัวช่วยปรับแต่งองค์ประกอบที่เลือก -->
+                        <section id="inspector-panel" class="cd-card" aria-labelledby="inspector-heading">
+                            <div class="cd-card-header">
+                                <h2 id="inspector-heading" class="cd-card-title"><?= cert_designer_icon('sliders') ?> คุณสมบัติ</h2>
+                                <span id="inspector-selected-name" class="cd-badge" hidden></span>
+                            </div>
+
+                            <div id="inspector-empty" class="cd-empty-inspector">
+                                <strong>ยังไม่ได้เลือกองค์ประกอบ</strong>
+                                <p>คลิกเลือกองค์ประกอบจากรายการด้านบน หรือคลิกที่วัตถุบนแผ่นเกียรติบัตร เพื่อย้ายตำแหน่ง ปรับขนาด ฟอนต์ หรือสีได้อิสระ</p>
+                            </div>
+
+                            <div id="inspector-controls" class="hidden space-y-3">
+                                <!-- เนื้อหาข้อความ -->
+                                <div id="control-text-group" class="cd-field">
+                                    <label for="elem-text" class="cd-field-label">เนื้อหาข้อความ</label>
+                                    <textarea id="elem-text" rows="2" class="cd-textarea"></textarea>
+                                </div>
+
+                                <!-- พิกัด X / Y อิสระ (step="any" ไม่มีข้อจำกัดลงท้าย 0.5 หรือ 0) -->
+                                <div class="cd-field">
+                                    <div class="cd-grid-2">
+                                        <div class="cd-field">
+                                            <label for="elem-x" class="cd-field-label">แนวนอน X (%)</label>
+                                            <input type="number" id="elem-x" min="0" max="100" step="any" inputmode="decimal" class="cd-input cd-input-mono">
+                                        </div>
+                                        <div class="cd-field">
+                                            <label for="elem-y" class="cd-field-label">แนวตั้ง Y (%)</label>
+                                            <input type="number" id="elem-y" min="0" max="100" step="any" inputmode="decimal" class="cd-input cd-input-mono">
+                                        </div>
+                                    </div>
+                                    <div class="cd-quick-actions">
+                                        <button type="button" class="cd-quick-btn" data-cert-action="center-x" title="จัดกึ่งกลางแนวนอน (X = 50%)">
+                                            <?= cert_designer_icon('center-x') ?> กึ่งกลางแนวนอน
+                                        </button>
+                                        <button type="button" class="cd-quick-btn" data-cert-action="center-y" title="จัดกึ่งกลางแนวตั้ง (Y = 50%)">
+                                            <?= cert_designer_icon('center-y') ?> กึ่งกลางแนวตั้ง
+                                        </button>
+                                        <button type="button" id="btn-fit-background" class="cd-quick-btn hidden" data-cert-action="fit-background" title="ปรับพื้นหลังให้พอดีขนาดกระดาษ A4 (1024 × 724)">
+                                            <?= cert_designer_icon('maximize') ?> พอดีแผ่น A4
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- ขนาดตัวอักษร / ความกว้างรูปภาพ -->
+                                <div id="control-size-group" class="cd-field">
+                                    <label id="size-label" for="elem-size" class="cd-field-label">ขนาด</label>
+                                    <div class="cd-range-row">
+                                        <input type="range" id="elem-size" min="10" max="1500" step="1" class="cd-range">
+                                        <div class="cd-unit-input">
+                                            <input type="number" id="elem-size-num" min="8" max="1500" step="any" inputmode="decimal" aria-label="ค่าขนาดเป็นพิกเซล">
+                                            <span>px</span>
+                                        </div>
+                                    </div>
+                                    <span id="elem-size-val" class="sr-only">16px</span>
+                                </div>
+
+                                <!-- ความสูงพื้นหลังอิสระ -->
+                                <div id="control-background-height-group" class="cd-field hidden">
+                                    <label for="elem-background-height" class="cd-field-label">ความสูงรูปพื้นหลัง</label>
+                                    <div class="cd-range-row">
+                                        <input type="range" id="elem-background-height" min="10" max="1500" step="1" class="cd-range">
+                                        <div class="cd-unit-input">
+                                            <input type="number" id="elem-background-height-num" min="10" max="1500" step="any" inputmode="decimal" aria-label="ค่าความสูงรูปพื้นหลังเป็นพิกเซล">
+                                            <span>px</span>
+                                        </div>
+                                    </div>
+                                    <span id="elem-background-height-val" class="sr-only">724px</span>
+                                    <p class="cd-field-hint">ลากหรือพิมพ์ตัวเลขได้อิสระ ปรับความกว้างและความสูงแยกกันได้</p>
+                                </div>
+
+                                <!-- องศาการหมุน -->
+                                <div class="cd-field">
+                                    <div class="cd-field-label">
+                                        <label for="elem-rotate">องศาการหมุน</label>
+                                        <button type="button" class="cd-quick-btn" data-cert-action="reset-rotate" title="รีเซ็ตมุมหมุนเป็น 0 องศา">
+                                            <?= cert_designer_icon('rotate-ccw') ?> 0°
+                                        </button>
+                                    </div>
+                                    <div class="cd-range-row">
+                                        <input type="range" id="elem-rotate" min="0" max="360" step="1" class="cd-range">
+                                        <div class="cd-unit-input">
+                                            <input type="number" id="elem-rotate-num" min="-360" max="360" step="any" inputmode="decimal" aria-label="ค่าองศาการหมุน">
+                                            <span>°</span>
+                                        </div>
+                                    </div>
+                                    <span id="elem-rotate-val" class="sr-only">0°</span>
+                                </div>
+
+                                <!-- สีข้อความ -->
+                                <div id="control-color-group" class="cd-field">
+                                    <label for="elem-color" class="cd-field-label">สีข้อความ</label>
+                                    <div class="cd-color-row">
+                                        <input type="color" id="elem-color" class="cd-color-picker">
+                                        <input type="text" id="elem-color-hex" aria-label="รหัสสีข้อความ (Hex)" autocorrect="off" autocapitalize="none" spellcheck="false" class="cd-input cd-input-mono" style="max-width: 108px;">
+                                    </div>
+                                    <div class="cd-swatches" role="group" aria-label="ชุดสีแนะนำสำหรับเกียรติบัตร">
+                                        <?php foreach ($colorSwatches as $hex => $label): ?>
+                                            <button type="button" class="cd-swatch" style="background-color: <?= e($hex) ?>;" data-color-swatch="<?= e($hex) ?>" title="<?= e($label) ?>" aria-label="เลือกสี<?= e($label) ?>"></button>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+
+                                <!-- ฟอนต์และน้ำหนัก -->
+                                <div class="cd-grid-2">
+                                    <div id="control-font-group" class="cd-field">
+                                        <label for="elem-font" class="cd-field-label">ฟอนต์</label>
+                                        <select id="elem-font" class="cd-select">
+                                            <option value="Sarabun">Sarabun (ทางการ)</option>
+                                            <option value="Charm">Charm (คลาสสิก)</option>
+                                            <option value="Mitr">Mitr (โมเดิร์น)</option>
+                                            <option value="Chakra Petch">Chakra Petch</option>
+                                            <option value="Sriracha">Sriracha (ลายมือ)</option>
+                                        </select>
+                                    </div>
+                                    <div id="control-weight-group" class="cd-field">
+                                        <label for="elem-weight" class="cd-field-label">ความหนา</label>
+                                        <select id="elem-weight" class="cd-select">
+                                            <option value="normal">ปกติ (400)</option>
+                                            <option value="500">ปานกลาง (500)</option>
+                                            <option value="bold">หนา (700)</option>
+                                            <option value="800">หนามาก (800)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- จัดตำแหน่งข้อความ -->
+                                <fieldset id="control-align-group" class="cd-field border-0 p-0">
+                                    <legend class="cd-field-label">จัดแนวข้อความ</legend>
+                                    <div class="cd-segmented">
+                                        <button type="button" data-align="left" aria-pressed="false" class="align-btn cd-align-btn">
+                                            <?= cert_designer_icon('align-left') ?> ซ้าย
+                                        </button>
+                                        <button type="button" data-align="center" aria-pressed="false" class="align-btn cd-align-btn">
+                                            <?= cert_designer_icon('align-center') ?> กลาง
+                                        </button>
+                                        <button type="button" data-align="right" aria-pressed="false" class="align-btn cd-align-btn">
+                                            <?= cert_designer_icon('align-right') ?> ขวา
+                                        </button>
+                                    </div>
+                                </fieldset>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+
+                <!-- ฟอร์มหลักสำหรับบันทึกข้อความ รูปภาพ และพิกัด JSON -->
+                <form id="settings-form" method="post" action="certificate_settings.php?<?= e($designerQuery) ?>" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" id="positions" name="positions" value="<?= e(json_encode($positions, JSON_UNESCAPED_UNICODE)) ?>">
+
+                    <!-- แท็บ 2: ข้อความพื้นฐาน -->
+                    <div id="panel-text" role="tabpanel" aria-labelledby="tab-text" hidden>
+                        <div class="cert-panel-inner">
+                            <section class="cd-card" aria-labelledby="texts-heading">
+                                <h2 id="texts-heading" class="cd-card-title"><?= cert_designer_icon('text') ?> ข้อความบนเกียรติบัตร</h2>
+
+                                <div class="cd-field">
+                                    <label class="cd-field-label" for="title_text">หัวข้อเกียรติบัตร</label>
+                                    <textarea id="title_text" name="title_text" rows="2" class="cd-textarea" data-sync-canvas="title"><?= e($settings['title_text'] ?? '') ?></textarea>
+                                </div>
+
+                                <div class="cd-field">
+                                    <label class="cd-field-label" for="body_text">ข้อความคำรับรอง</label>
+                                    <textarea id="body_text" name="body_text" rows="4" class="cd-textarea" data-sync-canvas="body"><?= e($settings['body_text'] ?? '') ?></textarea>
+                                    <p class="cd-field-hint">คลิกแทรกตัวแปรอัตโนมัติลงในข้อความคำรับรอง:</p>
+                                    <div class="cd-var-chips" role="group" aria-label="ตัวแปรสำหรับข้อความคำรับรอง">
+                                        <button type="button" class="cd-var-chip" data-insert-var="{{name}}">+ ชื่อผู้รับ ({{name}})</button>
+                                        <button type="button" class="cd-var-chip" data-insert-var="{{course}}">+ <?= $isPublicQuizDesigner ? 'ชื่อแบบทดสอบ' : 'ชื่อหลักสูตร' ?> ({{course}})</button>
+                                        <button type="button" class="cd-var-chip" data-insert-var="{{code}}">+ รหัส ({{code}})</button>
+                                        <button type="button" class="cd-var-chip" data-insert-var="{{date}}">+ วันที่ ({{date}})</button>
+                                    </div>
+                                </div>
+
+                                <div class="cd-field">
+                                    <label class="cd-field-label" for="signature_name">ชื่อผู้ลงนาม</label>
+                                    <textarea id="signature_name" name="signature_name" rows="2" class="cd-textarea" data-sync-canvas="signature"><?= e($settings['signature_name'] ?? '') ?></textarea>
+                                </div>
+
+                                <div class="cd-field">
+                                    <label class="cd-field-label" for="issuer_name">ตำแหน่ง / หน่วยงานที่ออกให้</label>
+                                    <textarea id="issuer_name" name="issuer_name" rows="2" class="cd-textarea" data-sync-canvas="issuer"><?= e($settings['issuer_name'] ?? '') ?></textarea>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+
+                    <!-- แท็บ 3: รูปภาพหลัก (พื้นหลัง โลโก้ ลายเซ็น) -->
+                    <div id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
+                        <div class="cert-panel-inner">
+                            <?php foreach ($assetFields as $field => $asset): ?>
+                                <?php
+                                $currentPath = (string) ($settings[$field] ?? '');
+                                $currentUrl = certificate_renderer_asset_url($currentPath);
+                                $choices = $existingImages[$field];
+                                if ($currentPath !== '' && !isset($choices[$currentPath])) {
+                                    $choices = [$currentPath => 'ภาพที่บันทึกไว้'] + $choices;
+                                }
+                                $canvasId = match ($field) {
+                                    'background_image' => 'background',
+                                    'logo_image' => 'logo',
+                                    default => 'signature_image',
+                                };
+                                ?>
+                                <fieldset class="certificate-asset-picker" data-asset-canvas-id="<?= e($canvasId) ?>">
+                                    <legend><?= e($asset['title']) ?></legend>
+                                    <div class="certificate-asset-current">
+                                        <img class="certificate-asset-thumb" alt="" data-asset-preview <?= $currentUrl === '' ? 'hidden' : 'src="' . e($currentUrl) . '"' ?>>
+                                        <p class="min-w-0 text-xs" style="color: var(--cd-muted);">
+                                            <span class="block font-bold" style="color: var(--cd-ink);">ภาพที่ใช้งานอยู่</span>
+                                            <span class="block break-words" role="status" data-asset-status><?= e($choices[$currentPath] ?? 'ยังไม่ได้เลือกภาพ') ?></span>
+                                        </p>
+                                    </div>
+                                    <div class="cd-field">
+                                        <label class="cd-field-label" for="<?= e($field) ?>">อัปโหลด<?= e($asset['title']) ?>ใหม่</label>
+                                        <input id="<?= e($field) ?>" name="<?= e($field) ?>" type="file" accept="image/png,image/jpeg,image/webp" class="certificate-asset-file" aria-describedby="asset-hint-<?= e($field) ?>">
+                                        <p id="asset-hint-<?= e($field) ?>" class="cd-field-hint">PNG, JPG หรือ WEBP · <?= e($asset['hint']) ?></p>
+                                    </div>
+                                    <details class="certificate-asset-library">
+                                        <summary>เลือกจากคลัง<?= e($asset['title']) ?> (<?= count($choices) ?>)</summary>
+                                        <div class="certificate-asset-grid">
+                                            <label class="certificate-asset-choice is-empty">
+                                                <input type="radio" name="existing_<?= e($field) ?>" value="" <?= $currentPath === '' ? 'checked' : '' ?>>
+                                                <span>ไม่ใช้ภาพ</span>
+                                            </label>
+                                            <?php foreach ($choices as $path => $name): ?>
+                                                <?php $choiceUrl = certificate_renderer_asset_url((string) $path); ?>
+                                                <label class="certificate-asset-choice">
+                                                    <input type="radio" name="existing_<?= e($field) ?>" value="<?= e((string) $path) ?>" data-asset-url="<?= e($choiceUrl) ?>" data-asset-name="<?= e($name) ?>" <?= $currentPath === $path ? 'checked' : '' ?>>
+                                                    <img class="certificate-asset-thumb" src="<?= e($choiceUrl) ?>" alt="" loading="lazy" decoding="async">
+                                                    <span class="truncate" title="<?= e($name) ?>"><?= e($name) ?></span>
+                                                </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                        <?php if (!$choices): ?><p class="cd-field-hint mt-2">ยังไม่มีรูปในคลังประเภทนี้</p><?php endif; ?>
+                                    </details>
+                                </fieldset>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- แท็บ 4: คัดลอกตำแหน่ง/แม่แบบจากหลักสูตรอื่น (แยกเป็นฟอร์มเฉพาะเพื่อไม่รบกวนการบันทึกหลัก) -->
+                <div id="panel-templates" role="tabpanel" aria-labelledby="tab-templates" hidden>
+                    <div class="cert-panel-inner">
+                        <form id="copy-layout-form" method="post" action="certificate_settings.php?<?= e($designerQuery) ?>" class="cd-card">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="certificate_action" value="copy_layout">
+
+                            <div class="cd-card-header">
+                                <h2 class="cd-card-title"><?= cert_designer_icon('copy') ?> <?= $isPublicQuizDesigner ? 'เริ่มจากแม่แบบหลักสูตร' : 'คัดลอกตำแหน่งจากหลักสูตรอื่น' ?></h2>
+                                <?php render_help_tooltip('การคัดลอกตำแหน่งเกียรติบัตร', 'คัดลอกตำแหน่ง ขนาด ฟอนต์ และสีจากหลักสูตรต้นแบบได้ทันที โดยไม่เขียนทับภาพพื้นหลังหรือชื่อหลักสูตรปัจจุบัน', 'admin-certificates'); ?>
+                            </div>
+
+                            <p class="cd-field-hint"><?= $isPublicQuizDesigner ? 'คัดลอกรูปภาพ ผู้ลงนาม รูปแบบ และตำแหน่งมาเป็นจุดเริ่มต้น โดยยังคงหัวข้อและข้อความรับรองเฉพาะแบบทดสอบนี้ไว้' : 'คัดลอกตำแหน่ง ขนาด การหมุน ฟอนต์ และสี โดยยังคงรูปภาพและข้อความหลักของหลักสูตรนี้ไว้' ?></p>
+
+                            <?php if ($layoutCourses): ?>
+                                <div class="cd-field">
+                                    <label class="cd-field-label" for="layout_source_course_id">เลือกหลักสูตรต้นแบบ</label>
+                                    <select id="layout_source_course_id" name="layout_source_course_id" class="cd-select" required>
+                                        <option value="">-- เลือกแบบตำแหน่งที่ต้องการ --</option>
+                                        <?php foreach ($layoutCourses as $layoutCourse): ?>
+                                            <option value="<?= (int) $layoutCourse['id'] ?>"><?= e($layoutCourse['title']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <button type="submit" class="cd-btn cd-btn-subtle w-full">
+                                    <?= cert_designer_icon('copy') ?>
+                                    <span><?= $isPublicQuizDesigner ? 'คัดลอกแม่แบบหลักสูตรที่เลือก' : 'นำตำแหน่งจากหลักสูตรที่เลือกมาใช้' ?></span>
+                                </button>
+                            <?php else: ?>
+                                <p class="cd-field-hint">ยังไม่มีหลักสูตรอื่นที่บันทึกตำแหน่งไว้</p>
+                            <?php endif; ?>
+                        </form>
+                    </div>
                 </div>
             </div>
-        </div>
+
+            <!-- ปุ่มบันทึกปักหมุดท้ายแผงซ้าย (กดได้ทันทีไม่ต้องเลื่อนหา) -->
+            <div class="cert-sidebar-footer">
+                <button type="submit" form="settings-form" class="cd-btn cd-btn-primary" data-cert-save-btn>
+                    <?= cert_designer_icon('save') ?>
+                    <span><?= e($isPublicQuizDesigner ? 'บันทึกแม่แบบเฉพาะแบบทดสอบ' : 'บันทึกแบบเกียรติบัตรลงระบบ') ?></span>
+                </button>
+                <p class="cert-footer-hint">บันทึกได้ทันทีทุกแท็บ หรือกด Ctrl+S / ⌘+S</p>
+            </div>
+        </aside>
+
+        <!-- พื้นที่แคนวาสฝั่งขวา: แสดงผลกระดาษ A4 แนวนอน 1024 × 724 -->
+        <section class="cert-stage" aria-label="พื้นที่ออกแบบเกียรติบัตรขนาด A4">
+            <div class="cert-canvas-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="เครื่องมือจัดการองค์ประกอบบนเกียรติบัตร" aria-controls="certificate-preview">
+                <div class="cert-toolbar-group" role="group" aria-label="เพิ่มองค์ประกอบ">
+                    <button type="button" class="cd-btn cd-btn-sm cd-btn-subtle" data-cert-action="add-text">
+                        <?= cert_designer_icon('plus') ?>
+                        <span>เพิ่มข้อความ</span>
+                    </button>
+                    <button type="button" class="cd-btn cd-btn-sm cd-btn-subtle" data-cert-action="add-image">
+                        <?= cert_designer_icon('image') ?>
+                        <span>เพิ่มรูปภาพ</span>
+                    </button>
+                    <input type="file" id="custom-image-input" accept="image/png,image/jpeg,image/webp" class="hidden">
+                </div>
+
+                <span class="cert-toolbar-sep" role="separator" aria-orientation="vertical"></span>
+
+                <div class="cert-toolbar-group" role="group" aria-label="ประวัติและการลบ">
+                    <button type="button" id="btn-undo-cert" class="cd-btn cd-btn-sm" data-cert-action="undo" aria-disabled="true" title="เลิกทำ (Ctrl+Z)">
+                        <?= cert_designer_icon('undo') ?>
+                        <span>เลิกทำ</span>
+                    </button>
+                    <button type="button" id="btn-delete-elem" class="cd-btn cd-btn-sm cd-btn-danger" data-cert-action="delete" aria-disabled="true" title="ลบองค์ประกอบเพิ่มเติมที่เลือก">
+                        <?= cert_designer_icon('trash') ?>
+                        <span>ลบที่เลือก</span>
+                    </button>
+                </div>
+
+                <span class="cert-toolbar-sep" role="separator" aria-orientation="vertical"></span>
+
+                <div class="cert-toolbar-group" role="group" aria-label="ตัวช่วยแคนวาส">
+                    <button type="button" id="btn-lock-bg" class="cd-btn cd-btn-sm" data-cert-action="toggle-bg-lock" aria-pressed="false" title="ล็อกพื้นหลังไม่ให้เผลอลากขยับขณะจัดข้อความ">
+                        <span data-bg-lock-icon><?= cert_designer_icon('unlock') ?></span>
+                        <span data-bg-lock-label>พื้นหลัง: อิสระ</span>
+                    </button>
+                    <span id="cert-zoom-label" class="cert-zoom-pill" aria-label="ขนาดการย่อแสดงผลแคนวาส">100%</span>
+                </div>
+            </div>
+
+            <div id="canvas-container" class="canvas-container">
+                <div id="canvas-scale-stage" class="canvas-scale-stage">
+                    <div id="canvas-scale-wrapper" class="canvas-scale-wrapper">
+                        <?php render_certificate_canvas($settings, $sampleAttempt, [
+                            'id' => 'certificate-preview',
+                            'interactive' => true,
+                            'canvas_classes' => 'a4-canvas shrink-0 select-none',
+                        ]); ?>
+                    </div>
+                </div>
+            </div>
+
+            <p class="cert-stage-hint">ลากองค์ประกอบและพื้นหลังได้อิสระ · ดับเบิลคลิกที่ข้อความเพื่อพิมพ์แก้ · ปุ่มลูกศรขยับ 0.5% (Alt+ลูกศร 0.1% · Shift+ลูกศร 2%) · Ctrl+S บันทึก</p>
+            <p id="cert-live-status" class="sr-only" role="status" aria-live="polite"></p>
+        </section>
     </div>
 </div>
 
@@ -696,6 +645,6 @@ render_header(
     'sampleCode' => (string) $sampleAttempt['certificate_code'],
     'sampleDate' => certificate_issue_date($sampleAttempt),
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-<script defer src="<?= e(app_base_url()) ?>/assets/js/admin-certificate-designer.js?v=<?= is_file(__DIR__ . '/../assets/js/admin-certificate-designer.js') ? filemtime(__DIR__ . '/../assets/js/admin-certificate-designer.js') : time() ?>"></script>
+<script defer src="<?= e($base) ?>/assets/js/admin-certificate-designer.js?v=<?= $designerJsVer ?>"></script>
 
 <?php render_footer(); ?>
