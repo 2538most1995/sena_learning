@@ -508,8 +508,8 @@ function homepage_render_progress(array $data, bool $preview): void
     <ul class="nh-progress-list" aria-label="ความคืบหน้ารายหลักสูตร">
         <?php foreach ($data['tracked'] as $course): ?>
         <li>
-            <?php if ($preview): ?><strong><?= e($course['title']) ?></strong>
-            <?php else: ?><a href="<?= e(homepage_attempt_url($course['attempt'])) ?>"><?= e($course['title']) ?></a><?php endif; ?>
+            <?php if ($preview): ?><strong title="<?= e($course['title']) ?>"><?= e($course['title']) ?></strong>
+            <?php else: ?><a href="<?= e(homepage_attempt_url($course['attempt'])) ?>" title="<?= e($course['title']) ?>"><?= e($course['title']) ?></a><?php endif; ?>
             <?php homepage_meter($course['percent'], 'ความคืบหน้า ' . $course['title']); ?>
         </li>
         <?php endforeach; ?>
@@ -616,7 +616,7 @@ function homepage_render_certificates(array $data, bool $preview): void
             <li>
                 <span class="nh-symbol nh-symbol-award"><?= homepage_icon('award') ?></span>
                 <span class="min-w-0">
-                    <strong><?= e($certificate['course_title']) ?></strong>
+                    <strong title="<?= e($certificate['course_title']) ?>"><?= e($certificate['course_title']) ?></strong>
                     <span>ออกเมื่อ <?= e(date('d/m/Y', strtotime($certificate['updated_at']))) ?></span>
                 </span>
                 <?php homepage_action('เปิดเกียรติบัตร', attempt_url(app_base_url() . '/certificate.php', $certificate, $certificateQuery), 'outline', $preview); ?>
@@ -727,7 +727,9 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                     </div>
                 <?php endif; ?>
                 <?php if (!$enabled): ?><p class="nh-empty">ยังไม่มีส่วนที่เปิดแสดงในหน้าเรียน</p><?php endif; ?>
-                <?php foreach ($enabled as $section): ?>
+                <?php
+                $renderHomepageSection = static function (string $section) use ($data, $enabled, $preview): void {
+                    ?>
                     <section id="<?= e(homepage_section_anchor($section)) ?>" class="nh-section nh-section-<?= e($section) ?>" data-homepage-section="<?= e($section) ?>">
                         <?php match ($section) {
                             'welcome' => homepage_render_welcome($data, $enabled, $preview),
@@ -739,7 +741,35 @@ function render_learning_homepage(array $settings, bool $preview = false): void
                             'categories' => homepage_render_categories($data, $enabled, $preview),
                         }; ?>
                     </section>
-                <?php endforeach; ?>
+                    <?php
+                };
+                $stripMembers = ['progress', 'categories', 'certificates'];
+                $supportsOverviewStrip = in_array($settings['template'], ['dashboard', 'featured', 'quick'], true);
+                $sectionCount = count($enabled);
+                for ($idx = 0; $idx < $sectionCount; $idx++):
+                    if ($supportsOverviewStrip && in_array($enabled[$idx], $stripMembers, true)) {
+                        $group = [];
+                        while ($idx < $sectionCount && in_array($enabled[$idx], $stripMembers, true)) {
+                            $group[] = $enabled[$idx];
+                            $idx++;
+                        }
+                        $idx--;
+                        if (count($group) >= 2):
+                            ?>
+                            <div class="nh-overview-strip" style="--hub-cols: <?= count($group) ?>">
+                                <?php foreach ($group as $memberSection): ?>
+                                    <?php $renderHomepageSection($memberSection); ?>
+                                <?php endforeach; ?>
+                            </div>
+                            <?php
+                            continue;
+                        endif;
+                        $renderHomepageSection($group[0]);
+                        continue;
+                    }
+                    $renderHomepageSection($enabled[$idx]);
+                endfor;
+                ?>
             </main>
         </div>
         <?php homepage_render_nav($mobileNavItems, 'bottom'); ?>

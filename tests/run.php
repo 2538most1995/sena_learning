@@ -225,5 +225,39 @@ assert_true(
     'CERT: primary button hover outranks base .cd-btn hover specificity'
 );
 
+// 11. Homepage Dashboard: overview trio sits above library & legacy default order upgrades cleanly
+require_once $rootDir . '/includes/homepage.php';
+$dashDefault = homepage_default_settings('dashboard');
+assert_same(
+    ['welcome', 'resume', 'stats', 'progress', 'categories', 'certificates', 'library'],
+    array_column($dashDefault['sections'], 'id'),
+    'HOME: default dashboard places progress, categories, certificates above library'
+);
+$legacyDash = homepage_clean_settings([
+    'template' => 'dashboard',
+    'sections' => array_map(
+        static fn (string $id): array => ['id' => $id, 'enabled' => $id !== 'stats'],
+        ['welcome', 'resume', 'stats', 'library', 'progress', 'categories', 'certificates']
+    ),
+]);
+assert_same(
+    ['welcome', 'resume', 'stats', 'progress', 'categories', 'certificates', 'library'],
+    array_column($legacyDash['sections'], 'id'),
+    'HOME: legacy default dashboard order upgrades overview trio above library'
+);
+assert_same(false, $legacyDash['sections'][2]['enabled'] ?? null, 'HOME: upgrade preserves disabled section flags');
+$customDash = homepage_clean_settings([
+    'template' => 'dashboard',
+    'sections' => array_map(
+        static fn (string $id): array => ['id' => $id, 'enabled' => true],
+        ['welcome', 'library', 'resume', 'stats', 'progress', 'categories', 'certificates']
+    ),
+]);
+assert_same(
+    ['welcome', 'library', 'resume', 'stats', 'progress', 'categories', 'certificates'],
+    array_column($customDash['sections'], 'id'),
+    'HOME: custom admin dashboard section order is preserved'
+);
+
 echo "\nSummary: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

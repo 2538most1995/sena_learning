@@ -19,7 +19,7 @@ function homepage_sections(): array
 function homepage_templates(): array
 {
     $layouts = [
-        'dashboard' => ['Learning Dashboard', 'ภาพรวมการเรียนและหลักสูตรในหน้าเดียว', 'top', 'cover', 'welcome resume stats library progress categories certificates'],
+        'dashboard' => ['Learning Dashboard', 'ภาพรวมการเรียนและหลักสูตรในหน้าเดียว', 'top', 'cover', 'welcome resume stats progress categories certificates library'],
         'marketplace' => ['Course Marketplace', 'ค้นหาหลักสูตรก่อน แล้วเลือกดูข้อมูลการเรียนของตนเอง', 'inline', 'cover', 'welcome library categories resume stats progress certificates'],
         'workspace' => ['Study Workspace', 'แถบนำทางด้านข้างพร้อมแผงเรียนต่อและความคืบหน้า', 'rail', 'horizontal', 'welcome resume progress library stats certificates categories'],
         'focus' => ['Focus Learning', 'เริ่มจากบทเรียนล่าสุดในคอลัมน์เดียว', 'minimal', 'horizontal', 'resume welcome progress library stats certificates categories'],
@@ -89,6 +89,17 @@ function homepage_clean_settings(array $settings): array
     $clean['sections'] = [];
     foreach ($enabledById as $id => $enabled) {
         $clean['sections'][] = ['id' => $id, 'enabled' => $enabled];
+    }
+
+    // Upgrade legacy default dashboard order so the overview trio sits above the course library.
+    if (
+        $template === 'dashboard'
+        && array_column($clean['sections'], 'id') === ['welcome', 'resume', 'stats', 'library', 'progress', 'categories', 'certificates']
+    ) {
+        $clean['sections'] = array_map(
+            static fn (string $id): array => ['id' => $id, 'enabled' => $enabledById[$id] ?? true],
+            ['welcome', 'resume', 'stats', 'progress', 'categories', 'certificates', 'library']
+        );
     }
 
     $theme = is_array($settings['theme'] ?? null) ? $settings['theme'] : [];
