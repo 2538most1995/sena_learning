@@ -37,6 +37,12 @@ body.cert-designer-page .hc-context {
     max-width: none;
 }
 
+body.cert-designer-page #main-content > .max-w-7xl {
+    max-width: none;
+    padding: 0.55rem var(--aw-inset, 1.5rem) 0;
+    background: var(--cd-surface);
+}
+
 .cert-studio {
     display: flex;
     flex-direction: column;
@@ -218,6 +224,7 @@ body.cert-designer-page .hc-context {
     line-height: 1.2;
     cursor: pointer;
     white-space: nowrap;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 
 .cd-btn-sm {
@@ -227,24 +234,24 @@ body.cert-designer-page .hc-context {
     font-size: 0.79rem;
 }
 
-.cd-btn-primary {
+.cd-btn.cd-btn-primary {
     border-color: var(--cd-brand);
     background: var(--cd-brand);
     color: #ffffff;
     box-shadow: 0 2px 8px rgba(8, 99, 84, 0.22);
 }
 
-.cd-btn-primary.has-unsaved {
+.cd-btn.cd-btn-primary.has-unsaved {
     box-shadow: 0 0 0 3px rgba(8, 99, 84, 0.2), 0 4px 12px rgba(8, 99, 84, 0.28);
 }
 
-.cd-btn-subtle {
+.cd-btn.cd-btn-subtle {
     border-color: var(--cd-brand-line);
     background: var(--cd-brand-soft);
     color: var(--cd-brand);
 }
 
-.cd-btn-danger {
+.cd-btn.cd-btn-danger {
     border-color: var(--cd-danger-line);
     background: var(--cd-danger-soft);
     color: var(--cd-danger);
@@ -252,8 +259,15 @@ body.cert-designer-page .hc-context {
 
 .cd-btn:disabled,
 .cd-btn[aria-disabled="true"] {
-    opacity: 0.45;
+    opacity: 0.48;
     cursor: not-allowed;
+}
+
+.cd-btn.cd-btn-primary:disabled {
+    opacity: 0.65;
+    background: var(--cd-brand);
+    border-color: var(--cd-brand);
+    color: #ffffff;
 }
 
 .cd-btn[aria-pressed="true"] {
@@ -263,27 +277,39 @@ body.cert-designer-page .hc-context {
 }
 
 @media (hover: hover) {
-    .cd-btn:not(:disabled):not([aria-disabled="true"]):hover {
+    /* Base neutral button hover uses :where() so variant hover rules always win cleanly */
+    .cd-btn:where(:not(:disabled):not([aria-disabled="true"])):hover {
         border-color: var(--cd-border-strong);
-        background: var(--cd-surface-subtle);
+        background: var(--cd-surface-muted);
+        color: var(--cd-ink);
     }
-    .cd-btn-primary:not(:disabled):hover {
+    .cd-btn.cd-btn-primary:not(:disabled):not([aria-disabled="true"]):hover {
+        border-color: var(--cd-brand-hover);
+        background: var(--cd-brand-hover);
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(6, 78, 66, 0.28);
+    }
+    .cd-btn.cd-btn-subtle:not(:disabled):not([aria-disabled="true"]):hover {
+        border-color: var(--cd-brand);
+        background: #d1ede3;
+        color: var(--cd-brand-hover);
+    }
+    .cd-btn.cd-btn-danger:not(:disabled):not([aria-disabled="true"]):hover {
+        border-color: #ef4444;
+        background: #fee2e2;
+        color: #991b1b;
+    }
+    .cd-btn[aria-pressed="true"]:not(:disabled):not([aria-disabled="true"]):hover {
         border-color: var(--cd-brand-hover);
         background: var(--cd-brand-hover);
         color: #ffffff;
     }
-    .cd-btn-subtle:not(:disabled):hover {
-        border-color: var(--cd-brand);
-        background: #d5efe7;
-    }
-    .cd-btn-danger:not(:disabled):hover {
-        border-color: #f87171;
-        background: #fee2e2;
-    }
-    .cd-btn[aria-pressed="true"]:not(:disabled):hover {
-        background: var(--cd-brand-hover);
-        border-color: var(--cd-brand-hover);
-    }
+}
+
+.cd-btn.cd-btn-primary:not(:disabled):not([aria-disabled="true"]):active {
+    background: #053f35;
+    border-color: #053f35;
+    color: #ffffff;
 }
 
 .cd-kbd {
@@ -478,6 +504,11 @@ body.cert-designer-page .hc-context {
         background: var(--cd-brand-soft);
         color: var(--cd-brand);
     }
+    .cd-layer-chip[aria-pressed="true"]:hover {
+        border-color: var(--cd-brand-hover);
+        background: var(--cd-brand-hover);
+        color: #ffffff;
+    }
 }
 
 /* ── Form Field Styling inside Sidebar ────────────────────────────────── */
@@ -573,6 +604,17 @@ body.cert-designer-page .hc-context {
     font-weight: 700;
     text-align: right;
     outline: none;
+    -moz-appearance: textfield;
+}
+
+.cd-unit-input input::-webkit-outer-spin-button,
+.cd-unit-input input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.cert-studio .cd-unit-input input:focus-visible {
+    outline: none;
 }
 
 .cd-unit-input:focus-within {
@@ -646,9 +688,17 @@ body.cert-designer-page .hc-context {
     width: 24px;
     height: 24px;
     border-radius: 6px;
-    border: 1px solid rgba(16, 43, 49, 0.22);
+    border: 1px solid rgba(16, 43, 49, 0.24);
     cursor: pointer;
     padding: 0;
+    transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+@media (hover: hover) {
+    .cd-swatch:hover {
+        transform: scale(1.14);
+        box-shadow: 0 2px 6px rgba(16, 43, 49, 0.22);
+    }
 }
 
 /* Segmented Alignment Buttons */
@@ -672,12 +722,26 @@ body.cert-designer-page .hc-context {
     font-size: 0.78rem;
     font-weight: 700;
     cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .cd-align-btn[aria-pressed="true"] {
     border-color: var(--cd-brand);
     background: var(--cd-brand);
     color: #ffffff;
+}
+
+@media (hover: hover) {
+    .cd-align-btn:not([aria-pressed="true"]):hover {
+        border-color: var(--cd-brand-line);
+        background: var(--cd-brand-soft);
+        color: var(--cd-brand);
+    }
+    .cd-align-btn[aria-pressed="true"]:hover {
+        border-color: var(--cd-brand-hover);
+        background: var(--cd-brand-hover);
+        color: #ffffff;
+    }
 }
 
 /* Variable Placeholder Chips */
@@ -807,6 +871,8 @@ body.cert-designer-page .hc-context {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.5rem;
+    list-style: none;
     min-height: 40px;
     padding: 0.45rem 0.7rem;
     border: 1px solid var(--cd-border);
@@ -817,6 +883,34 @@ body.cert-designer-page .hc-context {
     font-weight: 700;
     cursor: pointer;
     overflow-wrap: anywhere;
+}
+
+.certificate-asset-library summary::-webkit-details-marker {
+    display: none;
+}
+
+.certificate-asset-library summary::after {
+    content: "";
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 150ms ease;
+    margin-top: -3px;
+}
+
+.certificate-asset-library[open] summary::after {
+    transform: rotate(225deg);
+    margin-top: 3px;
+}
+
+@media (hover: hover) {
+    .certificate-asset-library summary:hover {
+        border-color: var(--cd-brand-line);
+        background: var(--cd-brand-soft);
+    }
 }
 
 .certificate-asset-grid {
@@ -1301,7 +1395,8 @@ body.cert-designer-page .hc-context {
     position: absolute;
     z-index: 44;
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
     gap: 0.22rem;
     padding: 0.26rem;
@@ -1342,6 +1437,11 @@ body.cert-designer-page .hc-context {
         background: var(--cd-brand-soft);
         color: var(--cd-brand);
     }
+    .cert-qt-btn[aria-pressed="true"]:hover {
+        background: var(--cd-brand-hover);
+        border-color: var(--cd-brand-hover);
+        color: #ffffff;
+    }
 }
 
 /* Text Resize Mode Grid inside Sidebar Inspector */
@@ -1378,6 +1478,11 @@ body.cert-designer-page .hc-context {
         border-color: var(--cd-brand-line);
         background: var(--cd-brand-soft);
         color: var(--cd-brand);
+    }
+    .cd-mode-btn[aria-pressed="true"]:hover {
+        border-color: var(--cd-brand-hover);
+        background: var(--cd-brand-hover);
+        color: #ffffff;
     }
 }
 
@@ -1434,6 +1539,14 @@ body.cert-designer-page .hc-context {
     .cd-align-btn,
     .cd-layer-chip {
         min-height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cert-studio *,
+    .cert-studio *::before,
+    .cert-studio *::after {
+        transition: none !important;
     }
 }
 

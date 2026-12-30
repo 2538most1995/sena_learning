@@ -218,6 +218,12 @@ require_once $rootDir . '/includes/certificate_renderer.php';
 $squeezeContentStyle = certificate_renderer_text_content_style($modePos['body']);
 assert_true(str_contains($squeezeContentStyle, 'transform:scaleX(0.812)') && str_contains($squeezeContentStyle, 'white-space:pre'), 'CERT: renderer outputs scaleX and nowrap for squeeze mode');
 assert_true(str_contains($certDesignerPhp, 'id="cert-snap-guides"') && str_contains($certDesignerPhp, 'id="cert-dim-tooltip"') && str_contains($certDesignerPhp, 'id="cert-quick-toolbar"'), 'CERT: studio includes snap guides, dimension tooltip, and quick toolbar overlays');
+$certDesignerCss = (string) file_get_contents($rootDir . '/assets/css/certificate-designer.css');
+assert_true(
+    str_contains($certDesignerCss, '.cd-btn:where(:not(:disabled):not([aria-disabled="true"])):hover')
+    && str_contains($certDesignerCss, '.cd-btn.cd-btn-primary:not(:disabled):not([aria-disabled="true"]):hover'),
+    'CERT: primary button hover outranks base .cd-btn hover specificity'
+);
 
 echo "\nSummary: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

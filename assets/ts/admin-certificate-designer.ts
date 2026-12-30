@@ -482,15 +482,21 @@
             : 'เลือกข้อความหรือรูปภาพที่เพิ่มเข้ามาใหม่เพื่อลบ';
     };
 
-    const pushUndoSnapshot = (): void => {
-        const snapshot = JSON.stringify({
+    const captureCurrentSnapshot = (): string =>
+        JSON.stringify({
             positions,
             fields: readSidebarFields(),
         } satisfies DesignerSnapshot);
+
+    const pushRawUndoSnapshot = (snapshot: string): void => {
         if (undoStack.length && undoStack[undoStack.length - 1] === snapshot) return;
         undoStack.push(snapshot);
         if (undoStack.length > MAX_UNDO) undoStack.shift();
         syncUndoButton();
+    };
+
+    const pushUndoSnapshot = (): void => {
+        pushRawUndoSnapshot(captureCurrentSnapshot());
     };
 
     settingsForm?.addEventListener('submit', (event) => {
@@ -552,6 +558,8 @@
 
     let interactionType: 'drag' | 'resize' | 'rotate' | null = null;
     let activeHandle: string | null = null;
+    let hasMovedDuringInteraction = false;
+    let interactionStartSnapshot: string | null = null;
 
     let startPointerX = 0;
     let startPointerY = 0;
@@ -1438,8 +1446,22 @@
 
     // ── Inspector Control Listeners ────────────────────────────────────
     const bindUndoOnInteract = (el: HTMLElement | null): void => {
-        el?.addEventListener('pointerdown', () => pushUndoSnapshot());
-        el?.addEventListener('focus', () => pushUndoSnapshot());
+        if (!el) return;
+        let pendingSnapshot: string | null = null;
+        const arm = (): void => {
+            pendingSnapshot = captureCurrentSnapshot();
+        };
+        const commit = (): void => {
+            if (pendingSnapshot !== null) {
+                pushRawUndoSnapshot(pendingSnapshot);
+                pendingSnapshot = null;
+            }
+        };
+        el.addEventListener('pointerdown', arm);
+        el.addEventListener('focus', arm);
+        el.addEventListener('input', commit);
+        el.addEventListener('change', commit);
+        el.addEventListener('blur', () => { pendingSnapshot = null; });
     };
 
     const elemTextEl = document.getElementById('elem-text');
@@ -1666,6 +1688,9 @@
         const bgElem = preview.querySelector<HTMLElement>('[data-id="background"]');
         isBackgroundLocked = !isBackgroundLocked;
         bgElem?.classList.toggle('is-bg-locked', isBackgroundLocked);
+        if (isBackgroundLocked && selectedElement?.dataset.id === 'background') {
+            selectElement(null, false);
+        }
         if (lockBgBtn) {
             lockBgBtn.setAttribute('aria-pressed', isBackgroundLocked ? 'true' : 'false');
             const label = lockBgBtn.querySelector('[data-bg-lock-label]');
@@ -1807,10 +1832,10 @@
             if (elem.classList.contains('is-editing-text') && target?.closest('[contenteditable="true"]')) return;
 
             e.preventDefault();
-            pushUndoSnapshot();
             selectElement(elem);
             isInteracting = true;
-            hideQuickToolbar();
+            hasMovedDuringInteraction = false;
+            interactionStartSnapshot = captureCurrentSnapshot();
             try { elem.setPointerCapture(e.pointerId); } catch { /* ignore */ }
 
             const id = elem.dataset.id ?? '';
@@ -1844,6 +1869,19 @@
         elem.addEventListener('pointermove', (e) => {
             if (!isInteracting || selectedElement !== elem) return;
             e.preventDefault();
+
+            if (!hasMovedDuringInteraction) {
+                const moveDist = Math.hypot(e.clientX - startPointerX, e.clientY - startPointerY);
+                if (interactionType === 'drag' && moveDist < 2) {
+                    return;
+                }
+                hasMovedDuringInteraction = true;
+                if (interactionStartSnapshot !== null) {
+                    pushRawUndoSnapshot(interactionStartSnapshot);
+                    interactionStartSnapshot = null;
+                }
+                hideQuickToolbar();
+            }
 
             const canvasRect = preview.getBoundingClientRect();
             const id = elem.dataset.id ?? '';
@@ -2041,13 +2079,18 @@
         const stopInteraction = (e: PointerEvent): void => {
             if (!isInteracting || selectedElement !== elem) return;
             try { elem.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+            const didMove = hasMovedDuringInteraction;
             isInteracting = false;
+            hasMovedDuringInteraction = false;
+            interactionStartSnapshot = null;
             interactionType = null;
             activeHandle = null;
             elem.style.cursor = 'move';
             clearSnapGuides();
             hideDimensionTooltip();
-            saveAllPositions();
+            if (didMove) {
+                saveAllPositions();
+            }
             updateQuickToolbarPosition();
         };
 
@@ -2056,6 +2099,8 @@
         elem.addEventListener('lostpointercapture', () => {
             if (!isInteracting || selectedElement !== elem) return;
             isInteracting = false;
+            hasMovedDuringInteraction = false;
+            interactionStartSnapshot = null;
             interactionType = null;
             activeHandle = null;
             elem.style.cursor = 'move';
@@ -2161,6 +2206,12 @@
     preview.addEventListener('pointerdown', (e) => {
         const target = e.target as HTMLElement | null;
         if (target === preview || target?.id === 'certificate-border') {
+            selectElement(null, false);
+        }
+    });
+
+    canvasContainer?.addEventListener('pointerdown', (e) => {
+        if (e.target === canvasContainer) {
             selectElement(null, false);
         }
     });
