@@ -853,7 +853,19 @@
 }
 @media (max-width: 700px) {
     .hc-home-actions { gap: 6px; }
-    .hc-home-actions .nh-button { min-height: 44px; padding: 8px 12px; font-size: .84rem; }
+    .hc-home-actions .nh-button { min-height: 36px; padding: 6px 11px; font-size: .8rem; border-radius: 999px; }
+    .hc-context { margin: 6px auto 0; }
+    .hc-context summary {
+        min-height: 30px;
+        padding: 3px 10px;
+        font-size: .73rem;
+        font-weight: 600;
+        gap: 4px;
+        background: #fff;
+        border-color: #dfeae7;
+        color: #486760;
+    }
+    .hc-context summary .hc-icon { width: 13px; height: 13px; }
 }
 @media (max-width: 680px) {
     .hc-search { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
@@ -865,10 +877,12 @@
 @media (max-width: 520px) {
     /* Compact icon-only help pill on narrow phones so brand + help + login never wrap or clip */
     .hc-home-help {
-        width: 44px;
-        height: 44px;
-        min-height: 44px;
+        width: 36px;
+        height: 36px;
+        min-height: 36px;
         padding: 0;
+        background: #f5f9f8;
+        border-color: #e0ece9;
     }
     .hc-home-help > span {
         position: absolute;
@@ -879,8 +893,8 @@
         clip-path: inset(50%);
         white-space: nowrap;
     }
-    .hc-home-help .hc-icon { width: 19px; height: 19px; }
-    .hc-home-actions .nh-button { padding: 8px 12px; font-size: .83rem; gap: 5px; }
+    .hc-home-help .hc-icon { width: 17px; height: 17px; }
+    .hc-home-actions .nh-button { padding: 6px 10px; font-size: .78rem; gap: 4px; }
 }
 @media (max-width: 390px) {
     .hc-steps { grid-template-columns: minmax(0, 1fr); }
