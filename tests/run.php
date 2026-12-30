@@ -297,5 +297,29 @@ $dialogHtml = ob_get_clean();
 assert_true(str_contains($dialogHtml, '<dialog id="nh-hub-dialog"') && str_contains($dialogHtml, 'closedby="any"'), 'HOME: hub popup uses native <dialog closedby="any">');
 assert_true(str_contains($dialogHtml, 'วิชาเก่าสอง') && str_contains($dialogHtml, 'เกียรติบัตรใบเก่า'), 'HOME: hub popup contains all items for full viewing');
 
+$mockResumeData = $mockHomeData;
+$mockResumeData['resume'] = [
+    'id' => 10,
+    'title' => 'วิชาล่าสุดหนึ่ง',
+    'description' => 'คำอธิบายหลักสูตร',
+    'cover_url' => '',
+    'category' => 'lifelong',
+    'lessons' => 5,
+    'questions' => 10,
+    'video_duration_seconds' => 900,
+    'status' => 'learning',
+    'percent' => 80,
+    'attempt' => ['id' => 1, 'access_token' => 'tok1', 'status' => 'learning', 'updated_at' => '2026-12-30 12:00:00'],
+];
+$mockResumeData['tracked'] = [
+    $mockResumeData['resume'],
+    ['id' => 11, 'title' => 'วิชาค้างสอง', 'status' => 'learning', 'percent' => 40, 'attempt' => ['id' => 2, 'access_token' => 'tok2', 'status' => 'learning']],
+];
+ob_start();
+homepage_render_resume($mockResumeData, ['welcome', 'resume', 'stats', 'library'], false);
+$resumeHtml = ob_get_clean();
+assert_true(str_contains($resumeHtml, '5 บทเรียน') && str_contains($resumeHtml, '10 ข้อสอบ'), 'HOME: featured resume card renders lesson and question metadata');
+assert_true(str_contains($resumeHtml, 'เรียนค้างไว้อื่น ๆ') && str_contains($resumeHtml, 'วิชาค้างสอง'), 'HOME: featured resume card renders other in-progress quick chips');
+
 echo "\nSummary: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

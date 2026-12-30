@@ -192,10 +192,137 @@
 .nh-welcome-copy { min-width: 0; }
 .nh-welcome-action { flex: 0 0 auto; }
 .nh-welcome-action:empty { display: none; }
-.nh-resume-card { display: grid; grid-template-columns: minmax(58px, 93px) minmax(0, 1fr) auto; align-items: center; margin-top: 13px; gap: 13px; }
-.nh-resume-card .nh-cover { border-radius: max(6px, calc(var(--radius) * .65)); }
-.nh-resume-copy { min-inline-size: 0; }
-.nh-resume-copy .nh-meter { margin-top: 4px; }
+.nh-section-resume { display: flex; flex-direction: column; gap: 10px; }
+.nh-section-resume > .nh-section-heading { margin-bottom: 2px; }
+.nh-resume-card {
+    display: grid;
+    grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 12px;
+    border-radius: max(10px, calc(var(--radius) * .72));
+    border: 1px solid #e4efec;
+    background: linear-gradient(135deg, #f7fbfa 0%, #ffffff 72%);
+}
+.nh-resume-card .nh-cover {
+    border-radius: max(8px, calc(var(--radius) * .56));
+    box-shadow: 0 4px 12px rgba(16, 43, 49, .08);
+}
+.nh-resume-copy { min-inline-size: 0; display: grid; gap: 6px; }
+.nh-resume-kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+}
+.nh-resume-kicker .nh-category-label { font-size: .74rem; }
+.nh-resume-date { font-size: .72rem; color: var(--muted); font-weight: 500; }
+.nh-resume-copy h3 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 1rem;
+    line-height: 1.36;
+}
+.nh-resume-meta { font-size: .76rem; gap: 3px 9px; }
+.nh-resume-meta .nh-icon { width: 13px; height: 13px; }
+.nh-resume-copy .nh-meter { margin-top: 1px; }
+.nh-resume-cta { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.nh-resume-cta .nh-button {
+    min-height: 36px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: .82rem;
+    box-shadow: 0 2px 8px rgba(8, 99, 84, .18);
+}
+.nh-resume-queue {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid #e6f0ed;
+    display: grid;
+    gap: 7px;
+}
+.nh-resume-queue-label {
+    font-size: .72rem;
+    font-weight: 700;
+    color: var(--muted);
+}
+.nh-resume-queue-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+.nh-resume-queue-list:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+}
+.nh-resume-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 36px;
+    padding: 5px 9px;
+    border-radius: 10px;
+    border: 1px solid #e2eeea;
+    background: #f8fbfa;
+    font-size: .77rem;
+    font-weight: 650;
+    color: var(--ink);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+a.nh-resume-chip:hover {
+    background: var(--tint);
+    border-color: var(--accent-line);
+    color: var(--accent-ink);
+}
+.nh-resume-chip-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.nh-resume-chip-pct {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--tint);
+    color: var(--accent-ink);
+    font-size: .7rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.nh-resume-chip .nh-icon { width: 13px; height: 13px; color: var(--muted); }
+.nh-resume-summary {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #e6f0ed;
+    color: var(--muted);
+    font-size: .82rem;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.nh-resume-empty-card {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px;
+    border-radius: max(10px, calc(var(--radius) * .72));
+    border: 1px dashed #cde0da;
+    background: linear-gradient(135deg, #f5faf8 0%, #ffffff 78%);
+}
+.nh-resume-empty-copy { display: flex; align-items: flex-start; gap: 10px; }
+.nh-resume-empty-copy strong { display: block; font-size: .9rem; color: var(--ink); }
+.nh-resume-empty-copy p { margin-top: 3px; font-size: .8rem; color: var(--muted); line-height: 1.48; }
+.nh-resume-empty-actions { display: flex; justify-content: flex-start; }
+.nh-resume-empty-actions .nh-button { min-height: 36px; border-radius: 999px; font-size: .82rem; padding: 6px 14px; }
 .nh-empty-inline { display: flex; align-items: center; gap: 10px; margin-top: 13px; min-height: 61px; min-width: 0; color: var(--muted); font-size: .89rem; }
 .nh-empty-inline p { flex: 1 1 auto; }
 .nh-empty-inline .nh-button { flex: 0 0 auto; }
@@ -445,10 +572,11 @@
 }
 
 /* Integrated compact hub inside Stats card (shows latest item + opens full popup) */
-.nh-stats-has-hub .nh-section-heading { margin-bottom: 10px; }
+.nh-stats-has-hub { display: flex; flex-direction: column; gap: 10px; }
+.nh-stats-has-hub .nh-section-heading { margin-bottom: 0; }
 .nh-stats-has-hub .nh-stats-list { padding-top: 0; }
 .nh-stats-hub {
-    margin-top: 10px;
+    margin-top: auto;
     padding-top: 10px;
     border-top: 1px solid #e6f0ed;
     display: grid;
@@ -963,6 +1091,9 @@ dialog.nh-hub-dialog::backdrop {
         border-radius: 10px;
     }
     .nh-filters > .nh-search { grid-column: 1 / -1; }
+    .nh-section-resume .nh-resume-card { grid-template-columns: minmax(96px, 128px) minmax(0, 1fr); padding: 10px; gap: 10px; }
+    .nh-section-resume .nh-resume-queue { padding-top: 10px; margin-top: 10px; }
+    .nh-section-resume .nh-resume-queue-list { grid-template-columns: minmax(0, 1fr); }
     .nh-section-resume .nh-empty-inline { min-height: 40px; }
     .nh-stats-list { padding-top: 8px; }
 }
@@ -970,8 +1101,8 @@ dialog.nh-hub-dialog::backdrop {
 @media (max-width: 420px) {
     .nh-section-welcome { flex-direction: column; align-items: flex-start; gap: 12px; }
     .nh-template-marketplace .nh-section-welcome { align-items: center; }
-    .nh-resume-card { grid-template-columns: 56px minmax(0, 1fr); gap: 8px 11px; }
-    .nh-resume-card > .nh-button { grid-column: 2; justify-self: start; }
+    .nh-resume-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .nh-resume-card .nh-cover { max-height: 148px; }
     .nh-empty-inline { flex-wrap: wrap; }
     .nh-empty-inline p { flex-basis: 65%; }
     .nh-empty-inline .nh-button { margin-inline-start: auto; }

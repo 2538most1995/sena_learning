@@ -446,25 +446,93 @@ function homepage_render_welcome(array $data, array $enabled, bool $preview): vo
 function homepage_render_resume(array $data, array $enabled, bool $preview): void
 {
     $course = $data['resume'];
+    $otherInProgress = [];
+    if ($course) {
+        foreach ($data['tracked'] as $item) {
+            if ($item['status'] !== 'passed' && (int) $item['id'] !== (int) $course['id']) {
+                $otherInProgress[] = $item;
+                if (count($otherInProgress) >= 2) {
+                    break;
+                }
+            }
+        }
+    }
     ?>
-    <?php homepage_section_heading('เรียนต่อจากครั้งล่าสุด', 'play'); ?>
+    <div class="nh-section-heading flex flex-wrap items-center justify-between gap-2">
+        <?php homepage_section_heading('เรียนต่อจากครั้งล่าสุด', 'play'); ?>
+        <?php if ($course): ?>
+            <span class="nh-status nh-status-<?= e($course['status']) ?>">
+                <?= homepage_icon($course['status'] === 'review' ? 'clock' : 'activity') ?>
+                <?= e(homepage_course_statuses()[$course['status']] ?? 'กำลังเรียน') ?> · <?= (int) $course['percent'] ?>%
+            </span>
+        <?php endif; ?>
+    </div>
     <?php if (!$course): ?>
-        <div class="nh-empty-inline">
-            <span class="nh-symbol"><?= homepage_icon('clock') ?></span>
-            <p>หลักสูตรที่คุณเริ่มเรียนจะแสดงในส่วนนี้</p>
+        <div class="nh-resume-empty-card">
+            <div class="nh-resume-empty-copy">
+                <span class="nh-symbol"><?= homepage_icon('play') ?></span>
+                <div class="min-w-0">
+                    <strong>พร้อมเริ่มเรียนหลักสูตรใหม่แล้ว</strong>
+                    <p>เมื่อคุณเริ่มเรียนหลักสูตรใด ระบบจะจำบทเรียนล่าสุดไว้ให้กลับมาเรียนต่อได้ทันที</p>
+                </div>
+            </div>
             <?php if (in_array('library', $enabled, true)): ?>
-                <?php homepage_action('ดูหลักสูตร', '#learning-library', 'ghost', $preview, 'arrow'); ?>
+                <div class="nh-resume-empty-actions">
+                    <?php homepage_action('สำรวจ ' . (int) $data['total'] . ' หลักสูตร', '#learning-library', 'primary', $preview, 'arrow'); ?>
+                </div>
             <?php endif; ?>
         </div>
     <?php else: ?>
+        <?php
+        $duration = format_learning_duration((int) ($course['video_duration_seconds'] ?? 0));
+        $updatedLabel = !empty($course['attempt']['updated_at'])
+            ? date('d/m/Y', strtotime((string) $course['attempt']['updated_at']))
+            : '';
+        ?>
         <div class="nh-resume-card">
             <?php homepage_course_cover($course); ?>
             <div class="nh-resume-copy">
-                <h3><?= e($course['title']) ?></h3>
+                <div class="nh-resume-kicker">
+                    <span class="nh-category-label"><?= e(course_category_label($course['category'])) ?></span>
+                    <?php if ($updatedLabel !== ''): ?>
+                        <span class="nh-resume-date">ล่าสุด <?= e($updatedLabel) ?></span>
+                    <?php endif; ?>
+                </div>
+                <h3 title="<?= e($course['title']) ?>"><?= e($course['title']) ?></h3>
+                <ul class="nh-metadata nh-resume-meta" aria-label="ข้อมูลหลักสูตรที่เรียนต่อ">
+                    <li><?= homepage_icon('book') ?> <?= (int) $course['lessons'] ?> บทเรียน</li>
+                    <li><?= homepage_icon('quiz') ?> <?= (int) $course['questions'] ?> ข้อสอบ</li>
+                    <?php if ($duration !== ''): ?><li><?= homepage_icon('clock') ?> <?= e($duration) ?></li><?php endif; ?>
+                </ul>
                 <?php homepage_meter($course['percent'], 'ความคืบหน้า ' . $course['title']); ?>
+                <div class="nh-resume-cta">
+                    <?php homepage_action($course['status'] === 'review' ? 'ดูผลการเรียน' : 'เรียนต่อทันที', homepage_attempt_url($course['attempt']), 'primary', $preview, 'arrow'); ?>
+                </div>
             </div>
-            <?php homepage_action($course['status'] === 'review' ? 'ดูผลการเรียน' : 'เรียนต่อ', homepage_attempt_url($course['attempt']), 'primary', $preview, 'arrow'); ?>
         </div>
+        <?php if ($otherInProgress): ?>
+            <div class="nh-resume-queue">
+                <span class="nh-resume-queue-label">เรียนค้างไว้อื่น ๆ</span>
+                <div class="nh-resume-queue-list">
+                    <?php foreach ($otherInProgress as $queued): ?>
+                        <?php if ($preview): ?>
+                            <span class="nh-resume-chip">
+                                <span class="nh-resume-chip-title" title="<?= e($queued['title']) ?>"><?= e($queued['title']) ?></span>
+                                <span class="nh-resume-chip-pct"><?= (int) $queued['percent'] ?>%</span>
+                            </span>
+                        <?php else: ?>
+                            <a class="nh-resume-chip" href="<?= e(homepage_attempt_url($queued['attempt'])) ?>" title="<?= e($queued['title']) ?>">
+                                <span class="nh-resume-chip-title"><?= e($queued['title']) ?></span>
+                                <span class="nh-resume-chip-pct"><?= (int) $queued['percent'] ?>%</span>
+                                <?= homepage_icon('chevron') ?>
+                            </a>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php elseif (!empty($course['description'])): ?>
+            <p class="nh-resume-summary"><?= e($course['description']) ?></p>
+        <?php endif; ?>
     <?php endif; ?>
     <?php
 }
