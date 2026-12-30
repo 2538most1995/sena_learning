@@ -6,6 +6,7 @@
     --line: #dce8e6;
     --tint: color-mix(in srgb, var(--theme-primary) 9%, white);
     --accent-line: color-mix(in srgb, var(--theme-primary) 22%, white);
+    --accent-border-strong: color-mix(in srgb, var(--accent-ink, #08524c) 68%, white);
     --gap: 22px;
     --panel-pad: 22px;
     --inset: clamp(15px, 3vw, 36px);
@@ -106,7 +107,7 @@
 .nh-nav-inline a { border-radius: max(7px, calc(var(--radius) * .5)); }
 .nh-nav-inline .nh-icon { display: none; }
 .nh-nav-minimal a { border-radius: 0; }
-.nh-nav-minimal a:first-child { border-bottom-color: var(--theme-primary); background: transparent; }
+.nh-nav-minimal a:first-child { border-bottom-color: var(--accent-ink); background: transparent; }
 .nh-nav-featured { gap: 9px; }
 .nh-nav-featured a:first-child { background: var(--theme-primary); color: var(--on-primary); }
 .nh-nav-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
@@ -114,7 +115,7 @@
 .nh-nav-tiles .nh-icon { width: 18px; height: 18px; }
 .nh-nav-stacked { justify-content: center; flex-wrap: wrap; background: white; border-block: 1px solid var(--line); }
 .nh-nav-stacked a { border-radius: 0; }
-.nh-nav-stacked a:first-child { background: white; border-bottom: 2px solid var(--theme-primary); }
+.nh-nav-stacked a:first-child { background: white; border-bottom: 2px solid var(--accent-ink); }
 .nh-nav-rail { align-self: start; flex-direction: column; padding: 8px; background: white; border: 1px solid var(--line); border-radius: var(--radius); }
 .nh-nav-rail a { justify-content: flex-start; }
 .nh-nav-expanded { justify-content: space-evenly; flex-wrap: wrap; background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
@@ -129,7 +130,7 @@
 .nh-button { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; gap: 7px; padding: 8px 13px; background: var(--surface); border: 1px solid transparent; border-radius: max(7px, calc(var(--radius) * .62)); font-size: .88rem; font-weight: 700; line-height: 1.35; text-align: center; }
 .nh-button .nh-icon { width: 17px; height: 17px; }
 .nh-page .nh-button-primary { background: var(--theme-primary); border-color: var(--primary-border); color: var(--on-primary); }
-.nh-page .nh-button-outline { border-color: var(--accent-line); color: var(--accent-ink); }
+.nh-page .nh-button-outline { border-color: var(--accent-border-strong); color: var(--accent-ink); }
 .nh-page .nh-button-ghost { background: transparent; color: var(--accent-ink); }
 .nh-page a.nh-button:hover, .nh-page button.nh-button:enabled:hover { box-shadow: 0 0 0 2px var(--accent-line); }
 .nh-page [disabled] { opacity: 1; }

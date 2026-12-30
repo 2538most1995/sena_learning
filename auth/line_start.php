@@ -17,6 +17,8 @@ $params = http_build_query([
     'state' => $oauth['state'],
     'scope' => 'profile openid email',
     'nonce' => $oauth['nonce'],
+    'code_challenge' => $oauth['code_challenge'],
+    'code_challenge_method' => 'S256',
     'bot_prompt' => 'normal',
 ]);
 

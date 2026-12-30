@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../includes/helpers.php';
 
 header('Content-Type: application/json; charset=utf-8');
+send_api_no_store_headers();
 
 function api_send(array $payload, int $statusCode = 200): never
 {
@@ -93,11 +94,16 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     api_error('method_not_allowed', 'รองรับเฉพาะ GET เท่านั้น', 405);
 }
 
+if (!api_request_is_secure()) {
+    api_error('https_required', 'ต้องเรียกใช้งาน Export API ผ่าน HTTPS เท่านั้น', 403);
+}
+
 if (learning_export_api_key() === '') {
     api_error('api_not_configured', 'ยังไม่ได้ตั้งค่า Learning Export API key', 503);
 }
 
 if (!learning_export_api_authorized()) {
+    header('WWW-Authenticate: Bearer realm="sena_learning"');
     api_error('unauthorized', 'API key ไม่ถูกต้อง', 401);
 }
 
@@ -105,6 +111,7 @@ if (!database_ready()) {
     api_error('database_unavailable', 'ฐานข้อมูลยังไม่พร้อมใช้งาน', 503);
 }
 
+try {
 ensure_learning_access_columns();
 ensure_curriculum_tables();
 
@@ -249,3 +256,7 @@ api_send([
         'generated_at' => date(DATE_ATOM),
     ],
 ]);
+} catch (Throwable $exception) {
+    app_log('student_courses_api', 'Unhandled exception', ['error' => $exception->getMessage()]);
+    api_error('server_error', 'ระบบขัดข้อง กรุณาลองใหม่อีกครั้ง', 500);
+}

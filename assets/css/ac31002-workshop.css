@@ -1,0 +1,544 @@
+/* Official stylesheet for AC31002 interactive lessons and Business Plan Workshop */
+.ac3-wrap {
+    font-family: inherit;
+    color: #0f172a;
+    line-height: 1.75;
+    display: grid;
+    gap: 1.15rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: normal;
+    container-type: inline-size;
+}
+.ac3-wrap *, .ac3-wrap *::before, .ac3-wrap *::after {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+}
+.ac3-hero {
+    background: linear-gradient(135deg, #06344b 0%, #0f766e 62%, #0d9488 100%);
+    color: #ffffff;
+    border-radius: 16px;
+    padding: clamp(1rem, 3vw, 1.65rem);
+    box-shadow: 0 12px 28px rgba(6, 52, 75, 0.16);
+}
+.ac3-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 0.75rem;
+}
+.ac3-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.35;
+    background: rgba(255, 255, 255, 0.18);
+    color: #f0fdfa;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+.ac3-badge.is-gold {
+    background: rgba(245, 158, 11, 0.24);
+    border-color: rgba(253, 230, 138, 0.55);
+    color: #fef3c7;
+}
+.ac3-wrap .ac3-hero h3 {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.15rem, 1rem + 0.8vw, 1.42rem);
+    font-weight: 800;
+    line-height: 1.4;
+    color: #ffffff;
+}
+.ac3-hero p {
+    margin: 0;
+    color: #e6fffa;
+    font-size: clamp(0.92rem, 0.9rem + 0.15vw, 0.98rem);
+}
+.ac3-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: clamp(0.95rem, 2.8vw, 1.4rem);
+}
+.ac3-card h4 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.02rem, 0.96rem + 0.35vw, 1.14rem);
+    font-weight: 800;
+    line-height: 1.45;
+    color: #06344b;
+}
+.ac3-card p {
+    margin: 0 0 0.65rem;
+}
+.ac3-card p:last-child {
+    margin-bottom: 0;
+}
+.ac3-list {
+    margin: 0;
+    padding-left: 1.35rem;
+    display: grid;
+    gap: 0.5rem;
+}
+ol.ac3-list {
+    list-style: decimal;
+}
+ul.ac3-list {
+    list-style: disc;
+}
+.ac3-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 0.85rem;
+}
+.ac3-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: 0.85rem;
+}
+.ac3-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 0.85rem;
+}
+.ac3-mini {
+    border-radius: 12px;
+    padding: 0.95rem 1.05rem;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+}
+.ac3-mini strong {
+    display: block;
+    font-size: 0.98rem;
+    line-height: 1.45;
+    color: #0f172a;
+    margin-bottom: 0.35rem;
+}
+.ac3-mini p {
+    margin: 0;
+    font-size: 0.92rem;
+    color: #334155;
+}
+.ac3-swot-s { background: #ecfdf5; border-color: #a7f3d0; }
+.ac3-swot-s strong { color: #065f46; }
+.ac3-swot-w { background: #fffbeb; border-color: #fde68a; }
+.ac3-swot-w strong { color: #92400e; }
+.ac3-swot-o { background: #eff6ff; border-color: #bfdbfe; }
+.ac3-swot-o strong { color: #1e40af; }
+.ac3-swot-t { background: #fef2f2; border-color: #fecaca; }
+.ac3-swot-t strong { color: #991b1b; }
+.ac3-callout {
+    border-radius: 12px;
+    padding: 0.95rem 1.1rem;
+    border-left: 4px solid #0f766e;
+    background: #f0fdfa;
+    color: #134e4a;
+}
+.ac3-callout.is-warn {
+    border-left-color: #d97706;
+    background: #fffbeb;
+    color: #78350f;
+}
+.ac3-callout strong {
+    display: block;
+    margin-bottom: 0.3rem;
+}
+.ac3-table-wrap {
+    width: 100%;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    container-type: inline-size;
+}
+.ac3-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.93rem;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+.ac3-table th, .ac3-table td {
+    padding: 0.7rem 0.85rem;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+.ac3-table thead th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.ac3-table tbody th {
+    font-weight: 700;
+    color: #06344b;
+    white-space: nowrap;
+}
+.ac3-table td.ac3-nowrap {
+    white-space: nowrap;
+}
+.ac3-steps {
+    display: grid;
+    gap: 0.75rem;
+}
+.ac3-step {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    padding: 0.85rem 0.95rem;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+}
+.ac3-step > div {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.ac3-step-num {
+    flex: 0 0 1.9rem;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 999px;
+    background: #0f766e;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 0.88rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.ac3-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.55rem 0 0.75rem;
+}
+.ac3-chip {
+    appearance: none;
+    border: 1px solid #6b8482;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 999px;
+    min-height: 40px;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.ac3-chip:hover, .ac3-chip.is-active {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #ffffff;
+}
+.ac3-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    border: 1px solid #0f766e;
+    background: #0f766e;
+    color: #ffffff;
+    border-radius: 10px;
+    padding: 0.6rem 1.05rem;
+    font-size: 0.94rem;
+    font-weight: 700;
+    line-height: 1.35;
+    text-align: center;
+    cursor: pointer;
+}
+.ac3-btn:hover {
+    background: #0d625b;
+}
+.ac3-btn.is-outline {
+    background: #ffffff;
+    color: #0f766e;
+}
+.ac3-btn.is-outline:hover {
+    background: #f0fdfa;
+}
+.ac3-input, .ac3-textarea {
+    width: 100%;
+    border: 1px solid #6b8482;
+    border-radius: 10px;
+    padding: 0.7rem 0.85rem;
+    font-family: inherit;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: #0f172a;
+    background: #ffffff;
+}
+.ac3-input:focus, .ac3-textarea:focus {
+    outline: 2px solid rgba(15, 118, 110, 0.35);
+    border-color: #0f766e;
+}
+.ac3-field {
+    display: grid;
+    gap: 0.35rem;
+    margin-bottom: 0.85rem;
+}
+.ac3-field label {
+    font-weight: 700;
+    font-size: 0.92rem;
+    line-height: 1.45;
+    color: #1e293b;
+}
+.ac3-feedback {
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 10px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+.ac3-feedback.is-ok {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+}
+.ac3-feedback.is-err {
+    background: #fef2f2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+}
+.ac3-plan-preview {
+    border: 2px solid #0f766e;
+    border-radius: 14px;
+    padding: clamp(0.95rem, 2.8vw, 1.25rem);
+    background: #f8fffd;
+}
+.ac3-plan-preview > h4 {
+    margin: 0 0 0.5rem;
+    color: #06344b;
+}
+.ac3-plan-preview .ac3-grid-2,
+.ac3-plan-preview .ac3-grid-4 {
+    margin-top: 0.85rem;
+}
+.ac3-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 0.9rem;
+}
+.ac3-meter {
+    height: 10px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+    margin: 0.4rem 0 0.75rem;
+}
+.ac3-meter-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #0f766e, #14b8a6);
+    width: 0%;
+    transition: width 220ms ease;
+}
+
+@container (max-width: 600px) {
+    .ac3-table,
+    .ac3-table tbody,
+    .ac3-table tr,
+    .ac3-table th,
+    .ac3-table td {
+        display: block;
+        width: 100%;
+    }
+    .ac3-table thead {
+        display: none;
+    }
+    .ac3-table tbody {
+        display: grid;
+        gap: 0.75rem;
+    }
+    .ac3-table tbody tr {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.85rem 0.95rem;
+    }
+    .ac3-table tbody th,
+    .ac3-table tbody td {
+        border: 0;
+        padding: 0.3rem 0;
+        white-space: normal;
+    }
+    .ac3-table tbody th {
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        padding: 0.42rem 0.7rem;
+        margin-bottom: 0.45rem;
+        font-size: 0.92rem;
+    }
+    .ac3-table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #0f766e;
+        margin-bottom: 0.12rem;
+    }
+    .ac3-table tbody td + td {
+        margin-top: 0.35rem;
+        padding-top: 0.45rem;
+        border-top: 1px dashed #cbd5e1;
+    }
+}
+
+@container (max-width: 560px) {
+    .ac3-grid-2,
+    .ac3-grid-3,
+    .ac3-grid-4 {
+        grid-template-columns: 1fr;
+    }
+    .ac3-actions {
+        flex-direction: column;
+    }
+    .ac3-actions .ac3-btn {
+        width: 100%;
+    }
+    .ac3-table,
+    .ac3-table tbody,
+    .ac3-table tr,
+    .ac3-table th,
+    .ac3-table td {
+        display: block;
+        width: 100%;
+    }
+    .ac3-table thead {
+        display: none;
+    }
+    .ac3-table tbody {
+        display: grid;
+        gap: 0.75rem;
+    }
+    .ac3-table tbody tr {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.85rem 0.95rem;
+    }
+    .ac3-table tbody th,
+    .ac3-table tbody td {
+        border: 0;
+        padding: 0.3rem 0;
+        white-space: normal;
+    }
+    .ac3-table tbody th {
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        padding: 0.42rem 0.7rem;
+        margin-bottom: 0.45rem;
+        font-size: 0.92rem;
+    }
+    .ac3-table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #0f766e;
+        margin-bottom: 0.12rem;
+    }
+    .ac3-table tbody td + td {
+        margin-top: 0.35rem;
+        padding-top: 0.45rem;
+        border-top: 1px dashed #cbd5e1;
+    }
+}
+
+@media (max-width: 640px) {
+    .ac3-wrap { gap: 1rem; }
+    .ac3-hero { border-radius: 12px; }
+    .ac3-card { border-radius: 12px; }
+    .ac3-grid-2,
+    .ac3-grid-3,
+    .ac3-grid-4 {
+        grid-template-columns: 1fr;
+    }
+    .ac3-step {
+        gap: 0.65rem;
+        padding: 0.75rem 0.85rem;
+    }
+    .ac3-step-num {
+        flex: 0 0 1.75rem;
+        width: 1.75rem;
+        height: 1.75rem;
+        font-size: 0.82rem;
+    }
+    .ac3-chip {
+        border-radius: 12px;
+        font-size: 0.86rem;
+    }
+    .ac3-actions {
+        flex-direction: column;
+    }
+    .ac3-actions .ac3-btn {
+        width: 100%;
+    }
+    .ac3-table,
+    .ac3-table tbody,
+    .ac3-table tr,
+    .ac3-table th,
+    .ac3-table td {
+        display: block;
+        width: 100%;
+    }
+    .ac3-table thead {
+        display: none;
+    }
+    .ac3-table tbody {
+        display: grid;
+        gap: 0.75rem;
+    }
+    .ac3-table tbody tr {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.85rem 0.95rem;
+    }
+    .ac3-table tbody th,
+    .ac3-table tbody td {
+        border: 0;
+        padding: 0.3rem 0;
+        white-space: normal;
+    }
+    .ac3-table tbody th {
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        padding: 0.42rem 0.7rem;
+        margin-bottom: 0.45rem;
+        font-size: 0.92rem;
+    }
+    .ac3-table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #0f766e;
+        margin-bottom: 0.12rem;
+    }
+    .ac3-table tbody td + td {
+        margin-top: 0.35rem;
+        padding-top: 0.45rem;
+        border-top: 1px dashed #cbd5e1;
+    }
+}

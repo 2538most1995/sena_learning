@@ -42,6 +42,10 @@ if ($loggedInUser && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     } catch (RuntimeException $exception) {
         flash($exception->getMessage(), 'error');
         redirect('index.php');
+    } catch (Throwable $exception) {
+        app_log('start', 'Failed starting member attempt', ['error' => $exception->getMessage()]);
+        flash('ไม่สามารถเปิดหลักสูตรได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
+        redirect('index.php');
     }
 }
 
@@ -72,6 +76,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('index.php');
         }
         $error = $exception->getMessage();
+    } catch (Throwable $exception) {
+        app_log('start', 'Failed creating attempt', ['error' => $exception->getMessage()]);
+        if ($loggedInUser) {
+            flash('ไม่สามารถเริ่มเรียนได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
+            redirect('index.php');
+        }
+        $error = 'ไม่สามารถเริ่มเรียนได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
 }
 

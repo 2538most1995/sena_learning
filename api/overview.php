@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../includes/helpers.php';
 
 header('Content-Type: application/json; charset=utf-8');
+send_api_no_store_headers();
 
 function overview_send(array $payload, int $statusCode = 200): never
 {
@@ -28,11 +29,16 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     overview_error('method_not_allowed', 'รองรับเฉพาะ GET เท่านั้น', 405);
 }
 
+if (!api_request_is_secure()) {
+    overview_error('https_required', 'ต้องเรียกใช้งาน Export API ผ่าน HTTPS เท่านั้น', 403);
+}
+
 if (learning_export_api_key() === '') {
     overview_error('api_not_configured', 'ยังไม่ได้ตั้งค่า Learning Export API key', 503);
 }
 
 if (!learning_export_api_authorized()) {
+    header('WWW-Authenticate: Bearer realm="sena_learning"');
     overview_error('unauthorized', 'API key ไม่ถูกต้อง', 401);
 }
 
@@ -55,10 +61,11 @@ try {
         }
     }
 
-    $courseCount = (int)$pdo->query("SELECT COUNT(*) FROM courses WHERE is_published = 1")->fetchColumn();
-    $certificateCount = (int)$pdo->query("SELECT COUNT(*) FROM attempts WHERE certificate_code IS NOT NULL AND status = 'passed'")->fetchColumn();
+    $metrics = admin_dashboard_metrics();
+    $courseCount = $metrics['courses_published'];
+    $certificateCount = $metrics['certificates_course'];
     $startedCount = (int)$pdo->query("SELECT COUNT(DISTINCT user_id) FROM attempts WHERE user_id IS NOT NULL")->fetchColumn();
-    $passedLearners = (int)$pdo->query("SELECT COUNT(DISTINCT user_id) FROM attempts WHERE user_id IS NOT NULL AND certificate_code IS NOT NULL AND status = 'passed'")->fetchColumn();
+    $passedLearners = $metrics['passed_member_learners'];
     $totalUsers = $userCounts['student'] + $userCounts['general'];
 
     $statusCounts = [
@@ -110,6 +117,8 @@ try {
             ],
             'certificates' => [
                 'total' => $certificateCount,
+                'public_quiz_total' => $metrics['certificates_public_quiz'],
+                'all_total' => $metrics['certificates_total'],
                 'latest' => $latestCertificates,
             ],
             'status' => $statusCounts,

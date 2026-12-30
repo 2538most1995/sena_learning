@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/quiz_review.php';
 
+send_private_no_referrer_headers();
 $attempt = require_attempt();
 $summary = curriculum_summary($attempt);
 
@@ -33,6 +34,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'retake') {
 
     reset_curriculum_post_quiz_answers($attempt, $postQuizItemIds);
     redirect(attempt_url('lesson.php', $attempt, ['item' => $postQuizItemIds[0]]));
+}
+
+if ((int) ($summary['required'] ?? 0) === 0 && !in_array((string) $attempt['status'], ['posttest_done', 'passed'], true)) {
+    flash('หลักสูตรนี้ยังไม่มีรายการเรียนรู้ จึงยังไม่สามารถสรุปผลหรือออกเกียรติบัตรได้', 'error');
+    redirect(attempt_url('lesson.php', $attempt));
 }
 
 if ($summary['ready']) {

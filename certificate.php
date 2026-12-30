@@ -5,6 +5,7 @@ require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/certificate_page.php';
 require_once __DIR__ . '/includes/certificate_navigation.php';
 
+send_private_no_referrer_headers();
 $attempt = require_attempt();
 if ($attempt['status'] !== 'passed') {
     flash('ต้องเรียนครบทุกลำดับและผ่านเกณฑ์คะแนนก่อนออกเกียรติบัตร', 'error');

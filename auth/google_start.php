@@ -11,13 +11,16 @@ if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
 $oauth = begin_oauth_login('google');
 
 $params = http_build_query([
-    'client_id'     => GOOGLE_CLIENT_ID,
-    'redirect_uri'  => GOOGLE_REDIRECT_URI,
-    'response_type' => 'code',
-    'scope'         => 'openid email profile',
-    'state'         => $oauth['state'],
-    'access_type'   => 'online',
-    'prompt'        => 'select_account',
+    'client_id'             => GOOGLE_CLIENT_ID,
+    'redirect_uri'          => GOOGLE_REDIRECT_URI,
+    'response_type'         => 'code',
+    'scope'                 => 'openid email profile',
+    'state'                 => $oauth['state'],
+    'nonce'                 => $oauth['nonce'],
+    'code_challenge'        => $oauth['code_challenge'],
+    'code_challenge_method' => 'S256',
+    'access_type'           => 'online',
+    'prompt'                => 'select_account',
 ]);
 
 redirect('https://accounts.google.com/o/oauth2/v2/auth?' . $params);

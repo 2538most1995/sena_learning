@@ -35,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new RuntimeException('ไม่พบไฟล์โครงสร้างฐานข้อมูล');
         }
         db(false)->exec($schemaSql);
+        record_baseline_schema_migrations();
         ensure_help_center_tables();
 
         $installed = true;

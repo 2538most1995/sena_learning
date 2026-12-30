@@ -21,12 +21,13 @@ $lessonLabels = [
     'google_drive' => 'Google Drive (เปิดในหน้าเรียน)',
     'link' => 'ลิงก์ภายนอก',
 ];
+$oldLessonForm = pull_old_input('admin_lessons');
 $driveLinkError = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string) post('action');
     try {
         require_valid_csrf_token();
-        $action = (string) post('action');
 
         if ($action === 'reorder') {
             $locations = json_decode((string) post('item_locations'), true);
@@ -125,6 +126,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     flash('ปรับลำดับรายการแล้ว');
                 }
             }
+        } elseif ($action === 'move_item_section') {
+            $itemId = (int) post('item_id');
+            $targetSectionId = (int) post('target_section_id');
+            $sectionCheck = db()->prepare('SELECT COUNT(*) FROM curriculum_sections WHERE id = ? AND course_id = ?');
+            $sectionCheck->execute([$targetSectionId, $courseId]);
+            if ((int) $sectionCheck->fetchColumn() !== 1) {
+                throw new RuntimeException('ไม่พบส่วนปลายทางที่เลือก');
+            }
+            $maxOrderStmt = db()->prepare('SELECT COALESCE(MAX(sort_order), 0) + 10 FROM curriculum_items WHERE course_id = ? AND section_id = ?');
+            $maxOrderStmt->execute([$courseId, $targetSectionId]);
+            $nextOrder = (int) $maxOrderStmt->fetchColumn();
+            $moveStmt = db()->prepare('UPDATE curriculum_items SET section_id = ?, sort_order = ?, updated_at = NOW() WHERE id = ? AND course_id = ?');
+            $moveStmt->execute([$targetSectionId, $nextOrder, $itemId, $courseId]);
+            if ($moveStmt->rowCount() > 0) {
+                flash('ย้ายรายการไปยังส่วนที่เลือกแล้ว');
+            }
         } elseif ($action === 'toggle_requirement') {
             db()->prepare('UPDATE curriculum_items SET requires_previous = ? WHERE id = ? AND course_id = ?')
                 ->execute([isset($_POST['requires_previous']) ? 1 : 0, (int) post('item_id'), $courseId]);
@@ -219,19 +236,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([$sectionId, isset($_POST['requires_previous']) ? 1 : 0, $quizRole, $itemId, $courseId]);
             flash('เพิ่มชุดข้อสอบลงในลำดับแล้ว');
         }
-    } catch (Throwable $e) {
-        if ((string) post('action') === 'reorder') {
+    } catch (RuntimeException $e) {
+        if ($action === 'reorder') {
             header('Content-Type: application/json; charset=utf-8');
             http_response_code(400);
             echo json_encode(['ok' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
             exit;
         }
         if ($driveLinkError === null) {
+            if ($action === 'save_lesson') {
+                flash_old_input('admin_lessons', [
+                    'panel' => 'lesson',
+                    'section_id' => (int) post('section_id'),
+                    'id' => (int) post('lesson_id'),
+                    'title' => (string) post('title', ''),
+                    'content_type' => (string) post('content_type', 'html'),
+                    'content' => (string) post('content', ''),
+                    'allow_seek' => isset($_POST['allow_seek']) ? 1 : 0,
+                    'video_duration_seconds' => (string) post('video_duration_seconds', ''),
+                    'requires_previous' => isset($_POST['requires_previous']) ? 1 : 0,
+                ]);
+            }
             flash($e->getMessage(), 'error');
         }
+    } catch (Throwable $e) {
+        app_log('admin_lessons', 'Curriculum action failed', ['action' => $action, 'error' => $e->getMessage()]);
+        if ($action === 'reorder') {
+            header('Content-Type: application/json; charset=utf-8');
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'message' => 'ไม่สามารถจัดลำดับได้ในขณะนี้'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        flash('ไม่สามารถบันทึกข้อมูลได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
     }
     if ($driveLinkError === null) {
-        redirect('lessons.php?course_id=' . $courseId);
+        $redirectPanel = $action === 'save_lesson' && isset($e)
+            ? '&panel=lesson&section_id=' . (int) post('section_id') . ((int) post('lesson_id') > 0 ? '&edit=' . (int) post('lesson_id') : '')
+            : '';
+        redirect('lessons.php?course_id=' . $courseId . $redirectPanel);
     }
     http_response_code(422);
 }
@@ -271,12 +313,15 @@ if ($driveLinkError !== null) {
         'content' => $content,
         'requires_previous' => isset($_POST['requires_previous']) ? 1 : 0,
     ];
+} elseif (!empty($oldLessonForm) && ($oldLessonForm['panel'] ?? '') === 'lesson' && $panel === 'lesson') {
+    $selectedSectionId = (int) ($oldLessonForm['section_id'] ?? $selectedSectionId);
+    $lessonForm = array_merge($lessonForm, $oldLessonForm);
 }
 $isDriveLesson = ($lessonForm['content_type'] ?? 'html') === 'google_drive';
 
 render_header('จัดลำดับบทเรียนและสื่อ', 'admin');
 ?>
-<section class="curriculum-admin">
+<section class="curriculum-admin" data-csrf-token="<?= e(csrf_token()) ?>">
     <div class="curriculum-admin-shell">
         <div class="curriculum-page-heading">
             <div>
@@ -361,6 +406,18 @@ render_header('จัดลำดับบทเรียนและสื่�
                                     </form>
                                 <?php endif; ?>
                                 <form method="post" class="curriculum-switch-form"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="toggle_requirement"><input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>"><label class="curriculum-switch"><span>ต้องเรียนก่อน</span><input type="checkbox" name="requires_previous" value="1" <?= (int) $item['requires_previous'] === 1 ? 'checked' : '' ?> onchange="this.form.submit()"><i></i></label></form>
+                                <?php if (count($sections) > 1): ?>
+                                <form method="post" class="inline-flex items-center gap-1">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="move_item_section">
+                                    <input type="hidden" name="item_id" value="<?= (int) $item['id'] ?>">
+                                    <select name="target_section_id" class="curriculum-role-select" aria-label="<?= e('ย้าย ' . $item['title'] . ' ไปยังส่วนอื่น') ?>" onchange="if (this.value && Number(this.value) !== <?= (int) $section['id'] ?>) this.form.submit()">
+                                        <?php foreach ($sections as $secOptIdx => $secOpt): ?>
+                                            <option value="<?= (int) $secOpt['id'] ?>" <?= (int) $secOpt['id'] === (int) $section['id'] ? 'selected' : '' ?>>ส่วนที่ <?= $secOptIdx + 1 ?> · <?= e(mb_strimwidth((string) $secOpt['title'], 0, 26, '…', 'UTF-8')) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </form>
+                                <?php endif; ?>
                                 <?php if (count($sectionItems) > 1): ?>
                                 <form method="post" class="inline-flex items-center gap-1">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -654,412 +711,5 @@ render_header('จัดลำดับบทเรียนและสื่�
         <?php endif; ?>
     <?php endif; ?>
 </section>
-<script>
-(() => {
-    const csrfToken = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-    const lists = [...document.querySelectorAll('.curriculum-list')];
-    let dragging = null;
-    const save = async () => {
-        const locations = lists.flatMap((list) => [...list.querySelectorAll('.curriculum-row')].map((row) => ({ id: Number(row.dataset.itemId), section_id: Number(list.dataset.sectionId) })));
-        const form = new FormData();
-        form.append('csrf_token', csrfToken);
-        form.append('action', 'reorder');
-        form.append('item_locations', JSON.stringify(locations));
-        const response = await fetch(window.location.href, {
-            method: 'POST',
-            body: form,
-            headers: { 'X-CSRF-Token': csrfToken }
-        });
-        if (response.ok) window.location.reload();
-    };
-    document.querySelectorAll('.curriculum-row').forEach((row) => {
-        row.addEventListener('dragstart', () => { dragging = row; row.classList.add('is-dragging'); });
-        row.addEventListener('dragend', () => { row.classList.remove('is-dragging'); dragging = null; save(); });
-    });
-    lists.forEach((list) => list.addEventListener('dragover', (event) => {
-        event.preventDefault();
-        if (!dragging) return;
-        const row = event.target.closest('.curriculum-row');
-        if (!row) return list.appendChild(dragging);
-        const rect = row.getBoundingClientRect();
-        list.insertBefore(dragging, event.clientY > rect.top + rect.height / 2 ? row.nextSibling : row);
-    }));
-})();
-
-(() => {
-    const picker = document.querySelector('[data-quiz-picker]');
-    if (!picker) return;
-    const form = picker.querySelector('[data-quiz-picker-form]');
-    const search = picker.querySelector('[data-quiz-search]');
-    const clear = picker.querySelector('[data-quiz-clear]');
-    const count = picker.querySelector('[data-quiz-count]');
-    const empty = picker.querySelector('[data-quiz-empty]');
-    const submit = picker.querySelector('[data-quiz-submit]');
-    const submitLabel = picker.querySelector('[data-quiz-submit-label]');
-    const filters = [...picker.querySelectorAll('[data-quiz-filter]')];
-    const items = [...picker.querySelectorAll('[data-quiz-item]')];
-    const defaultLabel = submitLabel ? submitLabel.textContent : '';
-    let activeFilter = 'all';
-
-    document.body.classList.add('has-quiz-picker');
-
-    const highlight = (node, terms) => {
-        if (!node) return;
-        const text = node.dataset.original ?? node.textContent;
-        node.dataset.original = text;
-        node.textContent = '';
-        if (!terms.length) {
-            node.textContent = text;
-            return;
-        }
-        const lower = text.toLocaleLowerCase('th');
-        const ranges = [];
-        terms.forEach((term) => {
-            let index = lower.indexOf(term);
-            while (term && index !== -1) {
-                ranges.push([index, index + term.length]);
-                index = lower.indexOf(term, index + term.length);
-            }
-        });
-        ranges.sort((a, b) => a[0] - b[0]);
-        let cursor = 0;
-        ranges.forEach(([start, end]) => {
-            if (start < cursor) return;
-            node.append(text.slice(cursor, start));
-            const mark = document.createElement('mark');
-            mark.textContent = text.slice(start, end);
-            node.append(mark);
-            cursor = end;
-        });
-        node.append(text.slice(cursor));
-    };
-
-    const apply = () => {
-        const query = (search?.value || '').trim().toLocaleLowerCase('th');
-        const terms = query.split(/\s+/).filter(Boolean);
-        let visible = 0;
-        items.forEach((item) => {
-            const matchesText = terms.every((term) => item.dataset.search.includes(term));
-            const matchesFilter = activeFilter === 'all'
-                || (activeFilter === 'course' && item.dataset.course === '1')
-                || (activeFilter === 'unused' && item.dataset.unused === '1');
-            const show = matchesText && matchesFilter;
-            item.hidden = !show;
-            if (show) {
-                visible += 1;
-                highlight(item.querySelector('[data-quiz-title]'), terms);
-                highlight(item.querySelector('[data-quiz-course]'), terms);
-            }
-        });
-        if (empty) empty.hidden = visible > 0;
-        if (clear) clear.hidden = query === '';
-        if (count) count.textContent = `แสดง ${visible} จาก ${items.length} ชุด`;
-    };
-
-    const syncSelection = () => {
-        const checked = form.querySelector('input[name="quiz_set_id"]:checked');
-        items.forEach((item) => item.classList.toggle('is-selected', item.contains(checked)));
-        if (submit) submit.disabled = !checked;
-        if (submitLabel) {
-            const title = checked?.closest('[data-quiz-item]')?.querySelector('[data-quiz-title]')?.dataset.original
-                ?? checked?.closest('[data-quiz-item]')?.querySelector('[data-quiz-title]')?.textContent;
-            submitLabel.textContent = checked ? `เพิ่ม “${title}”` : 'เลือกชุดข้อสอบก่อน';
-            if (!checked && !items.length) submitLabel.textContent = defaultLabel;
-        }
-    };
-
-    search?.addEventListener('input', apply);
-    search?.addEventListener('keydown', (event) => {
-        const visibleItems = items.filter((item) => !item.hidden);
-        if (event.key === 'ArrowDown' && visibleItems.length) {
-            event.preventDefault();
-            visibleItems[0].querySelector('input').focus();
-        }
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            if (visibleItems.length === 1) {
-                visibleItems[0].querySelector('input').checked = true;
-                syncSelection();
-                submit?.focus();
-            }
-        }
-    });
-    clear?.addEventListener('click', () => {
-        search.value = '';
-        apply();
-        search.focus();
-    });
-    filters.forEach((button) => button.addEventListener('click', () => {
-        activeFilter = button.dataset.quizFilter;
-        filters.forEach((other) => {
-            other.classList.toggle('is-active', other === button);
-            other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
-        });
-        apply();
-    }));
-    form.addEventListener('change', syncSelection);
-    form.addEventListener('submit', () => {
-        if (submit) {
-            submit.disabled = true;
-            submitLabel.textContent = 'กำลังเพิ่ม...';
-        }
-    });
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') window.location.href = picker.dataset.closeHref;
-        if (event.key === 'Tab') {
-            const focusable = [...picker.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.closest('[hidden]'));
-            if (focusable.length) {
-                const first = focusable[0];
-                const last = focusable[focusable.length - 1];
-                if (event.shiftKey && document.activeElement === first) {
-                    event.preventDefault();
-                    last.focus();
-                } else if (!event.shiftKey && document.activeElement === last) {
-                    event.preventDefault();
-                    first.focus();
-                }
-            }
-        }
-        if (event.key === '/' && document.activeElement !== search && search) {
-            event.preventDefault();
-            search.focus();
-        }
-    });
-
-    apply();
-    syncSelection();
-})();
-
-(() => {
-    const modal = document.querySelector('[data-curriculum-modal]');
-    if (!modal) return;
-    document.body.classList.add('has-quiz-picker');
-    let dirty = false;
-    let submitting = false;
-    modal.addEventListener('input', () => { dirty = true; });
-    modal.addEventListener('change', () => { dirty = true; });
-    modal.querySelectorAll('form').forEach((form) => form.addEventListener('submit', (event) => {
-        if (event.defaultPrevented) return;
-        submitting = true;
-        const button = form.querySelector('[data-modal-submit]');
-        if (button) {
-            button.disabled = true;
-            button.querySelector('span').textContent = 'กำลังบันทึก...';
-        }
-    }));
-    const close = () => {
-        if (dirty && !submitting && !confirm('ยังไม่ได้บันทึกการเปลี่ยนแปลง ต้องการปิดหรือไม่?')) return;
-        window.location.href = modal.dataset.closeHref;
-    };
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') close();
-        if (event.key === 'Tab') {
-            const focusable = [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.closest('[hidden]'));
-            if (focusable.length) {
-                const first = focusable[0];
-                const last = focusable[focusable.length - 1];
-                if (event.shiftKey && document.activeElement === first) {
-                    event.preventDefault();
-                    last.focus();
-                } else if (!event.shiftKey && document.activeElement === last) {
-                    event.preventDefault();
-                    first.focus();
-                }
-            }
-        }
-    });
-    document.querySelectorAll('.quiz-picker-close, .curriculum-drawer-backdrop, .curriculum-modal .quiz-picker-link.is-muted').forEach((link) => link.addEventListener('click', (event) => {
-        if (!dirty) return;
-        event.preventDefault();
-        close();
-    }));
-
-    const sectionForm = modal.querySelector('[data-section-form]');
-    if (!sectionForm) return;
-    const title = sectionForm.querySelector('[data-section-title]');
-    const description = sectionForm.querySelector('[data-section-description]');
-    const counter = sectionForm.querySelector('[data-char-count]');
-    const previewTitle = sectionForm.querySelector('[data-section-preview-title]');
-    const previewDescription = sectionForm.querySelector('[data-section-preview-description]');
-    const sync = () => {
-        const value = title.value.trim();
-        counter.textContent = `${title.value.length}/255`;
-        previewTitle.textContent = value || 'ชื่อส่วนจะแสดงที่นี่';
-        previewTitle.classList.toggle('is-placeholder', value === '');
-        const text = description.value.trim();
-        previewDescription.textContent = text || 'คำอธิบายของส่วน';
-        previewDescription.classList.toggle('is-placeholder', text === '');
-        sectionForm.querySelectorAll('[data-section-suggestion]').forEach((chip) => chip.classList.toggle('is-active', chip.dataset.sectionSuggestion === value));
-    };
-    sectionForm.querySelectorAll('[data-section-suggestion]').forEach((chip) => chip.addEventListener('click', () => {
-        title.value = chip.dataset.sectionSuggestion;
-        dirty = true;
-        sync();
-        title.focus();
-    }));
-    title.addEventListener('input', sync);
-    description.addEventListener('input', sync);
-    sync();
-})();
-
-(() => {
-    const form = document.querySelector('.lesson-editor-form');
-    if (!form) return;
-    const typeInputs = [...form.querySelectorAll('[name="content_type"]')];
-    const typeInput = { get value() { return (typeInputs.find((input) => input.checked) || typeInputs[0]).value; } };
-    const typeHint = form.querySelector('[data-lesson-type-hint]');
-    const typeConfig = {
-        html: { label: 'เนื้อหาบทเรียน', placeholder: 'พิมพ์เนื้อหา หรือวางโค้ด HTML ของบทเรียน', hint: 'รองรับข้อความธรรมดาและ HTML เช่น หัวข้อ รูปภาพ ตาราง', rows: 7 },
-        video: { label: 'URL วิดีโอ', placeholder: 'https://www.youtube.com/watch?v=... หรือ https://.../video.mp4', hint: 'ระบบจะบันทึกว่าเรียนจบเมื่อผู้เรียนดูวิดีโอจนจบ', rows: 3 },
-        embed: { label: 'Embed code', placeholder: '<iframe src="https://..."></iframe>', hint: 'คัดลอกโค้ดฝังจาก YouTube, Canva, Google Slides หรือเว็บอื่น', rows: 5 },
-        google_drive: { label: 'ลิงก์แชร์ Google Drive', placeholder: 'https://drive.google.com/file/d/.../view', hint: '', rows: 2 },
-        link: { label: 'URL ลิงก์ภายนอก', placeholder: 'https://...', hint: 'ผู้เรียนจะเห็นปุ่มเปิดลิงก์นี้ในหน้าเรียน', rows: 2 },
-    };
-    const contentInput = form.querySelector('[name="content"]');
-    const durationInput = form.querySelector('[name="video_duration_seconds"]');
-    const settings = form.querySelector('[data-video-settings]');
-    const driveSettings = form.querySelector('[data-drive-settings]');
-    const contentLabel = form.querySelector('[data-lesson-content-label]');
-    const driveLabel = form.querySelector('[data-drive-link-label]');
-    const driveError = form.querySelector('#lesson-drive-error');
-    const detectButton = form.querySelector('[data-detect-video-duration]');
-    const status = form.querySelector('[data-video-duration-status]');
-    const initialContent = contentInput.value.trim();
-    let youtubeApiPromise = null;
-
-    const formatDuration = (seconds) => {
-        const total = Math.max(1, Math.round(seconds));
-        const minutes = Math.floor(total / 60);
-        const remaining = total % 60;
-        return minutes > 0 ? `${minutes}:${String(remaining).padStart(2, '0')} นาที` : `${remaining} วินาที`;
-    };
-    const setStatus = (message, isError = false) => {
-        status.textContent = message;
-        status.classList.toggle('is-error', isError);
-    };
-    const updateVisibility = () => {
-        typeInputs.forEach((input) => input.closest('.lesson-type-option')?.classList.toggle('is-selected', input.checked));
-        settings.hidden = !['video', 'embed'].includes(typeInput.value);
-        const isDrive = typeInput.value === 'google_drive';
-        driveSettings.hidden = !isDrive;
-        contentLabel.hidden = isDrive;
-        driveLabel.hidden = !isDrive;
-        const config = typeConfig[typeInput.value] || typeConfig.html;
-        contentLabel.textContent = config.label;
-        contentInput.placeholder = config.placeholder;
-        if (typeHint) {
-            typeHint.textContent = config.hint;
-            typeHint.hidden = config.hint === '';
-        }
-        contentInput.rows = config.rows;
-        contentInput.inputMode = isDrive ? 'url' : '';
-        if (isDrive) {
-            contentInput.setAttribute('spellcheck', 'false');
-            const hasError = driveError && !driveError.hidden;
-            contentInput.setAttribute('aria-describedby', hasError ? 'lesson-drive-hint lesson-drive-error' : 'lesson-drive-hint');
-            if (hasError) contentInput.setAttribute('aria-invalid', 'true');
-        } else {
-            contentInput.removeAttribute('spellcheck');
-            contentInput.removeAttribute('aria-describedby');
-            contentInput.removeAttribute('aria-invalid');
-        }
-    };
-    const youtubeIdFromContent = (value) => {
-        const match = value.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|shorts\/|live\/|watch\?(?:[^#]*&)?v=))([A-Za-z0-9_-]{6,})/i);
-        return match ? match[1] : '';
-    };
-    const loadYouTubeApi = () => {
-        if (window.YT && window.YT.Player) return Promise.resolve();
-        if (youtubeApiPromise) return youtubeApiPromise;
-        youtubeApiPromise = new Promise((resolve) => {
-            const previousReady = window.onYouTubeIframeAPIReady;
-            window.onYouTubeIframeAPIReady = () => {
-                if (typeof previousReady === 'function') previousReady();
-                resolve();
-            };
-            if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
-                const script = document.createElement('script');
-                script.src = 'https://www.youtube.com/iframe_api';
-                document.head.appendChild(script);
-            }
-        });
-        return youtubeApiPromise;
-    };
-    const detectYouTubeDuration = async (videoId) => {
-        await loadYouTubeApi();
-        return new Promise((resolve, reject) => {
-            const holder = document.createElement('div');
-            holder.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;';
-            document.body.appendChild(holder);
-            let player;
-            const finish = (callback, value) => {
-                if (player && typeof player.destroy === 'function') player.destroy();
-                holder.remove();
-                callback(value);
-            };
-            player = new YT.Player(holder, {
-                videoId,
-                events: {
-                    onReady: (event) => {
-                        const seconds = Math.round(event.target.getDuration());
-                        seconds > 0 ? finish(resolve, seconds) : finish(reject, new Error('ไม่พบความยาววิดีโอ'));
-                    },
-                    onError: () => finish(reject, new Error('YouTube ไม่สามารถอ่านวิดีโอนี้ได้'))
-                }
-            });
-        });
-    };
-    const detectNativeDuration = (url) => new Promise((resolve, reject) => {
-        const video = document.createElement('video');
-        video.preload = 'metadata';
-        video.onloadedmetadata = () => {
-            const seconds = Math.round(video.duration);
-            video.removeAttribute('src');
-            seconds > 0 ? resolve(seconds) : reject(new Error('ไม่พบความยาววิดีโอ'));
-        };
-        video.onerror = () => reject(new Error('ไม่สามารถอ่านข้อมูลวิดีโอจาก URL นี้ได้'));
-        video.src = url;
-    });
-
-    detectButton.addEventListener('click', async () => {
-        const content = contentInput.value.trim();
-        if (!content) {
-            setStatus('กรุณาวาง URL หรือ Embed code ก่อนตรวจเวลา', true);
-            return;
-        }
-        detectButton.disabled = true;
-        setStatus('กำลังตรวจความยาววิดีโอ...');
-        try {
-            const youtubeId = youtubeIdFromContent(content);
-            const seconds = youtubeId
-                ? await detectYouTubeDuration(youtubeId)
-                : await detectNativeDuration(content);
-            durationInput.value = String(seconds);
-            setStatus(`ตรวจพบ ${formatDuration(seconds)} และจะนำไปรวมเป็นเวลาเรียนของหลักสูตร`);
-        } catch (error) {
-            setStatus(`${error.message} กรุณากรอกจำนวนวินาทีด้วยตนเอง`, true);
-        } finally {
-            detectButton.disabled = false;
-        }
-    });
-    contentInput.addEventListener('input', () => {
-        if (driveError && !driveError.hidden) {
-            driveError.hidden = true;
-            contentInput.removeAttribute('aria-invalid');
-            if (typeInput.value === 'google_drive') contentInput.setAttribute('aria-describedby', 'lesson-drive-hint');
-        }
-        if (contentInput.value.trim() !== initialContent) {
-            durationInput.value = '';
-            setStatus('เนื้อหาวิดีโอเปลี่ยนแล้ว กรุณาตรวจเวลาใหม่ก่อนบันทึก');
-        }
-    });
-    contentInput.addEventListener('blur', () => {
-        if (!settings.hidden && contentInput.value.trim() && !durationInput.value) {
-            detectButton.click();
-        }
-    });
-    typeInputs.forEach((input) => input.addEventListener('change', updateVisibility));
-    updateVisibility();
-})();
-</script>
+<script defer src="<?= e(app_base_url()) ?>/assets/js/admin-lessons.js?v=<?= is_file(__DIR__ . '/../assets/js/admin-lessons.js') ? filemtime(__DIR__ . '/../assets/js/admin-lessons.js') : time() ?>"></script>
 <?php render_footer(); ?>

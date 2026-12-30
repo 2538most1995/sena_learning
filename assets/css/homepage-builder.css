@@ -292,15 +292,14 @@
 .builder-card-field { grid-column: 1 / -1; }
 
 .builder-save {
-    position: sticky;
-    bottom: max(.45rem, env(safe-area-inset-bottom));
+    position: relative;
     z-index: 6;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: .5rem;
     align-items: center;
-    margin-top: 1rem;
-    box-shadow: 0 6px 20px #18294222;
+    margin-bottom: 1rem;
+    box-shadow: 0 4px 14px #18294214;
 }
 .builder-save-state { overflow-wrap: anywhere; }
 #builder-edit-status { color: var(--builder-ink); font-size: .9rem; font-weight: 700; }
@@ -312,7 +311,7 @@
 .builder-publish-popover {
     position: absolute;
     right: 0;
-    bottom: calc(100% + .5rem);
+    top: calc(100% + .5rem);
     z-index: 20;
     width: min(20rem, calc(100vw - 2rem));
     padding: .85rem;

@@ -56,14 +56,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         flash('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
         redirect($setupFlag ? 'profile.php?setup=1' : 'profile.php');
-    } catch (Throwable $exception) {
+    } catch (RuntimeException $exception) {
         flash($exception->getMessage(), 'error');
+        redirect($setupFlag ? 'profile.php?setup=1' : 'profile.php');
+    } catch (Throwable $exception) {
+        app_log('profile', 'Profile update failed', ['error' => $exception->getMessage()]);
+        flash('ไม่สามารถบันทึกข้อมูลโปรไฟล์ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
         redirect($setupFlag ? 'profile.php?setup=1' : 'profile.php');
     }
 }
 
 $hasPassword = !empty($user['password_hash']);
-$minPasswordLength = $user['role'] === 'learner' ? 6 : 8;
+$minPasswordLength = $user['role'] === 'learner' ? 8 : 12;
 $displayNameValue = array_key_exists('display_name', $old) ? (string) $old['display_name'] : (string) $user['display_name'];
 
 render_header(

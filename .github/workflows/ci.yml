@@ -1,0 +1,39 @@
+name: SENA Learning CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, mbstring, dom, xml, zip, gd, intl
+
+      - name: Lint all PHP files
+        run: |
+          find . -maxdepth 3 -name '*.php' -not -path './node_modules/*' -print0 | xargs -0 -n 1 php -l
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies and build assets
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Run automated PHP test suite
+        run: php tests/run.php

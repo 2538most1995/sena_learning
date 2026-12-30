@@ -35,11 +35,14 @@ function certificate_renderer_text_style(
 ): string {
     $color = clean_certificate_color($position['color'] ?? null) ?? $defaultColor;
     $fontFamily = clean_certificate_font_family($position['fontFamily'] ?? null) ?? $defaultFontFamily;
+    $fontStack = in_array($fontFamily, ['sans-serif', 'serif'], true)
+        ? $fontFamily
+        : "'" . $fontFamily . "', 'Anuphan', sans-serif";
     $fontWeight = clean_certificate_font_weight($position['fontWeight'] ?? null) ?? $defaultFontWeight;
     return certificate_renderer_element_style($position, [
         'text-align:center',
         'color:' . $color,
-        'font-family:' . $fontFamily,
+        'font-family:' . $fontStack,
         'font-weight:' . $fontWeight,
     ]);
 }
@@ -73,7 +76,8 @@ function render_certificate_text_content(
     string $text,
     bool $interactive = false,
     ?string $syncTarget = null,
-    string $ariaLabel = 'ข้อความบนเกียรติบัตร'
+    string $ariaLabel = 'ข้อความบนเกียรติบัตร',
+    ?string $templateText = null
 ): void {
     $className = 'certificate-content' . ($interactive ? ' editable-content' : '');
     ?>
@@ -81,6 +85,7 @@ function render_certificate_text_content(
         class="<?= e($className) ?>"
         <?= $interactive ? 'contenteditable="true" role="textbox" aria-multiline="true" aria-label="' . e($ariaLabel) . '"' : '' ?>
         <?= $syncTarget !== null ? 'data-sync="' . e($syncTarget) . '"' : '' ?>
+        <?= $templateText !== null ? 'data-template-text="' . e($templateText) . '"' : '' ?>
     ><?= e($text) ?></span>
     <?php
 }
@@ -91,7 +96,9 @@ function certificate_interactive_attrs(bool $interactive, string $label): string
         return '';
     }
 
-    return ' tabindex="0" role="button" aria-label="' . e('เลือกและปรับตำแหน่ง ' . $label . ' (ใช้ปุ่มลูกศรเพื่อขยับ)') . '"';
+    // Use role="group" (not role="button") so nested contenteditable textbox and delete button
+    // never violate WCAG 4.1.2 nested interactive control rules.
+    return ' tabindex="0" role="group" aria-label="' . e('เลือกและปรับตำแหน่ง ' . $label . ' (ใช้ปุ่มลูกศรเพื่อขยับ)') . '"';
 }
 
 function render_certificate_canvas(array $settings, array $attempt, array $options = []): void
@@ -109,9 +116,14 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
     $logoUrl = certificate_renderer_asset_url($settings['logo_image'] ?? null);
     $signatureUrl = certificate_renderer_asset_url($settings['signature_image'] ?? null);
     $issueDate = certificate_issue_date($attempt);
-    $bodyText = certificate_text((string) ($settings['body_text'] ?? ''), $attempt, $issueDate);
+    $rawBodyTemplate = (string) ($settings['body_text'] ?? '');
+    $bodyText = certificate_text($rawBodyTemplate, $attempt, $issueDate);
     ?>
-    <div id="<?= e($canvasId) ?>" class="<?= e($canvasClasses) ?>" style="background-color:#ffffff;">
+    <div id="<?= e($canvasId) ?>" class="<?= e($canvasClasses) ?>" style="background-color:#ffffff;"
+         data-sample-name="<?= e((string) ($attempt['learner_name'] ?? 'นายสมชาย เรียนรู้ดี')) ?>"
+         data-sample-course="<?= e((string) ($attempt['course_title'] ?? 'ชื่อหลักสูตร')) ?>"
+         data-sample-code="<?= e((string) ($attempt['certificate_code'] ?? 'DEMO')) ?>"
+         data-sample-date="<?= e($issueDate) ?>">
         <?php if ($backgroundUrl !== '' || $interactive): ?>
             <div
                 class="<?= e($elementClasses) ?> cert-background"
@@ -177,12 +189,12 @@ function render_certificate_canvas(array $settings, array $attempt, array $optio
             style="<?= e(certificate_renderer_element_style($positions['body'], [
                 'text-align:center',
                 'color:' . (clean_certificate_color($positions['body']['color'] ?? null) ?? '#475569'),
-                'font-family:' . (clean_certificate_font_family($positions['body']['fontFamily'] ?? null) ?? 'Sarabun'),
+                'font-family:' . "'" . (clean_certificate_font_family($positions['body']['fontFamily'] ?? null) ?? 'Sarabun') . "', 'Anuphan', sans-serif",
                 'font-weight:' . (clean_certificate_font_weight($positions['body']['fontWeight'] ?? null) ?? 'normal'),
                 'line-height:1.6',
             ])) ?>"
         >
-            <?php render_certificate_text_content($bodyText, $interactive, 'body_text', 'ข้อความรับรอง'); ?>
+            <?php render_certificate_text_content($bodyText, $interactive, 'body_text', 'ข้อความรับรอง', $interactive ? $rawBodyTemplate : null); ?>
             <?php if ($interactive): ?>
                 <?php render_certificate_editor_handles(); ?>
             <?php endif; ?>

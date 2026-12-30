@@ -10,6 +10,7 @@ if (!database_ready()) {
     exit;
 }
 
+send_private_no_referrer_headers();
 ensure_public_quiz_sharing_tables();
 $shareToken = trim((string) ($_GET['share'] ?? $_POST['share'] ?? ''));
 $share = public_quiz_share_by_token($shareToken);
@@ -35,7 +36,29 @@ if (!$inactiveShare) {
     exit;
 }
 
-if (!$share) {
+if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
+    session_start();
+}
+
+$attemptId = get_int('attempt') ?: (int) post('attempt', 0);
+$attemptToken = trim((string) ($_GET['token'] ?? $_POST['token'] ?? ''));
+$attempt = $attemptId > 0 ? public_quiz_attempt($attemptId, $attemptToken) : null;
+if ($attempt && (int) $attempt['share_id'] !== (int) $inactiveShare['id']) {
+    $attempt = null;
+}
+
+// Bind in-progress public quiz attempts to the originating browser session so URL history
+// alone cannot hijack or submit an unsubmitted quiz attempt from another session.
+if ($attempt && (string) $attempt['status'] === 'started') {
+    $rememberedToken = (string) ($_SESSION['public_quiz_attempt_tokens'][(int) $attempt['id']] ?? '');
+    if ($rememberedToken === '' || !hash_equals($rememberedToken, (string) $attempt['access_token'])) {
+        $attempt = null;
+    }
+}
+
+$isCompletedAttemptView = $attempt && in_array((string) $attempt['status'], ['submitted', 'passed'], true);
+// Allow learners who already submitted to view their own result/review even after the link is deactivated.
+if (!$share && !$isCompletedAttemptView) {
     http_response_code(403);
     render_header('แบบทดสอบปิดรับคำตอบ', 'learn', '', ['noindex' => true]);
     ?>
@@ -54,13 +77,7 @@ if (!$share) {
     exit;
 }
 
-$attemptId = get_int('attempt');
-$attemptToken = trim((string) ($_GET['token'] ?? $_POST['token'] ?? ''));
-$attempt = $attemptId > 0 ? public_quiz_attempt($attemptId, $attemptToken) : null;
-if ($attempt && (int) $attempt['share_id'] !== (int) $share['id']) {
-    $attempt = null;
-}
-
+$activeShareContext = $share ?: $inactiveShare;
 $error = '';
 $learnerName = trim((string) post('learner_name'));
 $submittedAnswers = is_array(post('answers', [])) ? post('answers', []) : [];
@@ -68,14 +85,18 @@ $submittedAnswers = is_array(post('answers', [])) ? post('answers', []) : [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         require_valid_csrf_token();
+        if (!$share) {
+            throw new RuntimeException('แบบทดสอบนี้ปิดรับคำตอบชั่วคราว');
+        }
         $action = (string) post('action');
         if ($action === 'start') {
             $attempt = create_public_quiz_attempt($share, $learnerName);
+            $_SESSION['public_quiz_attempt_tokens'][(int) $attempt['id']] = (string) $attempt['access_token'];
             redirect(public_quiz_attempt_url($share, $attempt));
         }
         if ($action === 'submit') {
             if (!$attempt) {
-                throw new RuntimeException('ลิงก์ทำข้อสอบของคุณไม่ถูกต้อง กรุณาเริ่มทำใหม่');
+                throw new RuntimeException('ลิงก์ทำข้อสอบของคุณไม่ถูกต้องหรือหมดอายุในเบราว์เซอร์นี้ กรุณาเริ่มทำใหม่');
             }
             submit_public_quiz_attempt($attempt, $share, $submittedAnswers);
             redirect(public_quiz_attempt_url($share, $attempt));
@@ -83,8 +104,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         throw new RuntimeException('ไม่พบคำสั่งที่ต้องการ');
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
+    } catch (Throwable $exception) {
+        app_log('shared_quiz', 'Public quiz error', ['error' => $exception->getMessage()]);
+        $error = 'ไม่สามารถดำเนินการได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
 }
+
+$share = $activeShareContext;
+$shareIsActive = (int) ($share['is_active'] ?? 0) === 1;
 
 $questions = [];
 if ($attempt && (string) $attempt['status'] === 'started') {
@@ -207,7 +234,9 @@ render_header($pageTitle, 'learn', '', ['noindex' => true]);
                         <?php if ($passed && !empty($attempt['certificate_code'])): ?>
                             <a href="certificate_view.php?code=<?= rawurlencode((string) $attempt['certificate_code']) ?>" class="shared-quiz-primary inline-flex min-h-11 items-center justify-center rounded-xl px-6 py-3 text-sm font-extrabold text-white focus:outline-none focus:ring-4">เปิดและบันทึกเกียรติบัตร</a>
                         <?php endif; ?>
-                        <a href="shared_quiz.php?share=<?= rawurlencode($shareToken) ?>" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-6 py-3 text-sm font-extrabold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-slate-200"><?= $passed ? 'ทำแบบทดสอบอีกครั้ง' : 'ลองทำใหม่' ?></a>
+                        <?php if ($shareIsActive): ?>
+                            <a href="shared_quiz.php?share=<?= rawurlencode($shareToken) ?>" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-6 py-3 text-sm font-extrabold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-slate-200"><?= $passed ? 'ทำแบบทดสอบอีกครั้ง' : 'ลองทำใหม่' ?></a>
+                        <?php endif; ?>
                     </div>
                     <?php if ($passed && $certificateMode === 'none'): ?>
                         <p class="mt-5 text-sm text-slate-500">แบบทดสอบชุดนี้ไม่ได้เปิดการออกเกียรติบัตร</p>

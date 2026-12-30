@@ -2,7 +2,6 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/layout.php';
-require_once __DIR__ . '/../includes/course_seed_ac31002.php';
 require_admin();
 ensure_learning_access_columns();
 ensure_curriculum_tables();
@@ -10,7 +9,10 @@ ensure_curriculum_tables();
 if (!database_ready()) {
     redirect('../install.php');
 }
-ensure_ac31002_course_seeded();
+if (!database_migration_applied(db(), 'course-seed-ac31002-hs-v3')) {
+    require_once __DIR__ . '/../includes/course_seed_ac31002.php';
+    ensure_ac31002_course_seeded();
+}
 
 $search = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 120, 'UTF-8')) : '';
 $publication = $_GET['publication'] ?? '';
@@ -23,15 +25,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         require_valid_csrf_token();
         $action = (string) post('action');
         if ($action === 'toggle_course_publish') {
+            $courseIdTarget = (int) post('course_id');
             $isPublished = (string) post('is_published') === '1';
-            $courseTitle = update_course_publish_status((int) post('course_id'), $isPublished);
+            $courseTitle = update_course_publish_status($courseIdTarget, $isPublished);
+            log_admin_action(
+                $isPublished ? 'course.publish' : 'course.unpublish',
+                'course',
+                $courseIdTarget,
+                ($isPublished ? 'เปิดเผยแพร่หลักสูตร: ' : 'ปิดเผยแพร่หลักสูตร: ') . $courseTitle
+            );
             flash(($isPublished ? 'เปิดเผยแพร่' : 'ปิดเผยแพร่') . 'หลักสูตร "' . $courseTitle . '" แล้ว');
         } elseif ($action === 'delete_course') {
-            $deletedTitle = delete_course((int) post('course_id'));
+            $courseIdTarget = (int) post('course_id');
+            $deletedTitle = delete_course($courseIdTarget);
+            log_admin_action('course.delete', 'course', $courseIdTarget, 'ลบหลักสูตร: ' . $deletedTitle);
             flash('ลบหลักสูตร "' . $deletedTitle . '" แล้ว');
         }
-    } catch (Throwable $exception) {
+    } catch (RuntimeException $exception) {
         flash($exception->getMessage(), 'error');
+    } catch (Throwable $exception) {
+        app_log('admin_index', 'Dashboard action failed', ['error' => $exception->getMessage()]);
+        flash('ไม่สามารถดำเนินการได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
     }
 
     redirect($dashboardUrl);
@@ -61,9 +75,8 @@ foreach ($courses as $course) {
     $totalQuizSetCount += (int) $course['quiz_set_count'];
     $totalLearnerCount += (int) $course['learner_count'];
 }
-$certificateCount = (int) db()->query(
-    'SELECT COUNT(*) FROM attempts WHERE certificate_code IS NOT NULL AND certificate_code <> ""'
-)->fetchColumn();
+$metrics = admin_dashboard_metrics();
+$certificateCount = $metrics['certificates_total'];
 $latestCourse = $courses[0] ?? null;
 $visibleCourses = array_filter($courses, static function (array $course) use ($search, $publication): bool {
     $published = (int) $course['is_published'] === 1;
@@ -72,9 +85,9 @@ $visibleCourses = array_filter($courses, static function (array $course) use ($s
 });
 
 $summary = [
-    ['book', 'หลักสูตรทั้งหมด', count($courses)],
-    ['publish', 'เปิดเผยแพร่', $publishedCourseCount],
-    ['users', 'ผู้เรียนในหลักสูตร', $totalLearnerCount],
+    ['book', 'หลักสูตรทั้งหมด', $metrics['courses_total']],
+    ['publish', 'เปิดเผยแพร่', $metrics['courses_published']],
+    ['users', 'ผู้เรียนผ่าน (ไม่ซ้ำ)', $metrics['passed_learners_distinct']],
     ['award', 'เกียรติบัตรที่ออก', $certificateCount],
 ];
 $csrf = e(csrf_token());

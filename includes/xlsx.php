@@ -19,6 +19,11 @@ function xlsx_xml(string $value): string
 
 function create_question_template_xlsx(string $path): void
 {
+    $parentDir = dirname($path);
+    if ($parentDir !== '' && !is_dir($parentDir) && !@mkdir($parentDir, 0775, true) && !is_dir($parentDir)) {
+        throw new RuntimeException('ไม่สามารถสร้างโฟลเดอร์สำหรับไฟล์เทมเพลต Excel ได้');
+    }
+
     $headers = ['type', 'prompt', 'choices', 'answers', 'explanation', 'sort_order'];
     $rows = [
         ['single_choice', 'ระบบนี้ต้องเข้าสู่ระบบก่อนเรียนหรือไม่', 'ต้องเข้าสู่ระบบ|ไม่ต้องเข้าสู่ระบบ|ต้องรออนุมัติ', 'ต้องเข้าสู่ระบบ', 'ระบบบันทึกผลการเรียนแยกตามบัญชี', '1'],
@@ -73,6 +78,112 @@ function create_question_template_xlsx(string $path): void
     $zip->close();
 }
 
+function xlsx_load_xml(string $xml): SimpleXMLElement|false
+{
+    $previous = libxml_use_internal_errors(true);
+    try {
+        $doc = simplexml_load_string(
+            $xml,
+            'SimpleXMLElement',
+            LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
+        );
+        return $doc instanceof SimpleXMLElement ? $doc : false;
+    } finally {
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+    }
+}
+
+function xlsx_assert_safe_archive(ZipArchive $zip): void
+{
+    $maxEntries = 500;
+    $maxTotalBytes = 25 * 1024 * 1024;
+    $maxEntryBytes = 10 * 1024 * 1024;
+    $entryCount = (int) $zip->numFiles;
+
+    if ($entryCount <= 0 || $entryCount > $maxEntries) {
+        throw new RuntimeException('โครงสร้างไฟล์ Excel ไม่ถูกต้องหรือมีรายการภายในมากเกินกำหนด');
+    }
+
+    $totalUncompressed = 0;
+    for ($i = 0; $i < $entryCount; $i++) {
+        $stat = $zip->statIndex($i);
+        if (!is_array($stat)) {
+            continue;
+        }
+        $size = max(0, (int) ($stat['size'] ?? 0));
+        $compSize = max(0, (int) ($stat['comp_size'] ?? 0));
+        if ($size > $maxEntryBytes) {
+            throw new RuntimeException('ไฟล์ Excel มีข้อมูลขนาดใหญ่เกินที่ระบบรองรับ');
+        }
+        if ($size > 1024 * 1024 && $compSize > 0 && ($size / $compSize) > 150) {
+            throw new RuntimeException('ตรวจพบอัตราการบีบอัดผิดปกติในไฟล์ Excel');
+        }
+        $totalUncompressed += $size;
+        if ($totalUncompressed > $maxTotalBytes) {
+            throw new RuntimeException('ขนาดข้อมูลเมื่อแตกไฟล์ Excel เกินขีดจำกัดที่กำหนด');
+        }
+    }
+}
+
+function xlsx_resolve_first_sheet_path(ZipArchive $zip): string
+{
+    $defaultPath = 'xl/worksheets/sheet1.xml';
+    $workbookXml = $zip->getFromName('xl/workbook.xml');
+    $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
+    if ($workbookXml === false || $relsXml === false) {
+        return $defaultPath;
+    }
+
+    $workbook = xlsx_load_xml($workbookXml);
+    $rels = xlsx_load_xml($relsXml);
+    if (!$workbook || !$rels) {
+        return $defaultPath;
+    }
+
+    $relMap = [];
+    foreach ($rels->Relationship as $rel) {
+        $id = (string) ($rel['Id'] ?? '');
+        $target = (string) ($rel['Target'] ?? '');
+        if ($id !== '' && $target !== '') {
+            $relMap[$id] = $target;
+        }
+    }
+
+    $nsR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    if (isset($workbook->sheets->sheet[0])) {
+        $firstSheet = $workbook->sheets->sheet[0];
+        $attrsR = $firstSheet->attributes($nsR);
+        $relId = $attrsR ? (string) ($attrsR['id'] ?? '') : '';
+        if ($relId !== '' && isset($relMap[$relId])) {
+            $target = str_replace('\\', '/', trim($relMap[$relId]));
+            $target = ltrim($target, '/');
+            if (!str_starts_with($target, 'xl/')) {
+                $target = 'xl/' . ltrim($target, './');
+            }
+            if (!str_contains($target, '..') && $zip->locateName($target) !== false) {
+                return $target;
+            }
+        }
+    }
+
+    return $defaultPath;
+}
+
+function xlsx_extract_rich_text(SimpleXMLElement $container): string
+{
+    if (isset($container->t)) {
+        return (string) $container->t;
+    }
+    $value = '';
+    if (isset($container->r)) {
+        foreach ($container->r as $run) {
+            $value .= (string) $run->t;
+        }
+    }
+    return $value;
+}
+
 function xlsx_shared_strings(ZipArchive $zip): array
 {
     $xml = $zip->getFromName('xl/sharedStrings.xml');
@@ -80,22 +191,14 @@ function xlsx_shared_strings(ZipArchive $zip): array
         return [];
     }
 
-    $doc = simplexml_load_string($xml);
+    $doc = xlsx_load_xml($xml);
     if (!$doc) {
         return [];
     }
 
     $strings = [];
     foreach ($doc->si as $si) {
-        if (isset($si->t)) {
-            $strings[] = (string) $si->t;
-            continue;
-        }
-        $value = '';
-        foreach ($si->r as $run) {
-            $value .= (string) $run->t;
-        }
-        $strings[] = $value;
+        $strings[] = xlsx_extract_rich_text($si);
     }
 
     return $strings;
@@ -108,40 +211,53 @@ function read_xlsx_rows(string $path): array
         throw new RuntimeException('ไม่สามารถเปิดไฟล์ Excel ได้');
     }
 
-    $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
-    if ($sheetXml === false) {
+    try {
+        xlsx_assert_safe_archive($zip);
+        $sheetPath = xlsx_resolve_first_sheet_path($zip);
+        $sheetXml = $zip->getFromName($sheetPath);
+        if ($sheetXml === false) {
+            throw new RuntimeException('ไม่พบ sheet แรกในไฟล์ Excel');
+        }
+        $shared = xlsx_shared_strings($zip);
+    } finally {
         $zip->close();
-        throw new RuntimeException('ไม่พบ sheet แรกในไฟล์ Excel');
     }
 
-    $shared = xlsx_shared_strings($zip);
-    $zip->close();
-
-    $doc = simplexml_load_string($sheetXml);
-    if (!$doc) {
+    $doc = xlsx_load_xml($sheetXml);
+    if (!$doc || !isset($doc->sheetData)) {
         throw new RuntimeException('อ่านข้อมูลใน Excel ไม่สำเร็จ');
     }
 
     $rows = [];
     foreach ($doc->sheetData->row as $row) {
         $values = [];
+        $fallbackColIndex = 0;
         foreach ($row->c as $cell) {
-            $ref = (string) $cell['r'];
-            preg_match('/([A-Z]+)/', $ref, $matches);
-            $colLetters = $matches[1] ?? 'A';
-            $colIndex = 0;
-            foreach (str_split($colLetters) as $char) {
-                $colIndex = ($colIndex * 26) + (ord($char) - 64);
+            $ref = (string) ($cell['r'] ?? '');
+            if ($ref !== '' && preg_match('/([A-Z]+)/', $ref, $matches) === 1) {
+                $colLetters = $matches[1];
+                $colIndex = 0;
+                foreach (str_split($colLetters) as $char) {
+                    $colIndex = ($colIndex * 26) + (ord($char) - 64);
+                }
+                $zeroIndex = max(0, $colIndex - 1);
+                $fallbackColIndex = $zeroIndex + 1;
+            } else {
+                $zeroIndex = $fallbackColIndex;
+                $fallbackColIndex++;
             }
-            $type = (string) $cell['t'];
+
+            $type = (string) ($cell['t'] ?? '');
             if ($type === 's') {
                 $value = $shared[(int) $cell->v] ?? '';
             } elseif ($type === 'inlineStr') {
-                $value = (string) $cell->is->t;
+                $value = isset($cell->is) ? xlsx_extract_rich_text($cell->is) : '';
+            } elseif ($type === 'b') {
+                $value = (string) ($cell->v ?? '') === '1' ? 'TRUE' : 'FALSE';
             } else {
                 $value = isset($cell->v) ? (string) $cell->v : '';
             }
-            $values[$colIndex - 1] = trim($value);
+            $values[$zeroIndex] = trim($value);
         }
         if ($values) {
             ksort($values);

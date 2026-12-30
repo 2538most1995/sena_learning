@@ -1,0 +1,39 @@
+# SENA Learning — Root Apache security rules
+Options -Indexes -MultiViews
+
+# Deny access to hidden dotfiles (.git, .env, .htaccess, etc.)
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Deny direct web access to source docs, schema, build configs, and stray debug scripts
+<FilesMatch "(?i)\.(?:sql|md|lock|cjs|json|log|bak|old|swp|sh|yml|yaml)$|^(?:test_.*\.php|test_.*\.html|output.*\.html|composer\..*|package.*\.json|tsconfig\.json)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct HTTP access to internal directories
+    RewriteRule ^(?:\.git|\.github|config|includes|sql|scripts|tests|docs|node_modules|storage/runtime|storage/templates|storage/certificates)(?:/|$) - [F,L,NC]
+
+    # Route sitemap.xml to dynamic generator so <loc> always uses absolute APP_URL
+    RewriteRule ^sitemap\.xml$ sitemap.php [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>

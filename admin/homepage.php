@@ -27,24 +27,44 @@ function builder_icon(string $name): string
     return '<svg class="builder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $path . '</svg>';
 }
 
+$oldHomepage = pull_old_input('admin_homepage');
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = is_string(post('action')) ? post('action') : '';
     try {
         require_valid_csrf_token();
-        $action = is_string(post('action')) ? post('action') : '';
         $expectedDraft = filter_var(post('expected_draft'), FILTER_VALIDATE_INT);
         if ($expectedDraft === false) {
             throw new InvalidArgumentException('กรุณาเปิดตัวจัดการหน้าแรกอีกครั้ง');
         }
         $revision = homepage_commit($action, $expectedDraft, current_admin_user(), $_POST);
+        if (in_array($action, ['publish', 'rollback'], true)) {
+            log_admin_action(
+                'homepage.' . $action,
+                'homepage_revision',
+                $revision,
+                ($action === 'publish' ? 'เผยแพร่หน้าแรกฉบับ #' : 'ย้อนกลับและเผยแพร่หน้าแรกฉบับ #') . $revision
+            );
+        }
         flash(match ($action) {
             'draft' => 'บันทึกฉบับร่าง #' . $revision . ' แล้ว',
             'publish' => 'เผยแพร่หน้าแรกฉบับ #' . $revision . ' แล้ว',
             'rollback' => 'ย้อนกลับและเผยแพร่เป็นฉบับ #' . $revision . ' แล้ว',
         });
     } catch (PDOException $exception) {
-        error_log('Homepage builder: ' . $exception->getMessage());
+        app_log('homepage_builder', 'Database error', ['error' => $exception->getMessage()]);
+        flash_old_input('admin_homepage', [
+            'template' => (string) post('template', ''),
+            'card' => (string) post('card', ''),
+            'theme' => is_array(post('theme', [])) ? post('theme', []) : [],
+        ]);
         flash('เชื่อมต่อฐานข้อมูลไม่สำเร็จ กรุณาลองใหม่', 'error');
     } catch (RuntimeException | InvalidArgumentException | DomainException $exception) {
+        flash_old_input('admin_homepage', [
+            'template' => (string) post('template', ''),
+            'card' => (string) post('card', ''),
+            'theme' => is_array(post('theme', [])) ? post('theme', []) : [],
+        ]);
         flash($exception->getMessage(), 'error');
     }
     redirect('homepage.php');
@@ -52,6 +72,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $state = homepage_editor_state();
 $draft = $state['draft'];
+if (!empty($oldHomepage['template']) && array_key_exists((string) $oldHomepage['template'], homepage_templates())) {
+    $draft['template'] = (string) $oldHomepage['template'];
+}
+if (!empty($oldHomepage['card']) && array_key_exists((string) $oldHomepage['card'], homepage_card_options())) {
+    $draft['card'] = (string) $oldHomepage['card'];
+}
+if (!empty($oldHomepage['theme']) && is_array($oldHomepage['theme'])) {
+    foreach (['primary', 'background', 'font', 'spacing', 'pattern', 'radius'] as $tk) {
+        if (isset($oldHomepage['theme'][$tk]) && is_scalar($oldHomepage['theme'][$tk])) {
+            $draft['theme'][$tk] = $tk === 'radius' ? (int) $oldHomepage['theme'][$tk] : (string) $oldHomepage['theme'][$tk];
+        }
+    }
+}
 $templates = homepage_templates();
 $templateAppearance = [
     'dashboard' => ['chart', 'teal'], 'marketplace' => ['book', 'indigo'], 'workspace' => ['layers', 'sky'],
@@ -93,6 +126,21 @@ render_header('ตัวจัดการหน้าแรก', 'admin', '', [
         <a href="#builder-preview"><?= builder_icon('desktop') ?> พรีวิว</a>
         <a href="#history"><?= builder_icon('history') ?> ประวัติ</a>
     </nav>
+
+    <div class="builder-save">
+        <div class="builder-save-state">
+            <p id="builder-edit-status" role="status"><?= $state['draft_id'] === $state['published_id'] ? 'กำลังแก้ไขฉบับที่เผยแพร่' : 'กำลังแก้ไขฉบับร่าง #' . $state['draft_id'] ?></p>
+            <p id="builder-publish-help">ปุ่มเผยแพร่จะนำค่าที่ตั้งอยู่ขึ้นหน้าเรียนทันที</p>
+        </div>
+        <button type="submit" class="builder-button" form="homepage-editor" name="action" value="draft"><?= builder_icon('draft') ?> บันทึกฉบับร่าง</button>
+        <details class="builder-publish-confirm">
+            <summary class="builder-button builder-primary" aria-describedby="builder-publish-help"><?= builder_icon('publish') ?> เผยแพร่หน้าแรก</summary>
+            <div class="builder-publish-popover">
+                <p>ยืนยันนำเทมเพลตและลำดับส่วนที่ตั้งไว้นี้ขึ้นหน้าเรียนจริงทันทีหรือไม่?</p>
+                <button type="submit" class="builder-button builder-primary" form="homepage-editor" name="action" value="publish"><?= builder_icon('check') ?> ยืนยันเผยแพร่ทันที</button>
+            </div>
+        </details>
+    </div>
 
     <div class="builder-grid">
         <form method="post" action="homepage.php" class="builder-editor" id="homepage-editor">
@@ -242,20 +290,6 @@ render_header('ตัวจัดการหน้าแรก', 'admin', '', [
                 <?php if ($hasOlder): ?><a class="builder-text-button" href="?before=<?= (int) end($history)['id'] ?>#history">ประวัติก่อนหน้า</a><?php endif; ?>
             </div>
         </section>
-    </div>
-    <div class="builder-save">
-        <div class="builder-save-state">
-            <p id="builder-edit-status" role="status"><?= $state['draft_id'] === $state['published_id'] ? 'กำลังแก้ไขฉบับที่เผยแพร่' : 'กำลังแก้ไขฉบับร่าง #' . $state['draft_id'] ?></p>
-            <p id="builder-publish-help">ปุ่มเผยแพร่จะนำค่าที่ตั้งอยู่ขึ้นหน้าเรียนทันที</p>
-        </div>
-        <button type="submit" class="builder-button" form="homepage-editor" name="action" value="draft"><?= builder_icon('draft') ?> บันทึกฉบับร่าง</button>
-        <details class="builder-publish-confirm">
-            <summary class="builder-button builder-primary" aria-describedby="builder-publish-help"><?= builder_icon('publish') ?> เผยแพร่หน้าแรก</summary>
-            <div class="builder-publish-popover">
-                <p>ยืนยันนำเทมเพลตและลำดับส่วนที่ตั้งไว้นี้ขึ้นหน้าเรียนจริงทันทีหรือไม่?</p>
-                <button type="submit" class="builder-button builder-primary" form="homepage-editor" name="action" value="publish"><?= builder_icon('check') ?> ยืนยันเผยแพร่ทันที</button>
-            </div>
-        </details>
     </div>
 </section>
 <script defer src="<?= $assets ?>/js/homepage-builder.js?v=<?= filemtime(__DIR__ . '/../assets/js/homepage-builder.js') ?>"></script>

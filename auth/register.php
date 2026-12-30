@@ -48,6 +48,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['register_old'] = ['display_name' => $name, 'email' => $email];
         flash($e->getMessage(), 'error');
         redirect('register.php');
+    } catch (Throwable $e) {
+        app_log('register', 'Registration failed', ['error' => $e->getMessage()]);
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+        $_SESSION['register_old'] = ['display_name' => $name, 'email' => $email];
+        flash('ไม่สามารถสมัครสมาชิกได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
+        redirect('register.php');
     }
 }
 
@@ -127,15 +135,15 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
                     </label>
                     <div class="password-field">
                         <input id="reg-password" name="password" type="password" required
-                               class="input-field" placeholder="อย่างน้อย 6 ตัวอักษร"
-                               autocomplete="new-password" minlength="6" aria-describedby="reg-password-help strength-text"
+                               class="input-field" placeholder="อย่างน้อย 8 ตัวอักษร"
+                               autocomplete="new-password" minlength="8" aria-describedby="reg-password-help strength-text"
                                oninput="checkStrength(this.value)">
                         <button type="button" class="password-toggle" data-password-toggle="reg-password" aria-label="แสดงรหัสผ่าน" aria-pressed="false">
                             <svg class="password-eye password-eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="3"/></svg>
                             <svg class="password-eye password-eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.7 5.2A10.4 10.4 0 0 1 12 5c6 0 9.5 7 9.5 7a17.8 17.8 0 0 1-2.5 3.5"/><path d="M6.3 6.3C3.8 8 2.5 12 2.5 12s3.5 7 9.5 7c1.6 0 3-.4 4.2-1"/></svg>
                         </button>
                     </div>
-                    <p id="reg-password-help" class="sign-in-field-help">ตั้งอย่างน้อย 6 ตัวอักษร แนะนำให้ผสมตัวอักษรพิมพ์ใหญ่ ตัวเลข หรือสัญลักษณ์</p>
+                    <p id="reg-password-help" class="sign-in-field-help">ตั้งอย่างน้อย 8 ตัวอักษร แนะนำให้ผสมตัวอักษรพิมพ์ใหญ่ ตัวเลข หรือสัญลักษณ์</p>
                     <div class="sign-in-strength-bars" aria-hidden="true">
                         <div id="s1" class="sign-in-strength-bar"></div>
                         <div id="s2" class="sign-in-strength-bar"></div>
@@ -148,7 +156,7 @@ $socialLoginEnabled = $googleEnabled || $lineEnabled;
                         ยืนยันรหัสผ่าน <span class="sign-in-required" aria-hidden="true">*</span>
                     </label>
                     <div class="password-field">
-                        <input id="reg-confirm" name="confirm_password" type="password" required minlength="6"
+                        <input id="reg-confirm" name="confirm_password" type="password" required minlength="8"
                                class="input-field" placeholder="พิมพ์รหัสผ่านอีกครั้ง"
                                autocomplete="new-password" aria-describedby="confirm-help">
                         <button type="button" class="password-toggle" data-password-toggle="reg-confirm" aria-label="แสดงรหัสผ่านยืนยัน" aria-pressed="false">
@@ -206,10 +214,10 @@ function checkStrength(val) {
         }
         return;
     }
-    if (len < 6) {
+    if (len < 8) {
         bars.forEach((b, i) => { if (b) b.className = 'sign-in-strength-bar' + (i === 0 ? ' is-weak' : ''); });
         if (text) {
-            text.textContent = 'ต้องมีอย่างน้อย 6 ตัวอักษร';
+            text.textContent = 'ต้องมีอย่างน้อย 8 ตัวอักษร';
             text.className = 'sign-in-strength-text is-weak';
         }
         return;

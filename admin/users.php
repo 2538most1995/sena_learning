@@ -7,21 +7,32 @@ migrate_legacy_admin_accounts();
 $currentAdmin = current_admin_user();
 ensure_tambon_admin_schema();
 
+$oldUserForms = pull_old_input('admin_users');
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string) post('action');
     try {
         require_valid_csrf_token();
-        $action = (string) post('action');
         if ($action === 'grant_admin') {
-            grant_admin_role((string) post('email'));
+            $targetEmail = (string) post('email');
+            grant_admin_role($targetEmail);
+            log_admin_action('user.grant_admin', 'user', null, 'มอบสิทธิ์ผู้ดูแลเว็บไซต์ให้ ' . mb_strtolower(trim($targetEmail), 'UTF-8'));
             flash('มอบสิทธิ์ผู้ดูแลแล้ว');
         } elseif ($action === 'create_tambon') {
-            create_tambon_area((string) post('tambon_name'));
+            $tambonName = (string) post('tambon_name');
+            create_tambon_area($tambonName);
+            log_admin_action('tambon.create', 'tambon_area', null, 'เพิ่มพื้นที่ตำบล: ' . trim($tambonName));
             flash('เพิ่มตำบลแล้ว');
         } elseif ($action === 'grant_tambon_admin') {
-            grant_tambon_admin_role((string) post('email'), (int) post('tambon_id'));
+            $targetEmail = (string) post('email');
+            $targetTambonId = (int) post('tambon_id');
+            grant_tambon_admin_role($targetEmail, $targetTambonId);
+            log_admin_action('user.grant_tambon_admin', 'user', null, 'มอบสิทธิ์ผู้ดูแลตำบลให้ ' . mb_strtolower(trim($targetEmail), 'UTF-8'), ['tambon_id' => $targetTambonId]);
             flash('มอบสิทธิ์ผู้ดูแลตำบลแล้ว');
         } elseif ($action === 'revoke_tambon_admin') {
-            revoke_tambon_admin_role((int) post('admin_id'));
+            $targetId = (int) post('admin_id');
+            revoke_tambon_admin_role($targetId);
+            log_admin_action('user.revoke_tambon_admin', 'user', $targetId, 'ถอนสิทธิ์ผู้ดูแลตำบลของบัญชี #' . $targetId);
             flash('ถอนสิทธิ์ผู้ดูแลตำบลแล้ว');
         } elseif ($action === 'reset_admin_password') {
             $adminId = (int) post('admin_id');
@@ -31,24 +42,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('ไม่พบบัญชีผู้ดูแลที่ต้องการแก้ไข');
             }
             update_general_user_password($adminId, (string) post('password'));
+            log_admin_action('user.reset_admin_password', 'user', $adminId, 'รีเซ็ตรหัสผ่านบัญชีผู้ดูแล #' . $adminId);
             flash('ตั้งรหัสผ่านผู้ดูแลใหม่เรียบร้อยแล้ว');
         } elseif ($action === 'revoke_admin') {
-            revoke_admin_role((int) post('admin_id'), (int) ($currentAdmin['id'] ?? 0));
+            $targetId = (int) post('admin_id');
+            revoke_admin_role($targetId, (int) ($currentAdmin['id'] ?? 0));
+            log_admin_action('user.revoke_admin', 'user', $targetId, 'ถอนสิทธิ์ผู้ดูแลเว็บไซต์ของบัญชี #' . $targetId);
             flash('ถอนสิทธิ์ผู้ดูแลแล้ว');
         } elseif ($action === 'save_user_name') {
-            update_user_display_name((int) post('user_id'), (string) post('display_name'));
+            $targetId = (int) post('user_id');
+            $newDisplayName = (string) post('display_name');
+            update_user_display_name($targetId, $newDisplayName);
+            log_admin_action('user.update_display_name', 'user', $targetId, 'แก้ไขชื่อผู้เรียน #' . $targetId . ' เป็น ' . normalize_user_display_name($newDisplayName));
             flash('บันทึกชื่อผู้ใช้แล้ว');
         } elseif ($action === 'reset_user_password') {
-            update_general_user_password((int) post('user_id'), (string) post('password'));
+            $targetId = (int) post('user_id');
+            update_general_user_password($targetId, (string) post('password'));
+            log_admin_action('user.reset_password', 'user', $targetId, 'รีเซ็ตรหัสผ่านบัญชีผู้เรียน #' . $targetId);
             flash('ตั้งรหัสผ่านประชาชนทั่วไปใหม่เรียบร้อยแล้ว');
         } elseif ($action === 'delete_user') {
-            delete_user_account((int) post('user_id'));
+            $targetId = (int) post('user_id');
+            delete_user_account($targetId);
+            log_admin_action('user.delete', 'user', $targetId, 'ลบบัญชีผู้เรียน #' . $targetId);
             flash('ลบบัญชีผู้เรียนแล้ว โดยเก็บประวัติการเรียนเดิมไว้ในระบบ');
         } else {
             throw new RuntimeException('ไม่พบคำสั่งที่ต้องการ');
         }
-    } catch (Throwable $exception) {
+    } catch (RuntimeException $exception) {
+        flash_old_input('admin_users', [
+            'action' => $action,
+            'email' => (string) post('email', ''),
+            'tambon_name' => (string) post('tambon_name', ''),
+            'tambon_id' => (string) post('tambon_id', ''),
+        ]);
         flash($exception->getMessage(), 'error');
+    } catch (Throwable $exception) {
+        app_log('admin_users', 'User management action failed', ['action' => $action, 'error' => $exception->getMessage()]);
+        flash('ไม่สามารถดำเนินการได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
     }
     $returnQuery = [];
     foreach (['q', 'type', 'group', 'level', 'progress', 'page', 'view_user'] as $paramKey) {
@@ -91,17 +121,15 @@ foreach (db()->query(
      WHERE user_type = "student"
      ORDER BY skr_class_name, skr_group_code, skr_level_name, skr_level'
 )->fetchAll() as $studentOption) {
-    $groupValue = trim((string) ($studentOption['skr_class_name'] ?? ''));
-    if ($groupValue === '') {
-        $groupValue = trim((string) ($studentOption['skr_group_code'] ?? ''));
-    }
-    if ($groupValue !== '') {
-        $groupLabel = $groupValue;
-        $groupCode = trim((string) ($studentOption['skr_group_code'] ?? ''));
+    $groupCode = trim((string) ($studentOption['skr_group_code'] ?? ''));
+    $className = trim((string) ($studentOption['skr_class_name'] ?? ''));
+    $groupKey = $groupCode !== '' ? 'code:' . $groupCode : ($className !== '' ? 'name:' . $className : '');
+    if ($groupKey !== '') {
+        $groupLabel = $className !== '' ? $className : $groupCode;
         if ($groupCode !== '' && strpos($groupLabel, $groupCode) === false) {
             $groupLabel .= ' (' . $groupCode . ')';
         }
-        $groupOptions[$groupValue] = $groupLabel;
+        $groupOptions[$groupKey] = $groupLabel;
     }
 
     $levelValue = trim((string) ($studentOption['skr_level_name'] ?? ''));
@@ -126,9 +154,9 @@ if ($type === 'general' || $type === 'google') {
 $conditions = [];
 $params = [];
 if ($search !== '') {
-    $conditions[] = '(u.display_name LIKE ? OR u.email LIKE ? OR u.username LIKE ? OR u.student_id LIKE ?
-        OR u.skr_class_name LIKE ? OR u.skr_group_code LIKE ? OR u.skr_level_name LIKE ?)';
-    $like = '%' . $search . '%';
+    $conditions[] = "(u.display_name LIKE ? ESCAPE '=' OR u.email LIKE ? ESCAPE '=' OR u.username LIKE ? ESCAPE '=' OR u.student_id LIKE ? ESCAPE '='
+        OR u.skr_class_name LIKE ? ESCAPE '=' OR u.skr_group_code LIKE ? ESCAPE '=' OR u.skr_level_name LIKE ? ESCAPE '=')";
+    $like = '%' . escape_like_pattern($search) . '%';
     $params = array_fill(0, 7, $like);
 }
 if ($type === 'student') {
@@ -139,8 +167,16 @@ if ($type === 'student') {
     $conditions[] = 'u.user_type = "general" AND (u.google_id IS NULL OR u.google_id = "")';
 }
 if ($groupFilter !== '') {
-    $conditions[] = 'COALESCE(NULLIF(TRIM(u.skr_class_name), ""), NULLIF(TRIM(u.skr_group_code), "")) = ?';
-    $params[] = $groupFilter;
+    if (str_starts_with($groupFilter, 'code:')) {
+        $conditions[] = 'TRIM(u.skr_group_code) = ?';
+        $params[] = substr($groupFilter, 5);
+    } elseif (str_starts_with($groupFilter, 'name:')) {
+        $conditions[] = 'TRIM(u.skr_class_name) = ?';
+        $params[] = substr($groupFilter, 5);
+    } else {
+        $conditions[] = 'COALESCE(NULLIF(TRIM(u.skr_class_name), ""), NULLIF(TRIM(u.skr_group_code), "")) = ?';
+        $params[] = $groupFilter;
+    }
 }
 if ($levelFilter !== '') {
     $conditions[] = 'COALESCE(NULLIF(TRIM(u.skr_level_name), ""), NULLIF(TRIM(u.skr_level), "")) = ?';
@@ -314,8 +350,8 @@ render_header('จัดการผู้ใช้', 'admin');
         <p class="mt-2 text-sm text-slate-600">จัดการบัญชีผู้เรียน รหัสผ่าน และสิทธิ์ผู้ดูแลเว็บไซต์</p>
     </div>
 
-    <div class="mt-8 grid gap-5 lg:grid-cols-[360px_1fr]">
-        <form method="post" class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm" data-disable-on-submit>
+    <div class="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr]">
+        <form method="post" class="min-w-0 rounded-lg border border-slate-200 bg-white p-5 shadow-sm" data-disable-on-submit>
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="grant_admin">
             <div class="flex items-center gap-2">
@@ -324,11 +360,11 @@ render_header('จัดการผู้ใช้', 'admin');
             </div>
             <p class="mt-1 text-sm text-slate-600">ใช้บัญชีประชาชนทั่วไปที่สมัครและเข้าสู่ระบบได้แล้ว</p>
             <label class="mt-4 block text-sm font-bold text-slate-700" for="admin_email">อีเมลบัญชีผู้ใช้</label>
-            <input id="admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-400 px-3 py-2 text-sm">
+            <input id="admin_email" name="email" type="email" required autocomplete="off" value="<?= e(($oldUserForms['action'] ?? '') === 'grant_admin' ? (string) ($oldUserForms['email'] ?? '') : '') ?>" class="mt-1.5 w-full rounded-lg border border-slate-400 px-3 py-2 text-sm">
             <button class="mt-4 w-full min-h-[44px] rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">มอบสิทธิ์ผู้ดูแล</button>
         </form>
 
-        <div class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+        <div class="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <div class="border-b border-slate-200 px-5 py-4">
                 <h2 class="text-xl font-extrabold">รายชื่อผู้ดูแล</h2>
                 <p class="mt-1 text-xs text-slate-600">ผู้ดูแลใช้บัญชีเดียวกับหน้าเรียน</p>
@@ -336,7 +372,7 @@ render_header('จัดการผู้ใช้', 'admin');
             <div class="overflow-x-auto" tabindex="0" role="region" aria-label="ตารางรายชื่อผู้ดูแลระบบ">
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
                     <thead class="bg-slate-50 text-left text-xs font-extrabold uppercase tracking-wide text-slate-600">
-                        <tr><th class="px-4 py-3">บัญชี</th><th class="px-4 py-3">เข้าสู่ระบบล่าสุด</th><th class="px-4 py-3">ตั้งรหัสใหม่</th><th class="px-4 py-3"><span class="sr-only">จัดการสิทธิ์</span></th></tr>
+                        <tr><th class="px-4 py-3">บัญชี</th><th class="px-4 py-3">เข้าสู่ระบบล่าสุด</th><th class="px-4 py-3">ตั้งรหัสใหม่</th><th class="relative px-4 py-3"><span class="sr-only">จัดการสิทธิ์</span></th></tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                     <?php foreach ($admins as $admin): ?>
@@ -350,11 +386,11 @@ render_header('จัดการผู้ใช้', 'admin');
                             </td>
                             <td class="px-4 py-4 text-slate-500"><?= e((string) ($admin['last_login_at'] ?? '-')) ?></td>
                             <td class="px-4 py-4">
-                                <form method="post" class="flex min-w-[230px] gap-2">
+                                <form method="post" class="flex min-w-0 flex-wrap gap-2" onsubmit="return confirm('ยืนยันตั้งรหัสผ่านใหม่ให้บัญชีผู้ดูแลนี้หรือไม่? เซสชันอื่นของบัญชีนี้จะถูกออกจากระบบทันที')">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reset_admin_password">
                                     <input type="hidden" name="admin_id" value="<?= (int) $admin['id'] ?>">
-                                    <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 8 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้บัญชี <?= e((string) ($admin['email'] ?? $admin['username'])) ?>" class="min-w-0 flex-1 rounded-lg border border-slate-400 px-3 py-2 text-xs">
+                                    <input name="password" type="password" required minlength="12" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 12 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้บัญชี <?= e((string) ($admin['email'] ?? $admin['username'])) ?>" class="min-w-0 flex-1 rounded-lg border border-slate-400 px-3 py-2 text-xs">
                                     <button class="rounded-lg border border-sea px-3 py-2 text-xs font-bold text-sea hover:bg-teal-50" aria-label="<?= e('บันทึกรหัสผ่านใหม่ให้ ' . (string) $admin['display_name']) ?>">บันทึก</button>
                                 </form>
                             </td>
@@ -382,28 +418,29 @@ render_header('จัดการผู้ใช้', 'admin');
             <?php render_help_tooltip('ขอบเขตสิทธิ์ครู / ผู้ดูแลระดับตำบล', 'ใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรเฉพาะตำบลที่ได้รับมอบหมาย และอ่านคู่มือสำหรับครูในศูนย์ช่วยเหลือได้', 'admin-users'); ?>
         </div>
         <p class="mt-1 text-sm text-slate-600">ผู้ดูแลตำบลใช้บัญชีเดิมเพื่อสร้างและแก้ไขฉบับร่างหลักสูตรในพื้นที่ที่ได้รับมอบหมาย ผู้ดูแลเว็บไซต์ตรวจและเผยแพร่หลักสูตร</p>
-        <div class="mt-4 grid gap-5 lg:grid-cols-[360px_1fr]">
-            <form method="post" class="rounded-lg border border-slate-200 p-4">
+        <div class="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr]">
+            <form method="post" class="min-w-0 rounded-lg border border-slate-200 p-4">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="action" value="create_tambon">
                 <h3 class="font-extrabold">เพิ่มตำบล</h3>
                 <label class="mt-4 block text-sm font-bold text-slate-700" for="tambon_name">ชื่อตำบล</label>
-                <input id="tambon_name" name="tambon_name" required maxlength="120" aria-describedby="tambon-name-hint" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <input id="tambon_name" name="tambon_name" required maxlength="120" value="<?= e(($oldUserForms['action'] ?? '') === 'create_tambon' ? (string) ($oldUserForms['tambon_name'] ?? '') : '') ?>" aria-describedby="tambon-name-hint" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 <p id="tambon-name-hint" class="mt-1 text-xs text-slate-600">ระบุอำเภอหรือจังหวัดต่อท้ายได้เมื่อชื่อตำบลซ้ำกัน</p>
                 <button type="submit" class="mt-4 rounded-lg border border-teal-600 px-4 py-2.5 text-sm font-bold text-sea">เพิ่มตำบล</button>
             </form>
             <?php if ($tambonAreas): ?>
-                <form method="post" class="rounded-lg border border-slate-200 p-4">
+                <form method="post" class="min-w-0 rounded-lg border border-slate-200 p-4">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="grant_tambon_admin">
                     <h3 class="font-extrabold">มอบสิทธิ์ผู้ดูแลตำบล</h3>
                     <label class="mt-4 block text-sm font-bold text-slate-700" for="tambon_admin_email">อีเมลบัญชีผู้ใช้</label>
-                    <input id="tambon_admin_email" name="email" type="email" required autocomplete="off" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <input id="tambon_admin_email" name="email" type="email" required autocomplete="off" value="<?= e(($oldUserForms['action'] ?? '') === 'grant_tambon_admin' ? (string) ($oldUserForms['email'] ?? '') : '') ?>" class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                     <label class="mt-4 block text-sm font-bold text-slate-700" for="tambon_admin_area">ตำบลที่รับผิดชอบ</label>
                     <select id="tambon_admin_area" name="tambon_id" required class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                         <option value="">เลือกตำบล</option>
+                        <?php $oldTambonId = ($oldUserForms['action'] ?? '') === 'grant_tambon_admin' ? (int) ($oldUserForms['tambon_id'] ?? 0) : 0; ?>
                         <?php foreach ($tambonAreas as $areaId => $areaName): ?>
-                            <option value="<?= (int) $areaId ?>"><?= e($areaName) ?></option>
+                            <option value="<?= (int) $areaId ?>" <?= $oldTambonId === (int) $areaId ? 'selected' : '' ?>><?= e($areaName) ?></option>
                         <?php endforeach; ?>
                     </select>
                     <button type="submit" class="mt-4 rounded-lg bg-sea px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700">มอบสิทธิ์ผู้ดูแลตำบล</button>
@@ -580,13 +617,13 @@ render_header('จัดการผู้ใช้', 'admin');
                             <?php if ($user['role'] !== 'learner'): ?>
                                 <span class="text-xs text-slate-600">จัดการจากรายการผู้ดูแล</span>
                             <?php elseif ($user['user_type'] === 'general'): ?>
-                                <form method="post" class="admin-user-password-form">
+                                <form method="post" class="admin-user-password-form" onsubmit="return confirm('ยืนยันตั้งรหัสผ่านใหม่ให้บัญชีผู้เรียนนี้หรือไม่?')">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reset_user_password">
                                     <input type="hidden" name="user_id" value="<?= (int) $user['id'] ?>">
                                     <?php foreach ($userListParams as $rk => $rv): ?><?php if ((string) $rv !== ''): ?><input type="hidden" name="return_<?= e((string) $rk) ?>" value="<?= e((string) $rv) ?>"><?php endif; ?><?php endforeach; ?>
                                     <input type="hidden" name="return_anchor" value="learner-list">
-                                    <input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 6 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้ <?= e($uName) ?>">
+                                    <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="รหัสใหม่อย่างน้อย 8 ตัว" aria-label="ตั้งรหัสผ่านใหม่ให้ <?= e($uName) ?>">
                                     <button aria-label="<?= e('บันทึกรหัสผ่านใหม่ให้ ' . $uName) ?>">บันทึก</button>
                                 </form>
                             <?php else: ?>
@@ -623,5 +660,31 @@ render_header('จัดการผู้ใช้', 'admin');
             <?php endif; ?>
         </nav>
     <?php endif; ?>
+
+    <?php $recentAuditLogs = fetch_admin_audit_logs(50); ?>
+    <details id="admin-audit-log" class="mt-10 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <summary class="cursor-pointer text-lg font-extrabold text-ink">บันทึกกิจกรรมผู้ดูแลระบบล่าสุด (Audit Log · <?= count($recentAuditLogs) ?> รายการ)</summary>
+        <p class="mt-1 text-sm text-slate-600">บันทึกแบบ append-only สำหรับการเปลี่ยนแปลงสิทธิ์ รีเซ็ตรหัสผ่าน แก้ไขชื่อผู้เรียน จัดการหลักสูตร ข้อสอบ หน้าแรก และเกียรติบัตร</p>
+        <div class="mt-4 overflow-x-auto" tabindex="0" role="region" aria-label="ตารางบันทึกกิจกรรมผู้ดูแลระบบ">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-left text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                    <tr><th class="px-3 py-2.5">เวลา</th><th class="px-3 py-2.5">ผู้ดำเนินการ</th><th class="px-3 py-2.5">คำสั่ง</th><th class="px-3 py-2.5">รายละเอียด</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php foreach ($recentAuditLogs as $auditRow): ?>
+                        <tr>
+                            <td class="whitespace-nowrap px-3 py-2.5 text-xs text-slate-600"><?= e((string) $auditRow['created_at']) ?></td>
+                            <td class="px-3 py-2.5 font-semibold text-slate-800"><?= e((string) $auditRow['actor_name']) ?> <span class="text-xs font-normal text-slate-600">(<?= e((string) $auditRow['actor_role']) ?>)</span></td>
+                            <td class="whitespace-nowrap px-3 py-2.5"><code class="rounded bg-slate-100 px-1.5 py-0.5 text-xs"><?= e((string) $auditRow['action']) ?></code></td>
+                            <td class="px-3 py-2.5 text-slate-700"><?= e((string) $auditRow['summary']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (!$recentAuditLogs): ?>
+                        <tr><td colspan="4" class="px-3 py-6 text-center text-slate-600">ยังไม่มีบันทึกกิจกรรมผู้ดูแลระบบ</td></tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </details>
 </section>
 <?php render_footer(); ?>

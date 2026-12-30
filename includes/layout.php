@@ -115,7 +115,7 @@ function render_header(string $title, string $active = '', string $bodyClass = '
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-        <meta name="referrer" content="same-origin">
+        <meta name="referrer" content="<?= private_no_referrer_active() ? 'no-referrer' : 'same-origin' ?>">
         <title><?= e($title) ?> | <?= APP_NAME ?></title>
         <?php if ($metaDescription !== ''): ?>
             <meta name="description" content="<?= e($metaDescription) ?>">
@@ -138,7 +138,11 @@ function render_header(string $title, string $active = '', string $bodyClass = '
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/tokens.css?v=<?= e($tokensVersion) ?>">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/site-utilities.css?v=<?= filemtime(__DIR__ . '/../assets/css/site-utilities.css') ?>">
         <link rel="stylesheet" href="<?= e($base) ?>/assets/css/type.css?v=<?= e($typeVersion) ?>">
-        <link rel="stylesheet" href="<?= e($base) ?>/assets/css/app.css?v=<?= e($cssVersion) ?>">
+        <?php if (!empty($options['skip_app_css']) && !$isAdminArea): ?>
+            <link rel="stylesheet" href="<?= e($base) ?>/assets/css/public-chrome.css?v=<?= filemtime(__DIR__ . '/../assets/css/public-chrome.css') ?>">
+        <?php else: ?>
+            <link rel="stylesheet" href="<?= e($base) ?>/assets/css/app.css?v=<?= e($cssVersion) ?>">
+        <?php endif; ?>
         <?php if ($isAdminArea): ?>
             <link rel="stylesheet" href="<?= e($base) ?>/assets/css/admin-workspace.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-workspace.css') ?>">
         <?php endif; ?>
@@ -342,6 +346,23 @@ function render_footer(): void
             const form = event.target;
             if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-disable-on-submit')) return;
             if (event.defaultPrevented) return;
+            if (form.dataset.submitting === '1') {
+                event.preventDefault();
+                return;
+            }
+            form.dataset.submitting = '1';
+            // Preserve the clicked submit button's name/value before disabling it,
+            // otherwise the browser drops submitter fields (e.g. target=quiz) from POST.
+            const submitter = event.submitter;
+            if (submitter instanceof HTMLButtonElement && submitter.name) {
+                form.querySelectorAll('input[data-submitter-mirror]').forEach((el) => el.remove());
+                const hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = submitter.name;
+                hidden.value = submitter.value;
+                hidden.setAttribute('data-submitter-mirror', '1');
+                form.appendChild(hidden);
+            }
             const buttons = form.querySelectorAll('button[type="submit"], button:not([type])');
             buttons.forEach((btn) => {
                 if (btn instanceof HTMLButtonElement) {

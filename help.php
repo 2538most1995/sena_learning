@@ -69,6 +69,7 @@ render_header($entry['title'] ?? 'วิธีใช้งานและศู�
     'meta_description' => $helpMetaDesc,
     'canonical' => $notFound ? '' : $helpCanonical,
     'noindex' => $notFound || $preview || $print,
+    'skip_app_css' => true,
     'head_html' => '<script defer src="' . e($base) . '/assets/js/help-center.js?v=' . filemtime(__DIR__ . '/assets/js/help-center.js') . '"></script>',
 ]);
 ?>

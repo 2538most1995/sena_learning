@@ -31,10 +31,15 @@ if (($_GET['download'] ?? '') === 'json_example') {
     exit;
 }
 
+$oldQuestionForms = pull_old_input('admin_questions');
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string) post('action');
     try {
+        if (request_exceeded_post_max_size()) {
+            throw new RuntimeException('ขนาดข้อมูลหรือไฟล์ที่ส่งเกินขีดจำกัดของเซิร์ฟเวอร์ กรุณาลดขนาดไฟล์แล้วลองใหม่อีกครั้ง');
+        }
         require_valid_csrf_token();
-        $action = (string) post('action');
         if ($action === 'save_set') {
             $title = trim((string) post('title'));
             if ($title === '') {
@@ -64,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ownerCourseId = (int) $set['course_id'];
 
         if ($action === 'save_share') {
-            save_public_quiz_share($setId, [
+            $savedShare = save_public_quiz_share($setId, [
                 'public_title' => post('public_title'),
                 'welcome_message' => post('welcome_message'),
                 'pass_percent' => post('pass_percent'),
@@ -72,6 +77,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'theme' => post('theme'),
                 'is_active' => isset($_POST['is_active']),
             ]);
+            log_admin_action(
+                'quiz_share.save',
+                'public_quiz_share',
+                (int) ($savedShare['id'] ?? 0),
+                'อัปเดตลิงก์แชร์แบบทดสอบสาธารณะ: ' . (string) ($savedShare['public_title'] ?? ''),
+                ['is_active' => (int) ($savedShare['is_active'] ?? 0)]
+            );
             flash('บันทึกลิงก์แชร์แบบทดสอบแล้ว ลิงก์นี้ไม่มีวันหมดอายุ');
         } elseif ($action === 'delete_set') {
             if (public_quiz_share_for_set($setId)) {
@@ -83,10 +95,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('ชุดข้อสอบนี้ถูกใช้ในลำดับการเรียน กรุณานำออกจากลำดับก่อน');
             }
             db()->prepare('DELETE FROM quiz_sets WHERE id = ?')->execute([$setId]);
+            log_admin_action('quiz_set.delete', 'quiz_set', $setId, 'ลบชุดข้อสอบ: ' . (string) $set['title']);
             flash('ลบชุดข้อสอบแล้ว');
             redirect('questions.php?course_id=' . $courseId);
         } elseif ($action === 'delete_question') {
             $questionId = (int) post('question_id');
+            // ADM-003: Prevent leaving an active curriculum or public-shared quiz set with 0 questions (learner deadlock).
+            $qCountStmt = db()->prepare('SELECT COUNT(*) FROM quiz_set_questions WHERE quiz_set_id = ?');
+            $qCountStmt->execute([$setId]);
+            $currentQuestionCount = (int) $qCountStmt->fetchColumn();
+            if ($currentQuestionCount <= 1) {
+                $inCurriculum = db()->prepare('SELECT COUNT(*) FROM curriculum_items WHERE quiz_set_id = ?');
+                $inCurriculum->execute([$setId]);
+                $activeShare = db()->prepare('SELECT COUNT(*) FROM public_quiz_shares WHERE quiz_set_id = ? AND is_active = 1');
+                $activeShare->execute([$setId]);
+                if ((int) $inCurriculum->fetchColumn() > 0 || (int) $activeShare->fetchColumn() > 0) {
+                    throw new RuntimeException('ไม่สามารถลบคำถามข้อสุดท้ายของชุดข้อสอบที่ใช้งานอยู่ในหลักสูตรหรือลิงก์แชร์สาธารณะได้ กรุณาเพิ่มคำถามใหม่ก่อน หรือนำชุดข้อสอบออกจากลำดับการเรียน/ปิดลิงก์แชร์ก่อน');
+                }
+            }
             $unlink = db()->prepare('DELETE FROM quiz_set_questions WHERE quiz_set_id = ? AND question_id = ?');
             $unlink->execute([$setId, $questionId]);
             if ($unlink->rowCount() === 0) {
@@ -98,6 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  AND NOT EXISTS (SELECT 1 FROM question_progress WHERE question_id = ?)
                  AND NOT EXISTS (SELECT 1 FROM public_quiz_answers WHERE question_id = ?)'
             )->execute([$questionId, $questionId, $questionId, $questionId]);
+            log_admin_action('quiz_question.delete', 'question', $questionId, 'นำคำถาม #' . $questionId . ' ออกจากชุดข้อสอบ #' . $setId);
             flash('นำคำถามออกจากชุดแล้ว');
         } elseif ($action === 'import_excel') {
             $excelFile = $_FILES['excel_file'] ?? [];
@@ -147,6 +174,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!in_array($type, $allowed, true) || trim((string) post('prompt')) === '' || !$answers) {
                 throw new RuntimeException('กรุณากรอกคำถามและเฉลยให้ครบ');
             }
+            if ($type !== 'short_answer' && !$choices) {
+                throw new RuntimeException('ข้อสอบปรนัยต้องมีตัวเลือกอย่างน้อย 1 ตัวเลือก');
+            }
             db()->prepare(
                 "INSERT INTO questions (course_id, quiz_type, question_type, prompt, choices, correct_answers, explanation, sort_order)
                  VALUES (?, 'post', ?, ?, ?, ?, ?, 1)"
@@ -162,8 +192,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('เพิ่มคำถามในชุดแล้ว');
         }
         redirect('questions.php?course_id=' . $courseId . '&set_id=' . $setId);
-    } catch (Throwable $e) {
+    } catch (RuntimeException $e) {
+        flash_old_input('admin_questions', [
+            'action' => $action,
+            'question_type' => (string) post('question_type', 'single_choice'),
+            'prompt' => (string) post('prompt', ''),
+            'choices' => (string) post('choices', ''),
+            'answers' => (string) post('answers', ''),
+            'explanation' => (string) post('explanation', ''),
+            'json_data' => (string) post('json_data', ''),
+        ]);
         flash($e->getMessage(), 'error');
+        redirect('questions.php?course_id=' . $courseId . ((int) post('set_id') > 0 ? '&set_id=' . (int) post('set_id') : ''));
+    } catch (Throwable $e) {
+        app_log('admin_questions', 'Question management error', ['action' => $action, 'error' => $e->getMessage()]);
+        flash('ไม่สามารถดำเนินการได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
         redirect('questions.php?course_id=' . $courseId . ((int) post('set_id') > 0 ? '&set_id=' . (int) post('set_id') : ''));
     }
 }
@@ -339,11 +382,19 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
                         <input type="hidden" name="action" value="save_question">
                         <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
                         <h2><?= admin_workspace_icon('plus') ?> เพิ่มคำถาม</h2>
-                        <label>ชนิดข้อสอบ<select name="question_type"><?php foreach ($questionLabels as $value => $label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach; ?></select></label>
-                        <label>คำถาม<textarea name="prompt" rows="3" required></textarea></label>
-                        <label>ตัวเลือก<textarea name="choices" rows="4" placeholder="บรรทัดละ 1 ตัวเลือก"></textarea></label>
-                        <label>เฉลย<textarea name="answers" rows="3" required placeholder="บรรทัดละ 1 คำตอบ"></textarea></label>
-                        <label>คำอธิบายเฉลย (ถ้ามี)<input name="explanation"></label>
+                        <?php
+                        $oldQType = ($oldQuestionForms['action'] ?? '') === 'save_question' ? (string) ($oldQuestionForms['question_type'] ?? 'single_choice') : 'single_choice';
+                        $oldPrompt = ($oldQuestionForms['action'] ?? '') === 'save_question' ? (string) ($oldQuestionForms['prompt'] ?? '') : '';
+                        $oldChoices = ($oldQuestionForms['action'] ?? '') === 'save_question' ? (string) ($oldQuestionForms['choices'] ?? '') : '';
+                        $oldAnswers = ($oldQuestionForms['action'] ?? '') === 'save_question' ? (string) ($oldQuestionForms['answers'] ?? '') : '';
+                        $oldExplanation = ($oldQuestionForms['action'] ?? '') === 'save_question' ? (string) ($oldQuestionForms['explanation'] ?? '') : '';
+                        $oldJsonPaste = ($oldQuestionForms['action'] ?? '') === 'import_json' ? (string) ($oldQuestionForms['json_data'] ?? '') : '';
+                        ?>
+                        <label>ชนิดข้อสอบ<select name="question_type"><?php foreach ($questionLabels as $value => $label): ?><option value="<?= e($value) ?>" <?= $oldQType === $value ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
+                        <label>คำถาม<textarea name="prompt" rows="3" required><?= e($oldPrompt) ?></textarea></label>
+                        <label>ตัวเลือก<textarea name="choices" rows="4" placeholder="บรรทัดละ 1 ตัวเลือก"><?= e($oldChoices) ?></textarea></label>
+                        <label>เฉลย<textarea name="answers" rows="3" required placeholder="บรรทัดละ 1 คำตอบ"><?= e($oldAnswers) ?></textarea></label>
+                        <label>คำอธิบายเฉลย (ถ้ามี)<input name="explanation" value="<?= e($oldExplanation) ?>"></label>
                         <button class="quiz-library-button"><?= admin_workspace_icon('plus') ?> เพิ่มคำถาม</button>
                     </form>
 
@@ -374,7 +425,7 @@ render_header('คลังชุดข้อสอบกลาง', 'admin');
                                 <input type="hidden" name="action" value="import_json">
                                 <input type="hidden" name="set_id" value="<?= $selectedSetId ?>">
                                 <label for="quiz-json-text">ข้อความ JSON</label>
-                                <textarea id="quiz-json-text" name="json_data" rows="6" required spellcheck="false" placeholder='[{"type":"single_choice","prompt":"…","choices":["…"],"answers":["…"]}]'></textarea>
+                                <textarea id="quiz-json-text" name="json_data" rows="6" required spellcheck="false" placeholder='[{"type":"single_choice","prompt":"…","choices":["…"],"answers":["…"]}]'><?= e($oldJsonPaste) ?></textarea>
                                 <button class="quiz-library-button">นำเข้าข้อความ JSON</button>
                             </form>
                         </details>

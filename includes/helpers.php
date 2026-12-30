@@ -6,6 +6,13 @@ require_once __DIR__ . '/xlsx.php';
 require_once __DIR__ . '/student_login_guard.php';
 require_once __DIR__ . '/tambon_admin.php';
 
+function app_request_is_https(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+        || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443);
+}
+
 function send_security_headers(): void
 {
     if (PHP_SAPI === 'cli' || headers_sent()) {
@@ -13,8 +20,100 @@ function send_security_headers(): void
     }
 
     header('X-Content-Type-Options: nosniff');
-    header('Referrer-Policy: same-origin');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
     header('X-Frame-Options: SAMEORIGIN');
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    if (app_request_is_https()) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+    $csp = implode('; ', [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'self'",
+        "img-src 'self' data: blob: https:",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
+        "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com https://docs.google.com https://www.canva.com https://www.loom.com https://padlet.com https://view.genially.com https://view.genial.ly https://kahoot.it https://wordwall.net https://www.slideshare.net https://onedrive.live.com",
+        "connect-src 'self'",
+        "media-src 'self' https: blob:",
+    ]);
+    header('Content-Security-Policy: ' . $csp);
+}
+
+function private_no_referrer_active(?bool $set = null): bool
+{
+    static $active = false;
+    if ($set !== null) {
+        $active = $set;
+    }
+    return $active;
+}
+
+function send_private_no_referrer_headers(): void
+{
+    private_no_referrer_active(true);
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    header('Referrer-Policy: no-referrer');
+    header('Cache-Control: no-store, private');
+}
+
+function app_log(string $context, string $message, array $meta = []): void
+{
+    $cleanContext = preg_replace('/[\r\n\t]+/', ' ', trim($context)) ?? 'app';
+    $cleanMessage = preg_replace('/[\r\n]+/', ' ', trim($message)) ?? '';
+    $suffix = '';
+    if ($meta !== []) {
+        $safeMeta = [];
+        foreach ($meta as $k => $v) {
+            $safeKey = preg_replace('/[^A-Za-z0-9_.-]/', '_', (string) $k) ?? 'k';
+            if (is_string($v)) {
+                $safeMeta[$safeKey] = preg_replace('/[\r\n]+/', ' ', $v) ?? '';
+            } elseif (is_scalar($v) || $v === null) {
+                $safeMeta[$safeKey] = $v;
+            }
+        }
+        $encoded = json_encode($safeMeta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (is_string($encoded)) {
+            $suffix = ' ' . $encoded;
+        }
+    }
+    error_log('[SENA:' . $cleanContext . '] ' . $cleanMessage . $suffix);
+}
+
+function escape_like_pattern(string $value): string
+{
+    return str_replace(['=', '%', '_'], ['==', '=%', '=_'], $value);
+}
+
+function flash_old_input(string $bag, array $data): void
+{
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
+        session_start();
+    }
+    $_SESSION['sena_old_input'][$bag] = $data;
+}
+
+function pull_old_input(string $bag): array
+{
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
+        session_start();
+    }
+    $data = $_SESSION['sena_old_input'][$bag] ?? [];
+    unset($_SESSION['sena_old_input'][$bag]);
+    return is_array($data) ? $data : [];
+}
+
+function request_exceeded_post_max_size(): bool
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        return false;
+    }
+    $contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    return $contentLength > 0 && empty($_POST) && empty($_FILES);
 }
 
 send_security_headers();
@@ -28,6 +127,24 @@ function normalize_lesson_link_url(string $url): string
 
     $validated = filter_var($trimmed, FILTER_VALIDATE_URL);
     return is_string($validated) ? $validated : '';
+}
+
+function sanitize_lesson_url_value(string $value, bool $isSrc): ?string
+{
+    $val = trim(preg_replace('/[\x00-\x1F\x7F]+/', '', $value) ?? '');
+    if ($val === '' || str_starts_with($val, '//')) {
+        return null;
+    }
+    if ($isSrc) {
+        if (preg_match('#^(?:https?://|/(?!/)|assets/|storage/uploads/|data:image/(?:png|jpeg|webp|gif);base64,)#i', $val) === 1) {
+            return $val;
+        }
+        return null;
+    }
+    if (preg_match('#^(?:https?://|mailto:|tel:|/(?!/)|\#)#i', $val) === 1) {
+        return $val;
+    }
+    return null;
 }
 
 function sanitize_lesson_html(string $html): string
@@ -48,10 +165,15 @@ function sanitize_lesson_html(string $html): string
         'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
         'div', 'span', 'section', 'article', 'aside', 'header', 'footer', 'figure', 'figcaption', 'details', 'summary',
         'a', 'img',
+        // Safe non-submitting interactive workshop controls (no <form>, no formaction, no on*)
+        'button', 'input', 'textarea', 'select', 'option', 'label', 'fieldset', 'legend',
     ];
-    $dropContentTags = ['script', 'style', 'iframe', 'object', 'embed', 'applet', 'form', 'input', 'button', 'textarea', 'select', 'meta', 'link', 'base'];
+    $dropContentTags = [
+        'script', 'style', 'svg', 'math', 'template', 'noscript',
+        'iframe', 'object', 'embed', 'applet', 'form', 'meta', 'link', 'base', 'frame', 'frameset',
+    ];
     $allowedAttrs = [
-        '*' => ['class', 'id', 'title', 'lang', 'dir', 'role', 'aria-label', 'aria-labelledby', 'aria-describedby', 'aria-hidden'],
+        '*' => ['class', 'id', 'title', 'lang', 'dir', 'hidden', 'role', 'aria-label', 'aria-labelledby', 'aria-describedby', 'aria-hidden', 'aria-live', 'aria-pressed', 'aria-expanded', 'aria-controls', 'tabindex'],
         'a' => ['href', 'target', 'rel'],
         'img' => ['src', 'alt', 'width', 'height', 'loading', 'decoding'],
         'th' => ['colspan', 'rowspan', 'scope'],
@@ -60,30 +182,38 @@ function sanitize_lesson_html(string $html): string
         'colgroup' => ['span'],
         'ol' => ['start', 'type'],
         'details' => ['open'],
+        'button' => ['type', 'disabled'],
+        'input' => ['type', 'name', 'value', 'placeholder', 'maxlength', 'min', 'max', 'step', 'checked', 'disabled', 'readonly'],
+        'textarea' => ['name', 'rows', 'cols', 'placeholder', 'maxlength', 'disabled', 'readonly'],
+        'select' => ['name', 'disabled'],
+        'option' => ['value', 'selected', 'disabled'],
+        'label' => ['for'],
     ];
+    $allowedInputTypes = ['text', 'number', 'radio', 'checkbox'];
 
-    $doc = new DOMDocument('1.0', 'UTF-8');
+    $sourceDoc = new DOMDocument('1.0', 'UTF-8');
     $previousErrors = libxml_use_internal_errors(true);
-    $doc->loadHTML(
+    $sourceDoc->loadHTML(
         '<?xml encoding="UTF-8"><div id="sena-lesson-sanitize-root">' . $html . '</div>',
         LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET
     );
     libxml_clear_errors();
     libxml_use_internal_errors($previousErrors);
 
-    $root = $doc->getElementById('sena-lesson-sanitize-root');
-    if (!$root) {
+    $sourceRoot = $sourceDoc->getElementById('sena-lesson-sanitize-root');
+    if (!$sourceRoot) {
         return '';
     }
 
-    $walk = static function (DOMNode $node) use (&$walk, $allowedTags, $dropContentTags, $allowedAttrs): void {
-        $children = [];
-        foreach ($node->childNodes as $child) {
-            $children[] = $child;
-        }
-        foreach ($children as $child) {
-            if ($child instanceof DOMComment) {
-                $node->removeChild($child);
+    // Rebuild into a brand-new DOMDocument to eliminate mXSS mutations.
+    $cleanDoc = new DOMDocument('1.0', 'UTF-8');
+    $cleanRoot = $cleanDoc->createElement('div');
+    $cleanDoc->appendChild($cleanRoot);
+
+    $rebuild = static function (DOMNode $srcParent, DOMNode $dstParent) use (&$rebuild, $cleanDoc, $allowedTags, $dropContentTags, $allowedAttrs, $allowedInputTypes): void {
+        foreach ($srcParent->childNodes as $child) {
+            if ($child instanceof DOMText) {
+                $dstParent->appendChild($cleanDoc->createTextNode($child->wholeText));
                 continue;
             }
             if (!($child instanceof DOMElement)) {
@@ -92,59 +222,93 @@ function sanitize_lesson_html(string $html): string
 
             $tag = strtolower($child->tagName);
             if (in_array($tag, $dropContentTags, true)) {
-                $node->removeChild($child);
                 continue;
             }
             if (!in_array($tag, $allowedTags, true)) {
-                $walk($child);
-                while ($child->firstChild) {
-                    $node->insertBefore($child->firstChild, $child);
-                }
-                $node->removeChild($child);
+                $rebuild($child, $dstParent);
                 continue;
             }
 
+            $newEl = $cleanDoc->createElement($tag);
             $tagAllowed = array_merge($allowedAttrs['*'], $allowedAttrs[$tag] ?? []);
-            $removeAttrs = [];
-            foreach ($child->attributes as $attr) {
-                $name = strtolower($attr->name);
-                if (str_starts_with($name, 'on') || $name === 'style' || !in_array($name, $tagAllowed, true)) {
-                    $removeAttrs[] = $attr->name;
-                    continue;
-                }
-                if ($name === 'href') {
-                    $val = trim($attr->value);
-                    if ($val === '' || preg_match('#^(?:https?://|mailto:|tel:|/|\#)#i', $val) !== 1) {
-                        $removeAttrs[] = $attr->name;
+
+            if ($child->hasAttributes()) {
+                foreach ($child->attributes as $attr) {
+                    $name = strtolower($attr->name);
+                    $isSafeDataAttr = preg_match('/^data-(?:ac3-[a-z0-9-]+|swot-quiz|strength-presets|career-presets|q|ans|choice|fb|preset|career|label|step|tab|key|index|group|category|type|quadrant|value|target|action|score)$/', $name) === 1;
+                    if (str_starts_with($name, 'on') || $name === 'style' || (!$isSafeDataAttr && !in_array($name, $tagAllowed, true))) {
+                        continue;
                     }
-                } elseif ($name === 'src') {
-                    $val = trim($attr->value);
-                    if ($val === '' || preg_match('#^(?:https?://|/|assets/|storage/uploads/|data:image/(?:png|jpeg|webp|gif);base64,)#i', $val) !== 1) {
-                        $removeAttrs[] = $attr->name;
+                    $val = $attr->value;
+                    if ($name === 'href') {
+                        $safeHref = sanitize_lesson_url_value($val, false);
+                        if ($safeHref === null) {
+                            continue;
+                        }
+                        $val = $safeHref;
+                    } elseif ($name === 'src') {
+                        $safeSrc = sanitize_lesson_url_value($val, true);
+                        if ($safeSrc === null) {
+                            continue;
+                        }
+                        $val = $safeSrc;
+                    } elseif ($tag === 'button' && $name === 'type') {
+                        $val = 'button';
+                    } elseif ($tag === 'input' && $name === 'type') {
+                        $lowerType = strtolower(trim($val));
+                        $val = in_array($lowerType, $allowedInputTypes, true) ? $lowerType : 'text';
                     }
+                    $newEl->setAttribute($name, $val);
                 }
-            }
-            foreach ($removeAttrs as $attrName) {
-                $child->removeAttribute($attrName);
-            }
-            if ($tag === 'a' && strtolower($child->getAttribute('target')) === '_blank') {
-                $child->setAttribute('rel', 'noopener noreferrer');
-            }
-            if ($tag === 'img' && !$child->hasAttribute('loading')) {
-                $child->setAttribute('loading', 'lazy');
             }
 
-            $walk($child);
+            if ($tag === 'button') {
+                $newEl->setAttribute('type', 'button');
+            } elseif ($tag === 'input' && !$newEl->hasAttribute('type')) {
+                $newEl->setAttribute('type', 'text');
+            } elseif ($tag === 'a' && strtolower($newEl->getAttribute('target')) === '_blank') {
+                $newEl->setAttribute('rel', 'noopener noreferrer');
+            } elseif ($tag === 'img' && !$newEl->hasAttribute('loading')) {
+                $newEl->setAttribute('loading', 'lazy');
+            }
+
+            $dstParent->appendChild($newEl);
+            $rebuild($child, $newEl);
         }
     };
 
-    $walk($root);
+    $rebuild($sourceRoot, $cleanRoot);
     $out = '';
-    foreach ($root->childNodes as $child) {
-        $out .= $doc->saveHTML($child);
+    foreach ($cleanRoot->childNodes as $child) {
+        $out .= $cleanDoc->saveHTML($child);
     }
 
     return $out;
+}
+
+function allowed_lesson_embed_hosts(): array
+{
+    return [
+        'youtube.com',
+        'www.youtube.com',
+        'youtube-nocookie.com',
+        'www.youtube-nocookie.com',
+        'player.vimeo.com',
+        'vimeo.com',
+        'drive.google.com',
+        'docs.google.com',
+        'canva.com',
+        'www.canva.com',
+        'loom.com',
+        'www.loom.com',
+        'padlet.com',
+        'view.genially.com',
+        'view.genial.ly',
+        'kahoot.it',
+        'wordwall.net',
+        'www.slideshare.net',
+        'onedrive.live.com',
+    ];
 }
 
 function sanitize_lesson_embed(string $embedHtml): string
@@ -177,15 +341,20 @@ function sanitize_lesson_embed(string $embedHtml): string
         return sanitize_lesson_html($embedHtml);
     }
 
+    $allowedHosts = allowed_lesson_embed_hosts();
+    $fixedAllow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
     $out = [];
     foreach ($iframes as $iframe) {
         $src = trim($iframe->getAttribute('src'));
         if ($src === '' || preg_match('#^https://#i', $src) !== 1 || filter_var($src, FILTER_VALIDATE_URL) === false) {
             continue;
         }
+        $host = strtolower((string) (parse_url($src, PHP_URL_HOST) ?: ''));
+        if ($host === '' || !in_array($host, $allowedHosts, true)) {
+            continue;
+        }
         $title = trim($iframe->getAttribute('title')) ?: 'สื่อฝังประกอบบทเรียน';
-        $allow = trim($iframe->getAttribute('allow')) ?: 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
-        $out[] = '<iframe src="' . e($src) . '" title="' . e($title) . '" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="' . e($allow) . '" allowfullscreen></iframe>';
+        $out[] = '<iframe src="' . e($src) . '" title="' . e($title) . '" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-forms" allow="' . $fixedAllow . '" allowfullscreen></iframe>';
     }
 
     return implode("\n", $out);
@@ -351,13 +520,14 @@ function require_admin(): void
 function grant_admin_role(string $email): void
 {
     migrate_legacy_admin_accounts();
+    ensure_security_and_audit_tables();
     $email = mb_strtolower(trim($email), 'UTF-8');
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         throw new RuntimeException('กรุณากรอกอีเมลของบัญชีผู้ใช้');
     }
 
     $stmt = db()->prepare(
-        "UPDATE users SET role = 'admin'
+        "UPDATE users SET role = 'admin', session_version = session_version + 1
          WHERE email = ? AND user_type = 'general' AND role = 'learner'
            AND (password_hash IS NOT NULL OR google_id IS NOT NULL OR line_id IS NOT NULL)"
     );
@@ -365,6 +535,7 @@ function grant_admin_role(string $email): void
     if ($stmt->rowCount() === 0) {
         throw new RuntimeException('กรุณาเลือกบัญชีประชาชนทั่วไปที่เข้าสู่ระบบได้และยังไม่มีสิทธิ์ผู้ดูแล');
     }
+    clear_current_user_cache();
 }
 
 function revoke_admin_role(int $adminId, int $currentAdminId): void
@@ -373,6 +544,7 @@ function revoke_admin_role(int $adminId, int $currentAdminId): void
         throw new RuntimeException('ไม่สามารถถอนสิทธิ์ผู้ดูแลที่กำลังใช้งานอยู่');
     }
 
+    ensure_security_and_audit_tables();
     $pdo = db();
     $pdo->beginTransaction();
     try {
@@ -385,12 +557,13 @@ function revoke_admin_role(int $adminId, int $currentAdminId): void
         if (!$otherAdmins) {
             throw new RuntimeException('ระบบต้องมีผู้ดูแลที่เข้าสู่ระบบได้อย่างน้อยหนึ่งบัญชี');
         }
-        $stmt = $pdo->prepare("UPDATE users SET role = 'learner' WHERE id = ? AND role = 'admin'");
+        $stmt = $pdo->prepare("UPDATE users SET role = 'learner', session_version = session_version + 1 WHERE id = ? AND role = 'admin'");
         $stmt->execute([$adminId]);
         if ($stmt->rowCount() === 0) {
             throw new RuntimeException('ไม่พบบัญชีผู้ดูแลที่ต้องการถอนสิทธิ์');
         }
         $pdo->commit();
+        clear_current_user_cache();
     } catch (Throwable $exception) {
         $pdo->rollBack();
         throw $exception;
@@ -468,6 +641,18 @@ function update_course_publish_status(int $courseId, bool $isPublished): string
     return (string) $title;
 }
 
+function normalize_pass_percent(mixed $raw, float $min = 0.0, float $max = 100.0): float
+{
+    if (!is_numeric($raw)) {
+        throw new RuntimeException('เกณฑ์คะแนนผ่านต้องเป็นตัวเลขระหว่าง ' . (int) $min . ' ถึง ' . (int) $max . ' เปอร์เซ็นต์');
+    }
+    $value = (float) $raw;
+    if (!is_finite($value) || $value < $min || $value > $max) {
+        throw new RuntimeException('เกณฑ์คะแนนผ่านต้องอยู่ระหว่าง ' . (int) $min . ' ถึง ' . (int) $max . ' เปอร์เซ็นต์');
+    }
+    return round($value, 2);
+}
+
 function delete_course(int $courseId): string
 {
     if ($courseId <= 0) {
@@ -490,6 +675,19 @@ function delete_course(int $courseId): string
     $sharedQuizSets->execute([$courseId, $courseId]);
     if ((int) $sharedQuizSets->fetchColumn() > 0) {
         throw new RuntimeException('หลักสูตรนี้มีชุดข้อสอบที่ถูกใช้อยู่ในคอร์สอื่น กรุณานำชุดข้อสอบออกจากคอร์สอื่นก่อนลบ');
+    }
+
+    ensure_public_quiz_sharing_tables();
+    $publicShares = db()->prepare(
+        'SELECT COUNT(DISTINCT pqs.id)
+         FROM quiz_sets qs
+         INNER JOIN public_quiz_shares pqs ON pqs.quiz_set_id = qs.id
+         LEFT JOIN public_quiz_attempts pqa ON pqa.share_id = pqs.id AND pqa.certificate_code IS NOT NULL
+         WHERE qs.course_id = ? AND (pqs.is_active = 1 OR pqa.id IS NOT NULL)'
+    );
+    $publicShares->execute([$courseId]);
+    if ((int) $publicShares->fetchColumn() > 0) {
+        throw new RuntimeException('ไม่สามารถลบหลักสูตรได้ เนื่องจากมีลิงก์แบบทดสอบสาธารณะที่เปิดใช้งานหรือมีเกียรติบัตรสาธารณะที่ออกไปแล้ว กรุณาปิดหรือจัดการลิงก์แบบทดสอบสาธารณะก่อน');
     }
 
     $delete = db()->prepare('DELETE FROM courses WHERE id = ?');
@@ -672,7 +870,27 @@ function request_api_key(): string
         return trim((string) $matches[1]);
     }
 
-    return trim((string) ($_GET['api_key'] ?? $_POST['api_key'] ?? ''));
+    return '';
+}
+
+function send_api_no_store_headers(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    header('Cache-Control: no-store, private');
+    header('Pragma: no-cache');
+    header('Vary: X-API-Key, Authorization');
+}
+
+function api_request_is_secure(): bool
+{
+    if (PHP_SAPI === 'cli' || app_request_is_https()) {
+        return true;
+    }
+    $host = strtolower(trim((string) ($_SERVER['SERVER_NAME'] ?? $_SERVER['HTTP_HOST'] ?? '')));
+    $host = preg_replace('/:\d+$/', '', $host) ?? $host;
+    return in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
 }
 
 function learning_export_api_authorized(): bool
@@ -687,32 +905,58 @@ function get_or_create_attempt(int $courseId, int $userId, string $learnerName):
 {
     ensure_learning_access_columns();
     $pdo = db();
-    $stmt = $pdo->prepare(
-        'SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake
-         FROM attempts a
-         INNER JOIN courses c ON c.id = a.course_id
-         WHERE a.course_id = ? AND a.user_id = ?
-         ORDER BY a.created_at DESC, a.id DESC
-         LIMIT 1'
-    );
-    $stmt->execute([$courseId, $userId]);
-    $latest = $stmt->fetch();
-
-    if ($latest && $latest['status'] !== 'passed') {
-        return $latest;
+    $startedTx = !$pdo->inTransaction();
+    if ($startedTx) {
+        $pdo->beginTransaction();
     }
-    if ($latest && (int) $latest['allow_retake'] !== 1) {
-        throw new RuntimeException('หลักสูตรนี้ไม่เปิดให้เรียนซ้ำ คุณสามารถเปิดดูผลการเรียนเดิมได้');
+    try {
+        // Lock the user row to serialize concurrent attempt creations for the same learner+course.
+        $lockUser = $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE');
+        $lockUser->execute([$userId]);
+
+        $stmt = $pdo->prepare(
+            'SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake
+             FROM attempts a
+             INNER JOIN courses c ON c.id = a.course_id
+             WHERE a.course_id = ? AND a.user_id = ?
+             ORDER BY a.created_at DESC, a.id DESC
+             LIMIT 1
+             FOR UPDATE'
+        );
+        $stmt->execute([$courseId, $userId]);
+        $latest = $stmt->fetch();
+
+        if ($latest && $latest['status'] !== 'passed') {
+            if ($startedTx) {
+                $pdo->commit();
+            }
+            return $latest;
+        }
+        if ($latest && (int) $latest['allow_retake'] !== 1) {
+            throw new RuntimeException('หลักสูตรนี้ไม่เปิดให้เรียนซ้ำ คุณสามารถเปิดดูผลการเรียนเดิมได้');
+        }
+
+        $token = generate_token(16);
+        $stmt = $pdo->prepare(
+            'INSERT INTO attempts (course_id, user_id, learner_name, access_token, status)
+             VALUES (?, ?, ?, ?, "registered")'
+        );
+        $stmt->execute([$courseId, $userId, trim($learnerName), $token]);
+        $attemptId = (int) $pdo->lastInsertId();
+        $attempt = get_attempt($attemptId);
+        if (!$attempt) {
+            throw new RuntimeException('ไม่สามารถสร้างรายการเข้าเรียนได้');
+        }
+        if ($startedTx) {
+            $pdo->commit();
+        }
+        return $attempt;
+    } catch (Throwable $exception) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
-
-    $token = generate_token(12);
-    $stmt = $pdo->prepare(
-        'INSERT INTO attempts (course_id, user_id, learner_name, access_token, status)
-         VALUES (?, ?, ?, ?, "registered")'
-    );
-    $stmt->execute([$courseId, $userId, trim($learnerName), $token]);
-
-    return get_attempt((int) $pdo->lastInsertId());
 }
 
 function remember_guest_attempt(array $attempt): void
@@ -863,6 +1107,57 @@ function select_user_attempts_by_course(int $userId, bool $certificatesOnly): ar
     return $attempts;
 }
 
+function session_guest_certificate_for_learner(int $courseId, string $learnerName): ?array
+{
+    ensure_learning_access_columns();
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
+        session_start();
+    }
+
+    $tokens = $_SESSION['guest_attempt_tokens'] ?? [];
+    if (!is_array($tokens) || $tokens === []) {
+        return null;
+    }
+
+    $normalizedTarget = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $learnerName) ?? $learnerName), 'UTF-8');
+    if ($normalizedTarget === '') {
+        return null;
+    }
+
+    $ids = array_values(array_filter(array_map('intval', array_keys($tokens)), static fn (int $id): bool => $id > 0));
+    if ($ids === []) {
+        return null;
+    }
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = db()->prepare(
+        "SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake, c.access_mode
+         FROM attempts a
+         INNER JOIN courses c ON c.id = a.course_id
+         WHERE a.user_id IS NULL
+           AND a.course_id = ?
+           AND c.access_mode = 'public'
+           AND a.status = 'passed'
+           AND a.certificate_code IS NOT NULL
+           AND a.id IN ({$placeholders})
+         ORDER BY a.created_at ASC, a.id ASC"
+    );
+    $stmt->execute(array_merge([$courseId], $ids));
+    foreach ($stmt->fetchAll() as $candidate) {
+        $attemptId = (int) $candidate['id'];
+        $rememberedToken = (string) ($tokens[$attemptId] ?? '');
+        if ($rememberedToken === '' || !hash_equals($rememberedToken, (string) $candidate['access_token'])) {
+            continue;
+        }
+        $candidateName = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $candidate['learner_name']) ?? (string) $candidate['learner_name']), 'UTF-8');
+        if ($candidateName === $normalizedTarget) {
+            return $candidate;
+        }
+    }
+
+    return null;
+}
+
 function certificate_attempt_for_attempt(array $attempt): ?array
 {
     if (!empty($attempt['certificate_code'])) {
@@ -873,8 +1168,12 @@ function certificate_attempt_for_attempt(array $attempt): ?array
     }
 
     if (empty($attempt['user_id'])) {
-        $attempts = session_guest_attempts(true);
-        return $attempts[(int) $attempt['course_id']] ?? null;
+        // Isolate shared-browser guest certificates by course + normalized learner name
+        // so a second learner on the same computer gets their own certificate.
+        return session_guest_certificate_for_learner(
+            (int) $attempt['course_id'],
+            (string) ($attempt['learner_name'] ?? '')
+        );
     }
 
     $attempts = user_certificate_attempts_by_course((int) $attempt['user_id']);
@@ -937,6 +1236,22 @@ function certificate_attempt_by_code(string $certificateCode): ?array
     return $attempt ?: null;
 }
 
+function generate_unique_certificate_code(string $prefix = 'SENA', string $table = 'attempts'): string
+{
+    $allowedTables = ['attempts', 'public_quiz_attempts'];
+    $safeTable = in_array($table, $allowedTables, true) ? $table : 'attempts';
+    $check = db()->prepare("SELECT 1 FROM `{$safeTable}` WHERE certificate_code = ? LIMIT 1");
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        // 64-bit random hex suffix (16 uppercase hex characters).
+        $code = $prefix . '-' . date('Ymd') . '-' . strtoupper(generate_token(8));
+        $check->execute([$code]);
+        if (!$check->fetchColumn()) {
+            return $code;
+        }
+    }
+    return $prefix . '-' . date('Ymd') . '-' . strtoupper(generate_token(10));
+}
+
 function certificate_code_for_attempt(array $attempt): ?string
 {
     $certificateAttempt = certificate_attempt_for_attempt($attempt);
@@ -944,7 +1259,7 @@ function certificate_code_for_attempt(array $attempt): ?string
         return null;
     }
 
-    return 'SENA-' . date('Ymd') . '-' . strtoupper(substr(generate_token(4), 0, 8));
+    return generate_unique_certificate_code('SENA', 'attempts');
 }
 
 function attempt_progress_percent(array $attempt, ?array $counts = null): int
@@ -978,9 +1293,50 @@ function answer_to_text(array $answer): string
 
 function normalize_answer(string $value): string
 {
-    $value = trim(mb_strtolower($value, 'UTF-8'));
+    // Strip zero-width & BOM characters
+    $value = preg_replace('/[\x{200B}-\x{200D}\x{FEFF}]/u', '', $value) ?? $value;
+    // Normalize Thai Sara Am (nikhahit + sara aa -> sara am) and NFC when intl is available
+    $value = str_replace("\u{0E4D}\u{0E32}", "\u{0E33}", $value);
+    if (class_exists('Normalizer')) {
+        $nfc = Normalizer::normalize($value, Normalizer::FORM_C);
+        if (is_string($nfc)) {
+            $value = $nfc;
+        }
+    }
+    // Collapse all Unicode whitespace before trimming & case-folding
     $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
-    return $value;
+    return mb_strtolower(trim($value), 'UTF-8');
+}
+
+function normalize_submitted_quiz_answer(array $question, mixed $given): string|array
+{
+    if (($question['question_type'] ?? '') === 'multiple_choice') {
+        if (!is_array($given)) {
+            return [];
+        }
+        $clean = [];
+        foreach ($given as $item) {
+            if (!is_scalar($item)) {
+                continue;
+            }
+            $text = trim((string) $item);
+            if ($text !== '') {
+                $clean[] = $text;
+            }
+        }
+        return array_values(array_unique($clean));
+    }
+
+    if (is_array($given)) {
+        return '';
+    }
+    return is_scalar($given) ? trim((string) $given) : '';
+}
+
+function submitted_quiz_answer_is_empty(array $question, mixed $given): bool
+{
+    $normalized = normalize_submitted_quiz_answer($question, $given);
+    return is_array($normalized) ? $normalized === [] : $normalized === '';
 }
 
 function score_quiz(int $courseId, string $quizType, array $submitted): array
@@ -1003,15 +1359,15 @@ function score_quiz(int $courseId, string $quizType, array $submitted): array
         $isCorrect = false;
 
         if ($question['question_type'] === 'multiple_choice') {
-            $givenValues = is_array($given) ? array_map('strval', $given) : [];
+            $givenValues = normalize_submitted_quiz_answer($question, $given);
             sort($givenValues);
-            $expected = array_map('strval', $correctAnswers);
+            $expected = array_values(array_unique(array_map(static fn ($v): string => trim((string) $v), $correctAnswers)));
             sort($expected);
-            $isCorrect = $givenValues === $expected;
+            $isCorrect = $givenValues !== [] && $givenValues === $expected;
         } else {
-            $givenText = normalize_answer((string) $given);
+            $givenText = normalize_answer((string) normalize_submitted_quiz_answer($question, $given));
             foreach ($correctAnswers as $answer) {
-                if ($givenText === normalize_answer((string) $answer)) {
+                if ($givenText !== '' && $givenText === normalize_answer((string) $answer)) {
                     $isCorrect = true;
                     break;
                 }
@@ -1038,24 +1394,18 @@ function score_quiz(int $courseId, string $quizType, array $submitted): array
 
 function ensure_course_quiz_shuffle_columns(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
+    ensure_database_migration('course-quiz-shuffle-v1', static function (PDO $pdo): void {
+        $columns = [
+            'shuffle_pre_choices' => "ALTER TABLE courses ADD shuffle_pre_choices TINYINT(1) NOT NULL DEFAULT 0 AFTER pass_percent",
+            'shuffle_post_choices' => "ALTER TABLE courses ADD shuffle_post_choices TINYINT(1) NOT NULL DEFAULT 0 AFTER shuffle_pre_choices",
+        ];
 
-    $columns = [
-        'shuffle_pre_choices' => "ALTER TABLE courses ADD shuffle_pre_choices TINYINT(1) NOT NULL DEFAULT 0 AFTER pass_percent",
-        'shuffle_post_choices' => "ALTER TABLE courses ADD shuffle_post_choices TINYINT(1) NOT NULL DEFAULT 0 AFTER shuffle_pre_choices",
-    ];
-
-    foreach ($columns as $column => $sql) {
-        $stmt = db()->query("SHOW COLUMNS FROM courses LIKE " . db()->quote($column));
-        if (!$stmt->fetch()) {
-            db()->exec($sql);
+        foreach ($columns as $column => $sql) {
+            if (!database_column_exists('courses', $column)) {
+                $pdo->exec($sql);
+            }
         }
-    }
-
-    $checked = true;
+    });
 }
 
 function save_course_quiz_shuffle_settings(int $courseId, bool $shufflePreChoices, bool $shufflePostChoices): void
@@ -1197,21 +1547,69 @@ function public_upload_url(?string $path): string
     return app_base_url() . '/' . ltrim($path, '/');
 }
 
-function save_course_cover_upload(int $courseId): ?string
+function validate_uploaded_image_file(string $field, int $maxBytes, string $label): ?array
 {
-    if (empty($_FILES['cover_image']['tmp_name']) || !is_uploaded_file($_FILES['cover_image']['tmp_name'])) {
+    if (!isset($_FILES[$field]) || !is_array($_FILES[$field])) {
         return null;
     }
 
-    $fileSize = (int) ($_FILES['cover_image']['size'] ?? 0);
-    if ($fileSize <= 0 || $fileSize > 5 * 1024 * 1024) {
-        throw new RuntimeException('ขนาดไฟล์ภาพปกหลักสูตรต้องไม่เกิน 5 MB');
+    $errorCode = (int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errorCode === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($errorCode === UPLOAD_ERR_INI_SIZE || $errorCode === UPLOAD_ERR_FORM_SIZE) {
+        $maxMb = max(1, (int) round($maxBytes / (1024 * 1024)));
+        throw new RuntimeException('ขนาดไฟล์ ' . $label . ' เกินขีดจำกัด (ไม่เกิน ' . $maxMb . ' MB)');
+    }
+    if ($errorCode !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('อัปโหลดไฟล์ ' . $label . ' ไม่สมบูรณ์ กรุณาลองใหม่');
+    }
+
+    $tmpName = (string) ($_FILES[$field]['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('ไม่พบไฟล์ ' . $label . ' ที่อัปโหลด');
+    }
+
+    $fileSize = (int) ($_FILES[$field]['size'] ?? 0);
+    if ($fileSize <= 0 || $fileSize > $maxBytes) {
+        $maxMb = max(1, (int) round($maxBytes / (1024 * 1024)));
+        throw new RuntimeException('ขนาดไฟล์ ' . $label . ' ต้องไม่เกิน ' . $maxMb . ' MB');
     }
 
     $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
-    $mime = mime_content_type($_FILES['cover_image']['tmp_name']) ?: '';
+    $mime = mime_content_type($tmpName) ?: '';
     if (!isset($allowed[$mime])) {
-        throw new RuntimeException('ภาพปกหลักสูตรต้องเป็น PNG, JPG หรือ WEBP');
+        throw new RuntimeException($label . ' ต้องเป็นไฟล์ PNG, JPG หรือ WEBP เท่านั้น');
+    }
+
+    // Check pixel dimensions BEFORE GD decode to block image-decompression OOM bombs.
+    $info = @getimagesize($tmpName);
+    if (!is_array($info) || empty($info[0]) || empty($info[1])) {
+        throw new RuntimeException('ไฟล์ ' . $label . ' เสียหายหรือไม่ใช่รูปภาพที่ถูกต้อง');
+    }
+    $width = (int) $info[0];
+    $height = (int) $info[1];
+    $maxEdge = 8000;
+    $maxPixels = 32_000_000;
+    if ($width > $maxEdge || $height > $maxEdge || ($width * $height) > $maxPixels) {
+        throw new RuntimeException('ความละเอียดของ ' . $label . ' สูงเกินกำหนด (ไม่เกิน 8000x8000 พิกเซล)');
+    }
+
+    return [
+        'tmp_name' => $tmpName,
+        'mime' => $mime,
+        'ext' => $allowed[$mime],
+        'width' => $width,
+        'height' => $height,
+        'size' => $fileSize,
+    ];
+}
+
+function save_course_cover_upload(int $courseId): ?string
+{
+    $upload = validate_uploaded_image_file('cover_image', 5 * 1024 * 1024, 'ภาพปกหลักสูตร');
+    if ($upload === null) {
+        return null;
     }
 
     $dir = __DIR__ . '/../storage/uploads/course-covers';
@@ -1219,16 +1617,20 @@ function save_course_cover_upload(int $courseId): ?string
         throw new RuntimeException('สร้างโฟลเดอร์เก็บภาพปกหลักสูตรไม่สำเร็จ');
     }
 
-    $ext = $allowed[$mime];
     $baseName = 'course-' . $courseId . '-cover-' . time() . '-' . generate_token(6);
-    $optimizedPath = optimize_uploaded_cover_image($_FILES['cover_image']['tmp_name'], $dir . '/' . $baseName);
+    $optimizedPath = optimize_uploaded_cover_image($upload['tmp_name'], $dir . '/' . $baseName);
     if ($optimizedPath !== null) {
         return 'storage/uploads/course-covers/' . basename($optimizedPath);
     }
 
-    $filename = $baseName . '.' . $ext;
+    // Fail closed when GD is available but decode/re-encode fails (corrupt/polyglot image).
+    if (function_exists('imagecreatefromstring') && function_exists('imagecreatetruecolor')) {
+        throw new RuntimeException('ไม่สามารถประมวลผลไฟล์ภาพปกหลักสูตรได้ กรุณาเลือกไฟล์ PNG, JPG หรือ WEBP ที่สมบูรณ์');
+    }
+
+    $filename = $baseName . '.' . $upload['ext'];
     $target = $dir . '/' . $filename;
-    if (!move_uploaded_file($_FILES['cover_image']['tmp_name'], $target)) {
+    if (!move_uploaded_file($upload['tmp_name'], $target)) {
         throw new RuntimeException('อัปโหลดภาพปกหลักสูตรไม่สำเร็จ');
     }
 
@@ -1254,7 +1656,9 @@ function optimize_uploaded_cover_image(string $tmpFile, string $targetBasePath):
     $srcW = imagesx($src);
     $srcH = imagesy($src);
     if ($srcW <= 0 || $srcH <= 0) {
-        imagedestroy($src);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($src);
+        }
         return null;
     }
 
@@ -1270,7 +1674,9 @@ function optimize_uploaded_cover_image(string $tmpFile, string $targetBasePath):
     $transparent = imagecolorallocatealpha($dst, 255, 255, 255, 127);
     imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $transparent);
     imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
-    imagedestroy($src);
+    if (PHP_VERSION_ID < 80000) {
+        imagedestroy($src);
+    }
 
     $outPath = null;
     if (function_exists('imagewebp')) {
@@ -1279,17 +1685,20 @@ function optimize_uploaded_cover_image(string $tmpFile, string $targetBasePath):
             $outPath = $candidate;
         }
     }
-    if ($outPath === null && function_exists('imagejpeg')) {
-        $candidate = $targetBasePath . '.jpg';
-        if (@imagejpeg($dst, $candidate, 82) && is_file($candidate)) {
+    if ($outPath === null && function_exists('imagepng')) {
+        $candidate = $targetBasePath . '.png';
+        if (@imagepng($dst, $candidate, 6) && is_file($candidate)) {
             $outPath = $candidate;
         }
     }
-    imagedestroy($dst);
-
-    if ($outPath !== null && filesize($outPath) > filesize($tmpFile) && $scale === 1.0) {
-        @unlink($outPath);
-        return null;
+    if ($outPath === null && function_exists('imagejpeg')) {
+        $candidate = $targetBasePath . '.jpg';
+        if (@imagejpeg($dst, $candidate, 85) && is_file($candidate)) {
+            $outPath = $candidate;
+        }
+    }
+    if (PHP_VERSION_ID < 80000) {
+        imagedestroy($dst);
     }
 
     return $outPath;
@@ -1297,25 +1706,20 @@ function optimize_uploaded_cover_image(string $tmpFile, string $targetBasePath):
 
 function save_certificate_upload(string $field, int $courseId): ?string
 {
-    if (empty($_FILES[$field]['tmp_name']) || !is_uploaded_file($_FILES[$field]['tmp_name'])) {
+    $upload = validate_uploaded_image_file($field, 8 * 1024 * 1024, 'ภาพเกียรติบัตร (' . $field . ')');
+    if ($upload === null) {
         return null;
     }
 
-    $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
-    $mime = mime_content_type($_FILES[$field]['tmp_name']) ?: '';
-    if (!isset($allowed[$mime])) {
-        throw new RuntimeException('ไฟล์ ' . $field . ' ต้องเป็น PNG, JPG หรือ WEBP');
-    }
-
     $dir = __DIR__ . '/../storage/uploads/certificates';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0775, true);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        throw new RuntimeException('สร้างโฟลเดอร์เก็บภาพเกียรติบัตรไม่สำเร็จ');
     }
 
-    $filename = 'course-' . $courseId . '-' . $field . '-' . time() . '-' . generate_token(3) . '.' . $allowed[$mime];
+    $filename = 'course-' . $courseId . '-' . $field . '-' . time() . '-' . generate_token(4) . '.' . $upload['ext'];
     $target = $dir . '/' . $filename;
-    if (!move_uploaded_file($_FILES[$field]['tmp_name'], $target)) {
-        throw new RuntimeException('อัปโหลดไฟล์ไม่สำเร็จ');
+    if (!move_uploaded_file($upload['tmp_name'], $target)) {
+        throw new RuntimeException('อัปโหลดไฟล์เกียรติบัตรไม่สำเร็จ');
     }
 
     return 'storage/uploads/certificates/' . $filename;
@@ -1509,7 +1913,7 @@ function save_certificate_settings(int $courseId, array $data): void
     ]);
 }
 
-function copy_certificate_layout_positions(int $sourceCourseId, int $targetCourseId): void
+function copy_certificate_layout_positions(int $sourceCourseId, int $targetCourseId, bool $includeCustomElements = false): void
 {
     if ($sourceCourseId <= 0 || $sourceCourseId === $targetCourseId) {
         throw new RuntimeException('กรุณาเลือกหลักสูตรต้นแบบที่แตกต่างจากหลักสูตรปัจจุบัน');
@@ -1523,7 +1927,23 @@ function copy_certificate_layout_positions(int $sourceCourseId, int $targetCours
     }
 
     $sourceSettings = get_certificate_settings($sourceCourseId);
+    $targetSettings = get_certificate_settings($targetCourseId);
     $positions = clean_certificate_positions(json_encode($sourceSettings['positions'], JSON_UNESCAPED_UNICODE));
+
+    if (!$includeCustomElements) {
+        // Strip source course's custom_* badges/labels so course-specific seals do not leak.
+        foreach (array_keys($positions) as $key) {
+            if (str_starts_with((string) $key, 'custom_')) {
+                unset($positions[$key]);
+            }
+        }
+        // Preserve any custom_* elements that already belong to the target course.
+        foreach (($targetSettings['positions'] ?? []) as $key => $item) {
+            if (str_starts_with((string) $key, 'custom_') && is_array($item)) {
+                $positions[$key] = $item;
+            }
+        }
+    }
 
     $stmt = db()->prepare(
         'INSERT INTO certificate_settings (course_id, positions)
@@ -1565,22 +1985,17 @@ function get_public_quiz_certificate_settings(int $shareId): array
 
 function save_public_quiz_certificate_upload(string $field, int $shareId): ?string
 {
-    if (empty($_FILES[$field]['tmp_name']) || !is_uploaded_file($_FILES[$field]['tmp_name'])) {
+    $upload = validate_uploaded_image_file($field, 8 * 1024 * 1024, 'ภาพเกียรติบัตรแบบทดสอบ (' . $field . ')');
+    if ($upload === null) {
         return null;
     }
 
-    $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
-    $mime = mime_content_type($_FILES[$field]['tmp_name']) ?: '';
-    if (!isset($allowed[$mime])) {
-        throw new RuntimeException('ไฟล์ ' . $field . ' ต้องเป็น PNG, JPG หรือ WEBP');
-    }
-
     $dir = __DIR__ . '/../storage/uploads/certificates';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0775, true);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        throw new RuntimeException('สร้างโฟลเดอร์เก็บภาพเกียรติบัตรไม่สำเร็จ');
     }
-    $filename = 'quiz-share-' . $shareId . '-' . $field . '-' . time() . '-' . substr(generate_token(3), 0, 6) . '.' . $allowed[$mime];
-    if (!move_uploaded_file($_FILES[$field]['tmp_name'], $dir . '/' . $filename)) {
+    $filename = 'quiz-share-' . $shareId . '-' . $field . '-' . time() . '-' . substr(generate_token(4), 0, 8) . '.' . $upload['ext'];
+    if (!move_uploaded_file($upload['tmp_name'], $dir . '/' . $filename)) {
         throw new RuntimeException('อัปโหลดไฟล์ไม่สำเร็จ');
     }
 
@@ -1691,49 +2106,33 @@ function certificate_text(string $template, array $attempt, ?string $issueDate =
 
 function ensure_lesson_progress_completion_source(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
-
-    $stmt = db()->query("SHOW COLUMNS FROM lesson_progress LIKE 'completion_source'");
-    if (!$stmt->fetch()) {
-        db()->exec("ALTER TABLE lesson_progress ADD completion_source VARCHAR(20) NOT NULL DEFAULT 'legacy' AFTER completed_at");
-    }
-
-    $checked = true;
+    ensure_database_migration('lesson-progress-completion-source-v1', static function (PDO $pdo): void {
+        if (!database_column_exists('lesson_progress', 'completion_source')) {
+            $pdo->exec("ALTER TABLE lesson_progress ADD completion_source VARCHAR(20) NOT NULL DEFAULT 'legacy' AFTER completed_at");
+        }
+    });
 }
 
 function ensure_lesson_video_settings_columns(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
-
-    if (!database_column_exists('lessons', 'allow_seek')) {
-        db()->exec('ALTER TABLE lessons ADD allow_seek TINYINT(1) NOT NULL DEFAULT 1 AFTER content');
-    }
-    if (!database_column_exists('lessons', 'video_duration_seconds')) {
-        db()->exec('ALTER TABLE lessons ADD video_duration_seconds INT UNSIGNED NULL AFTER allow_seek');
-    }
-
-    $checked = true;
+    ensure_database_migration('lesson-video-settings-v1', static function (PDO $pdo): void {
+        if (!database_column_exists('lessons', 'allow_seek')) {
+            $pdo->exec('ALTER TABLE lessons ADD allow_seek TINYINT(1) NOT NULL DEFAULT 1 AFTER content');
+        }
+        if (!database_column_exists('lessons', 'video_duration_seconds')) {
+            $pdo->exec('ALTER TABLE lessons ADD video_duration_seconds INT UNSIGNED NULL AFTER allow_seek');
+        }
+    });
 }
 
 function ensure_lesson_google_drive_type(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
-
-    $column = db()->query("SHOW COLUMNS FROM lessons WHERE Field = 'content_type'")->fetch();
-    if (!str_contains((string) $column['Type'], "'google_drive'")) {
-        db()->exec("ALTER TABLE lessons MODIFY content_type ENUM('html','video','embed','link','google_drive') NOT NULL DEFAULT 'html'");
-    }
-
-    $checked = true;
+    ensure_database_migration('lesson-google-drive-type-v1', static function (PDO $pdo): void {
+        $column = $pdo->query("SHOW COLUMNS FROM lessons WHERE Field = 'content_type'")->fetch();
+        if ($column && !str_contains((string) $column['Type'], "'google_drive'")) {
+            $pdo->exec("ALTER TABLE lessons MODIFY content_type ENUM('html','video','embed','link','google_drive') NOT NULL DEFAULT 'html'");
+        }
+    });
 }
 
 function mark_lesson_completed(int $attemptId, int $lessonId, string $source = 'manual'): void
@@ -1785,7 +2184,7 @@ function start_video_watch_session(int $attemptId, int $lessonId, int $requiredD
 
 function video_watch_session_state(int $attemptId, int $lessonId, int $requiredDurationSeconds = 0): array
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
 
@@ -1849,7 +2248,7 @@ function update_video_watch_progress(
     float $durationSeconds = 0.0,
     bool $allowFreeSeek = false
 ): array {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
 
@@ -1879,10 +2278,11 @@ function update_video_watch_progress(
         (int) ($watchSession['required_duration_seconds'] ?? 0)
     );
     $knownDuration = max((float) $serverDuration, (float) ($watchSession['duration_seconds'] ?? 0.0));
-    if ($postedDuration >= 1.0) {
-        $knownDuration = $serverDuration > 0
-            ? min((float) $serverDuration, $postedDuration)
-            : max($knownDuration, $postedDuration);
+    if ($serverDuration > 0) {
+        // Server-configured duration is authoritative and can never be lowered by client input.
+        $knownDuration = (float) $serverDuration;
+    } elseif ($postedDuration >= 1.0) {
+        $knownDuration = max($knownDuration, $postedDuration);
     }
 
     $prevMax = normalize_video_seconds((float) ($watchSession['max_position'] ?? 0.0));
@@ -1951,7 +2351,7 @@ function require_video_completion_evidence(array $attempt, array $lesson, bool $
         return;
     }
 
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
 
@@ -1968,28 +2368,31 @@ function require_video_completion_evidence(array $attempt, array $lesson, bool $
     }
 
     $serverDuration = max((int) ($lesson['video_duration_seconds'] ?? 0), (int) ($watchSession['required_duration_seconds'] ?? 0));
-    $postedDuration = max(0.0, (float) post('duration_seconds', 0));
+    $postedDuration = normalize_video_seconds((float) post('duration_seconds', 0));
+    $sessionDuration = normalize_video_seconds((float) ($watchSession['duration_seconds'] ?? 0.0));
     if ($serverDuration > 0) {
-        $duration = $postedDuration >= 5.0 ? min((float) $serverDuration, $postedDuration) : (float) $serverDuration;
+        // Authoritative server duration cannot be reduced by client-supplied duration_seconds.
+        $duration = (float) $serverDuration;
     } else {
-        $duration = max($postedDuration, (float) ($watchSession['duration_seconds'] ?? 0.0));
+        $duration = max($postedDuration, $sessionDuration);
     }
     if ($duration <= 0.0) {
-        return;
+        throw new RuntimeException('ไม่สามารถยืนยันความยาววิดีโอได้ กรุณารอให้วิดีโอโหลดและดูให้ครบก่อน');
     }
 
-    $watchedSeconds = max(
-        normalize_video_seconds((float) post('watched_seconds', 0)),
-        normalize_video_seconds((float) ($watchSession['watched_seconds'] ?? 0.0))
-    );
-    $maxPosition = max(
-        normalize_video_seconds((float) post('max_position', 0)),
-        normalize_video_seconds((float) ($watchSession['max_position'] ?? 0.0))
-    );
-    $startedAt = (int) ($watchSession['started_at'] ?? time());
-    $elapsedSeconds = max(0, time() - $startedAt);
+    $now = microtime(true);
+    $startedAtPrecise = (float) ($watchSession['started_at_precise'] ?? (float) ($watchSession['started_at'] ?? $now));
+    $elapsedSeconds = max(0.0, $now - $startedAtPrecise);
+    $wallClockCap = ($elapsedSeconds * 1.25) + 5.0;
+
+    // Never allow client-posted watched_seconds/max_position to exceed elapsed wall-clock budget.
+    $postedWatched = min(normalize_video_seconds((float) post('watched_seconds', 0)), $wallClockCap);
+    $postedMaxPos = min(normalize_video_seconds((float) post('max_position', 0)), $wallClockCap);
+    $watchedSeconds = max($postedWatched, normalize_video_seconds((float) ($watchSession['watched_seconds'] ?? 0.0)));
+    $maxPosition = max($postedMaxPos, normalize_video_seconds((float) ($watchSession['max_position'] ?? 0.0)));
+
     $requiredSeconds = max(1.0, $duration * 0.85);
-    $graceSeconds = min(8.0, max(2.5, $duration * 0.08));
+    $graceSeconds = min(8.0, max(2.0, $duration * 0.05));
 
     if (
         $watchedSeconds + $graceSeconds < $requiredSeconds
@@ -2055,6 +2458,91 @@ function ensure_database_migration(string $key, callable $migrate): void
     }
 }
 
+function ensure_security_and_audit_tables(): void
+{
+    ensure_users_table();
+    ensure_database_migration('security-audit-v1', static function (PDO $pdo): void {
+        if (!database_column_exists('users', 'session_version')) {
+            try {
+                $pdo->exec('ALTER TABLE users ADD session_version INT UNSIGNED NOT NULL DEFAULT 1 AFTER password_hash');
+            } catch (PDOException $exception) {
+                if ((int) ($exception->errorInfo[1] ?? 0) !== 1060) {
+                    throw $exception;
+                }
+            }
+        }
+
+        if (!database_index_exists('attempts', 'attempts_certificate_code_unique')) {
+            $dup = $pdo->query(
+                'SELECT certificate_code FROM attempts WHERE certificate_code IS NOT NULL GROUP BY certificate_code HAVING COUNT(*) > 1 LIMIT 1'
+            )->fetchColumn();
+            if ($dup === false) {
+                try {
+                    $pdo->exec('ALTER TABLE attempts ADD UNIQUE KEY attempts_certificate_code_unique (certificate_code)');
+                } catch (PDOException $exception) {
+                    if ((int) ($exception->errorInfo[1] ?? 0) !== 1061) {
+                        throw $exception;
+                    }
+                }
+            } else {
+                add_database_index_if_missing('attempts', 'attempts_certificate_code_lookup', 'certificate_code');
+            }
+        }
+
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS login_rate_limits (
+                rate_key CHAR(64) NOT NULL,
+                window_start BIGINT UNSIGNED NOT NULL,
+                attempts INT UNSIGNED NOT NULL DEFAULT 0,
+                locked_until BIGINT UNSIGNED NULL,
+                PRIMARY KEY (rate_key, window_start),
+                KEY login_rate_limits_window (window_start)
+            ) ENGINE=InnoDB'
+        );
+
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS admin_audit_logs (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                actor_user_id INT UNSIGNED NULL,
+                actor_name VARCHAR(255) NOT NULL DEFAULT "",
+                actor_role VARCHAR(32) NOT NULL DEFAULT "",
+                action VARCHAR(80) NOT NULL,
+                target_type VARCHAR(60) NOT NULL,
+                target_id INT UNSIGNED NULL,
+                summary VARCHAR(500) NOT NULL,
+                metadata JSON NULL,
+                ip_address VARCHAR(45) NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                KEY admin_audit_created (created_at, id),
+                KEY admin_audit_target (target_type, target_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+    });
+}
+
+function record_baseline_schema_migrations(): void
+{
+    $pdo = db();
+    $keys = [
+        'learning-users-v1',
+        'learning-access-columns-v1',
+        'course-quiz-shuffle-v1',
+        'lesson-progress-completion-source-v1',
+        'lesson-video-settings-v1',
+        'lesson-google-drive-type-v1',
+        'curriculum-storage-v1',
+        'public-quiz-storage-v1',
+        'attempts-user-course-created-v1',
+        'tambon-admin-v1',
+        'student-login-limits-v1',
+        'security-audit-v1',
+    ];
+    $stmt = $pdo->prepare('INSERT IGNORE INTO sena_schema_migrations (migration_key) VALUES (?)');
+    foreach ($keys as $key) {
+        $stmt->execute([$key]);
+    }
+}
+
 function ensure_curriculum_tables(): void
 {
     static $checked = false;
@@ -2083,7 +2571,6 @@ function ensure_curriculum_tables(): void
                 AND positioned.id IS NULL AND newer.id IS NULL AND $uniquePlacement"
         );
     });
-    sync_pending_curricula();
     $checked = true;
 }
 
@@ -2794,7 +3281,7 @@ function submit_public_quiz_attempt(array $attempt, array $share, array $submitt
     }
     foreach ($questions as $question) {
         $given = $submitted[(string) $question['id']] ?? '';
-        if ((is_array($given) && $given === []) || (!is_array($given) && trim((string) $given) === '')) {
+        if (submitted_quiz_answer_is_empty($question, $given)) {
             throw new RuntimeException('กรุณาตอบคำถามให้ครบทุกข้อ');
         }
     }
@@ -2815,7 +3302,7 @@ function submit_public_quiz_attempt(array $attempt, array $share, array $submitt
         );
         $correct = 0;
         foreach ($questions as $question) {
-            $given = $submitted[(string) $question['id']];
+            $given = normalize_submitted_quiz_answer($question, $submitted[(string) $question['id']] ?? '');
             $isCorrect = score_curriculum_question($question, $given);
             $insert->execute([
                 (int) $attempt['id'],
@@ -2832,7 +3319,7 @@ function submit_public_quiz_attempt(array $attempt, array $share, array $submitt
         $passed = $percent >= (float) $share['pass_percent'];
         $certificateMode = normalize_public_quiz_certificate_mode((string) ($share['certificate_mode'] ?? 'course'));
         $certificateCode = $passed && $certificateMode !== 'none'
-            ? 'SENA-Q-' . date('Ymd') . '-' . strtoupper(substr(generate_token(5), 0, 10))
+            ? generate_unique_certificate_code('SENA-Q', 'public_quiz_attempts')
             : null;
         $update = $pdo->prepare(
             'UPDATE public_quiz_attempts
@@ -3016,6 +3503,20 @@ function curriculum_items(int $courseId, ?int $attemptId = null): array
     );
     $stmt->execute([$attemptId ?? 0, $courseId]);
     $items = $stmt->fetchAll();
+    if ($items === [] && !db()->inTransaction()) {
+        // Lazy single-course fallback only when a course has unlinked lessons or no section yet.
+        $hasSection = db()->prepare('SELECT 1 FROM curriculum_sections WHERE course_id = ? LIMIT 1');
+        $hasSection->execute([$courseId]);
+        $hasUnlinkedLesson = db()->prepare(
+            'SELECT 1 FROM lessons l LEFT JOIN curriculum_items ci ON ci.lesson_id = l.id WHERE l.course_id = ? AND ci.id IS NULL LIMIT 1'
+        );
+        $hasUnlinkedLesson->execute([$courseId]);
+        if (!$hasSection->fetchColumn() || $hasUnlinkedLesson->fetchColumn()) {
+            sync_course_curriculum($courseId, false);
+            $stmt->execute([$attemptId ?? 0, $courseId]);
+            $items = $stmt->fetchAll();
+        }
+    }
     $allPreviousCompleted = true;
     foreach ($items as &$item) {
         $item['title'] = $item['item_type'] === 'lesson'
@@ -3140,18 +3641,24 @@ function curriculum_summary(array $attempt): array
         }
     }
 
-    $percent = $postQuestionTotal > 0
-        ? round(($postQuestionCorrect / $postQuestionTotal) * 100, 2)
-        : 100.0;
+    $requiredCount = count($items);
+    $completedCount = count($completed);
+    $isReady = $requiredCount > 0 && $requiredCount === $completedCount;
+
+    $percent = $requiredCount === 0
+        ? 0.0
+        : ($postQuestionTotal > 0
+            ? round(($postQuestionCorrect / $postQuestionTotal) * 100, 2)
+            : 100.0);
     $prePercent = $preQuestionTotal > 0
         ? round(($preQuestionCorrect / $preQuestionTotal) * 100, 2)
         : null;
 
     return [
         'items' => $items,
-        'required' => count($items),
-        'completed' => count($completed),
-        'ready' => count($items) === count($completed),
+        'required' => $requiredCount,
+        'completed' => $completedCount,
+        'ready' => $isReady,
         'question_total' => $postQuestionTotal,
         'question_correct' => $postQuestionCorrect,
         'post_question_total' => $postQuestionTotal,
@@ -3281,14 +3788,17 @@ function score_curriculum_question(array $question, mixed $given): bool
 {
     $correctAnswers = json_decode((string) ($question['correct_answers'] ?? '[]'), true) ?: [];
     if (($question['question_type'] ?? '') === 'multiple_choice') {
-        $givenValues = is_array($given) ? array_map('strval', $given) : [];
-        $expected = array_map('strval', $correctAnswers);
+        $givenValues = normalize_submitted_quiz_answer($question, $given);
+        $expected = array_values(array_unique(array_map(static fn ($v): string => trim((string) $v), $correctAnswers)));
         sort($givenValues);
         sort($expected);
-        return $givenValues === $expected;
+        return $givenValues !== [] && $givenValues === $expected;
     }
 
-    $givenText = normalize_answer((string) $given);
+    $givenText = normalize_answer((string) normalize_submitted_quiz_answer($question, $given));
+    if ($givenText === '') {
+        return false;
+    }
     foreach ($correctAnswers as $answer) {
         if ($givenText === normalize_answer((string) $answer)) {
             return true;
@@ -3305,103 +3815,170 @@ function save_curriculum_quiz_set_answers(int $attemptId, array $item, array $su
     }
 
     $questions = quiz_set_questions((int) $item['quiz_set_id']);
+    if ($questions === []) {
+        throw new RuntimeException('ชุดข้อสอบนี้ยังไม่มีคำถาม กรุณาติดต่อผู้ดูแลหลักสูตร');
+    }
     $curriculumItemId = (int) ($item['id'] ?? 0);
     if ($curriculumItemId <= 0) {
         throw new RuntimeException('ไม่พบตำแหน่งชุดข้อสอบในลำดับการเรียน');
     }
 
-    $stmt = db()->prepare(
-        'INSERT INTO question_progress (attempt_id, curriculum_item_id, question_id, submitted_answers, is_correct, completed_at)
-         VALUES (?, ?, ?, ?, ?, NOW())
-         ON DUPLICATE KEY UPDATE
-            submitted_answers = VALUES(submitted_answers),
-            is_correct = VALUES(is_correct),
-            completed_at = NOW(),
-            updated_at = NOW()'
-    );
-    $correct = 0;
+    $normalizedAnswers = [];
     foreach ($questions as $question) {
-        $given = $submitted[(string) $question['id']] ?? '';
-        if ((is_array($given) && $given === []) || (!is_array($given) && trim((string) $given) === '')) {
+        $qid = (string) $question['id'];
+        $given = $submitted[$qid] ?? '';
+        if (submitted_quiz_answer_is_empty($question, $given)) {
             throw new RuntimeException('กรุณาตอบคำถามให้ครบทุกข้อ');
         }
+        $normalizedAnswers[$qid] = normalize_submitted_quiz_answer($question, $given);
     }
-    foreach ($questions as $question) {
-        $given = $submitted[(string) $question['id']];
-        $isCorrect = score_curriculum_question($question, $given);
-        $stmt->execute([
-            $attemptId,
-            $curriculumItemId,
-            (int) $question['id'],
-            json_encode($given, JSON_UNESCAPED_UNICODE),
-            $isCorrect ? 1 : 0,
-        ]);
-        if ($isCorrect) {
-            $correct++;
+
+    $pdo = db();
+    $startedTx = !$pdo->inTransaction();
+    if ($startedTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $lock = $pdo->prepare('SELECT status FROM attempts WHERE id = ? FOR UPDATE');
+        $lock->execute([$attemptId]);
+        $currentStatus = $lock->fetchColumn();
+        if ($currentStatus === false) {
+            throw new RuntimeException('ไม่พบข้อมูลการเข้าเรียน');
         }
+        if ((string) $currentStatus === 'passed') {
+            throw new RuntimeException('รอบการเรียนนี้สอบผ่านและบันทึกผลทางการแล้ว ไม่สามารถส่งคำตอบทับได้');
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO question_progress (attempt_id, curriculum_item_id, question_id, submitted_answers, is_correct, completed_at)
+             VALUES (?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE
+                submitted_answers = VALUES(submitted_answers),
+                is_correct = VALUES(is_correct),
+                completed_at = NOW(),
+                updated_at = NOW()'
+        );
+        $correct = 0;
+        foreach ($questions as $question) {
+            $qid = (string) $question['id'];
+            $given = $normalizedAnswers[$qid];
+            $isCorrect = score_curriculum_question($question, $given);
+            $stmt->execute([
+                $attemptId,
+                $curriculumItemId,
+                (int) $question['id'],
+                json_encode($given, JSON_UNESCAPED_UNICODE),
+                $isCorrect ? 1 : 0,
+            ]);
+            if ($isCorrect) {
+                $correct++;
+            }
+        }
+        if ($startedTx) {
+            $pdo->commit();
+        }
+        return ['correct' => $correct, 'total' => count($questions)];
+    } catch (Throwable $exception) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
-    return ['correct' => $correct, 'total' => count($questions)];
 }
 
 function finalize_curriculum_attempt(int $attemptId): array
 {
-    $attempt = get_attempt($attemptId);
-    if (!$attempt) {
-        throw new RuntimeException('ไม่พบข้อมูลผู้เรียน');
+    $pdo = db();
+    $startedTx = !$pdo->inTransaction();
+    if ($startedTx) {
+        $pdo->beginTransaction();
     }
+    try {
+        $lock = $pdo->prepare(
+            'SELECT a.*, c.title AS course_title, c.pass_percent, c.certificate_title, c.allow_retake
+             FROM attempts a
+             INNER JOIN courses c ON c.id = a.course_id
+             WHERE a.id = ?
+             FOR UPDATE'
+        );
+        $lock->execute([$attemptId]);
+        $attempt = $lock->fetch();
+        if (!$attempt) {
+            throw new RuntimeException('ไม่พบข้อมูลผู้เรียน');
+        }
 
-    $summary = curriculum_summary($attempt);
-    $preScore = !empty($summary['pre_completed']) && (int) $summary['pre_question_total'] > 0
-        ? (int) $summary['pre_question_correct']
-        : null;
-    $preTotal = !empty($summary['pre_completed']) && (int) $summary['pre_question_total'] > 0
-        ? (int) $summary['pre_question_total']
-        : null;
+        $summary = curriculum_summary($attempt);
+        // Never overwrite scores or demote an attempt that has already passed.
+        if ((string) ($attempt['status'] ?? '') === 'passed') {
+            $summary['passed'] = true;
+            if ($startedTx) {
+                $pdo->commit();
+            }
+            return $summary;
+        }
 
-    if (!$summary['ready']) {
-        if ($preTotal !== null) {
-            db()->prepare("UPDATE attempts SET pre_score = ?, pre_total = ?, status = CASE WHEN status = 'passed' THEN 'passed' ELSE 'learning' END, updated_at = NOW() WHERE id = ?")
-                ->execute([$preScore, $preTotal, $attemptId]);
-        } else {
-            db()->prepare("UPDATE attempts SET status = 'learning', updated_at = NOW() WHERE id = ? AND status != 'passed'")
-                ->execute([$attemptId]);
+        $preScore = !empty($summary['pre_completed']) && (int) $summary['pre_question_total'] > 0
+            ? (int) $summary['pre_question_correct']
+            : null;
+        $preTotal = !empty($summary['pre_completed']) && (int) $summary['pre_question_total'] > 0
+            ? (int) $summary['pre_question_total']
+            : null;
+
+        // Empty course (0 curriculum items) can never be finalized as passed or issue a certificate.
+        if ((int) ($summary['required'] ?? 0) === 0 || !$summary['ready']) {
+            if ($preTotal !== null) {
+                $pdo->prepare("UPDATE attempts SET pre_score = ?, pre_total = ?, status = 'learning', updated_at = NOW() WHERE id = ?")
+                    ->execute([$preScore, $preTotal, $attemptId]);
+            } else {
+                $pdo->prepare("UPDATE attempts SET status = 'learning', updated_at = NOW() WHERE id = ? AND status != 'passed'")
+                    ->execute([$attemptId]);
+            }
+            $summary['passed'] = false;
+            if ($startedTx) {
+                $pdo->commit();
+            }
+            return $summary;
+        }
+
+        $postTotal = (int) $summary['post_question_total'];
+        $postCorrect = (int) $summary['post_question_correct'];
+        $percent = $postTotal > 0
+            ? round(($postCorrect / $postTotal) * 100, 2)
+            : 100.0;
+        $passed = $percent >= (float) $attempt['pass_percent'];
+        $certCode = $passed ? certificate_code_for_attempt($attempt) : null;
+        $stmt = $pdo->prepare(
+            'UPDATE attempts
+             SET pre_score = COALESCE(?, pre_score),
+                 pre_total = COALESCE(?, pre_total),
+                 post_score = ?,
+                 post_total = ?,
+                 status = ?,
+                 certificate_code = COALESCE(certificate_code, ?),
+                 updated_at = NOW()
+             WHERE id = ?'
+        );
+        $stmt->execute([
+            $preScore,
+            $preTotal,
+            $postCorrect,
+            $postTotal,
+            $passed ? 'passed' : 'posttest_done',
+            $certCode,
+            $attemptId,
+        ]);
+        $summary['percent'] = $percent;
+        $summary['passed'] = $passed;
+        if ($startedTx) {
+            $pdo->commit();
         }
         return $summary;
+    } catch (Throwable $exception) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
-
-    $postTotal = (int) $summary['post_question_total'];
-    $postCorrect = (int) $summary['post_question_correct'];
-    $percent = $postTotal > 0
-        ? round(($postCorrect / $postTotal) * 100, 2)
-        : 100.0;
-    $passed = $percent >= (float) $attempt['pass_percent'];
-    $alreadyIssuedCertificate = (string) ($attempt['status'] ?? '') === 'passed' && !empty($attempt['certificate_code']);
-    $finalPassed = $passed || $alreadyIssuedCertificate;
-    $certCode = $finalPassed ? certificate_code_for_attempt($attempt) : null;
-    $stmt = db()->prepare(
-        'UPDATE attempts
-         SET pre_score = COALESCE(?, pre_score),
-             pre_total = COALESCE(?, pre_total),
-             post_score = ?,
-             post_total = ?,
-             status = ?,
-             certificate_code = COALESCE(certificate_code, ?),
-             updated_at = NOW()
-         WHERE id = ?'
-    );
-    $stmt->execute([
-        $preScore,
-        $preTotal,
-        $postCorrect,
-        $postTotal,
-        $finalPassed ? 'passed' : 'posttest_done',
-        $certCode,
-        $attemptId,
-    ]);
-    $summary['percent'] = $percent;
-    $summary['passed'] = $finalPassed;
-
-    return $summary;
 }
 
 function google_drive_preview_url(string $content): ?string
@@ -3742,6 +4319,9 @@ function import_questions_from_excel(int $courseId, string $defaultQuizType, str
         if ($type === 'true_false' && !$choices) {
             $choices = ['ถูก', 'ผิด'];
         }
+        if ($type !== 'short_answer' && !$choices) {
+            throw new RuntimeException('ข้อสอบปรนัยต้องมีตัวเลือกในคอลัมน์ choices ที่แถว ' . ($rowNumber + 2));
+        }
 
         if (!$answers) {
             throw new RuntimeException('ยังไม่มีเฉลยที่แถว ' . ($rowNumber + 2));
@@ -3758,26 +4338,46 @@ function import_questions_from_excel(int $courseId, string $defaultQuizType, str
         ];
     }
 
+    if (!$items) {
+        throw new RuntimeException('ไฟล์ Excel ไม่มีข้อสอบที่นำเข้าได้');
+    }
+
     $pdo = db();
     $insert = $pdo->prepare(
         'INSERT INTO questions (course_id, quiz_type, question_type, prompt, choices, correct_answers, explanation, sort_order)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
-    foreach ($items as $item) {
-        $insert->execute([
-            $courseId,
-            $item['quiz'],
-            $item['type'],
-            $item['prompt'],
-            json_encode($item['choices'], JSON_UNESCAPED_UNICODE),
-            json_encode($item['answers'], JSON_UNESCAPED_UNICODE),
-            $item['explanation'],
-            $item['sort_order'],
-        ]);
+    $pdo->beginTransaction();
+    try {
         if ($quizSetId) {
-            add_question_to_quiz_set($quizSetId, (int) db()->lastInsertId());
+            $lock = $pdo->prepare('SELECT id FROM quiz_sets WHERE id = ? AND course_id = ? FOR UPDATE');
+            $lock->execute([$quizSetId, $courseId]);
+            if (!$lock->fetchColumn()) {
+                throw new RuntimeException('ไม่พบชุดข้อสอบปลายทาง');
+            }
         }
+        foreach ($items as $item) {
+            $insert->execute([
+                $courseId,
+                $item['quiz'],
+                $item['type'],
+                $item['prompt'],
+                json_encode($item['choices'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                json_encode($item['answers'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                $item['explanation'],
+                $item['sort_order'],
+            ]);
+            if ($quizSetId) {
+                add_question_to_quiz_set($quizSetId, (int) $pdo->lastInsertId());
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
 
     return count($items);
@@ -3894,45 +4494,93 @@ function migrate_learning_users_storage(PDO $pdo): void
 
 function ensure_learning_access_columns(): void
 {
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
-
     ensure_users_table();
-    if (!database_column_exists('courses', 'allow_retake')) {
-        db()->exec('ALTER TABLE courses ADD allow_retake TINYINT(1) NOT NULL DEFAULT 0 AFTER pass_percent');
-    }
-    if (!database_column_exists('courses', 'category')) {
-        db()->exec("ALTER TABLE courses ADD category VARCHAR(60) NOT NULL DEFAULT 'lifelong' AFTER description");
-    }
-    if (!database_column_exists('courses', 'access_mode')) {
-        db()->exec("ALTER TABLE courses ADD access_mode VARCHAR(20) NOT NULL DEFAULT 'login_required' AFTER certificate_title");
-    }
+    ensure_database_migration('learning-access-columns-v1', static function (PDO $pdo): void {
+        if (!database_column_exists('courses', 'allow_retake')) {
+            $pdo->exec('ALTER TABLE courses ADD allow_retake TINYINT(1) NOT NULL DEFAULT 0 AFTER pass_percent');
+        }
+        if (!database_column_exists('courses', 'category')) {
+            $pdo->exec("ALTER TABLE courses ADD category VARCHAR(60) NOT NULL DEFAULT 'lifelong' AFTER description");
+        }
+        if (!database_column_exists('courses', 'access_mode')) {
+            $pdo->exec("ALTER TABLE courses ADD access_mode VARCHAR(20) NOT NULL DEFAULT 'login_required' AFTER certificate_title");
+        }
+    });
+}
 
-    $checked = true;
+function &current_user_request_cache(): array
+{
+    static $cache = ['loaded' => false, 'user_id' => 0, 'user' => null];
+    return $cache;
+}
+
+function clear_current_user_cache(): void
+{
+    $cache = &current_user_request_cache();
+    $cache = ['loaded' => false, 'user_id' => 0, 'user' => null];
 }
 
 function current_user(): ?array
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
-    if (empty($_SESSION['user_id'])) {
+    $sessionUserId = (int) ($_SESSION['user_id'] ?? 0);
+    if ($sessionUserId <= 0) {
         return null;
     }
-    ensure_users_table();
-    $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
-    $stmt->execute([(int) $_SESSION['user_id']]);
-    $user = $stmt->fetch();
-    if ($user) {
-        $normalizedName = normalize_user_display_name((string) $user['display_name']);
-        if ($normalizedName !== (string) $user['display_name']) {
-            update_user_display_name((int) $user['id'], $normalizedName);
-            $user['display_name'] = $normalizedName;
-        }
+
+    $cache = &current_user_request_cache();
+    if ($cache['loaded'] && $cache['user_id'] === $sessionUserId) {
+        return $cache['user'];
     }
-    return $user ?: null;
+
+    ensure_security_and_audit_tables();
+    $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $stmt->execute([$sessionUserId]);
+    $user = $stmt->fetch();
+    if (!$user) {
+        logout_user();
+        return null;
+    }
+
+    // Enforce session_version invalidation (password reset/change or role change)
+    // and idle/absolute session timeouts.
+    $dbVersion = (int) ($user['session_version'] ?? 1);
+    if (isset($_SESSION['user_session_version']) && (int) $_SESSION['user_session_version'] !== $dbVersion) {
+        logout_user();
+        return null;
+    }
+    if (!isset($_SESSION['user_session_version'])) {
+        $_SESSION['user_session_version'] = $dbVersion;
+    }
+
+    $now = time();
+    $isStaff = in_array((string) ($user['role'] ?? ''), ['admin', 'tambon_admin'], true);
+    $idleLimit = $isStaff ? 1800 : 7200; // 30 min staff, 2 hours learner
+    $absoluteLimit = 43200; // 12 hours
+    $startedAt = (int) ($_SESSION['session_started_at'] ?? 0);
+    $lastActive = (int) ($_SESSION['session_last_activity'] ?? 0);
+    if (
+        ($startedAt > 0 && ($now - $startedAt) > $absoluteLimit)
+        || ($lastActive > 0 && ($now - $lastActive) > $idleLimit)
+    ) {
+        logout_user();
+        return null;
+    }
+    if ($startedAt <= 0) {
+        $_SESSION['session_started_at'] = $now;
+    }
+    $_SESSION['session_last_activity'] = $now;
+
+    $normalizedName = normalize_user_display_name((string) $user['display_name']);
+    if ($normalizedName !== (string) $user['display_name']) {
+        update_user_display_name((int) $user['id'], $normalizedName);
+        $user['display_name'] = $normalizedName;
+    }
+
+    $cache = ['loaded' => true, 'user_id' => $sessionUserId, 'user' => $user];
+    return $user;
 }
 
 function require_user(): array
@@ -3946,21 +4594,191 @@ function require_user(): array
     return $user;
 }
 
-function login_user(array $user): void
+function rotate_csrf_token(): string
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
-    session_regenerate_id(true);
+    $_SESSION['csrf_token'] = generate_token(32);
+    return $_SESSION['csrf_token'];
+}
+
+function login_user(array $user): void
+{
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
+        session_start();
+    }
+    if (PHP_SAPI !== 'cli') {
+        session_regenerate_id(true);
+    }
     unset($_SESSION['admin_user_id'], $_SESSION['admin_ok'], $_SESSION['video_watch_sessions']);
     $_SESSION['user_id'] = (int) $user['id'];
+    $_SESSION['user_session_version'] = (int) ($user['session_version'] ?? 1);
+    $_SESSION['session_started_at'] = time();
+    $_SESSION['session_last_activity'] = time();
+    rotate_csrf_token();
+    clear_current_user_cache();
     db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')
         ->execute([(int) $user['id']]);
 }
 
+function login_rate_limit_hmac(string $scope, string $value): string
+{
+    $secret = (defined('LEARNING_EXPORT_API_KEY') && LEARNING_EXPORT_API_KEY !== '')
+        ? LEARNING_EXPORT_API_KEY
+        : hash('sha256', DB_NAME . ':sena_login_rate_limit');
+    return hash_hmac('sha256', $scope . ':' . $value, $secret);
+}
+
+function login_rate_limit_assert_allowed(string $identifier): void
+{
+    ensure_security_and_audit_tables();
+    $pdo = db();
+    $now = time();
+    $window = intdiv($now, 900); // 15-minute window
+    $normalizedId = mb_strtolower(trim($identifier), 'UTF-8');
+    $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
+
+    $checks = [
+        [login_rate_limit_hmac('id', $normalizedId), 5],
+        [login_rate_limit_hmac('ip', $clientIp), 25],
+    ];
+    $stmt = $pdo->prepare('SELECT attempts, locked_until FROM login_rate_limits WHERE rate_key = ? AND window_start = ?');
+    foreach ($checks as [$key, $limit]) {
+        $stmt->execute([$key, $window]);
+        $row = $stmt->fetch();
+        if ($row) {
+            $lockedUntil = (int) ($row['locked_until'] ?? 0);
+            if ($lockedUntil > $now || (int) $row['attempts'] >= $limit) {
+                throw new RuntimeException('พยายามเข้าสู่ระบบล้มเหลวหลายครั้ง กรุณารอสักครู่แล้วลองใหม่อีกครั้ง', 429);
+            }
+        }
+    }
+}
+
+function login_rate_limit_record_failure(string $identifier): void
+{
+    ensure_security_and_audit_tables();
+    $pdo = db();
+    $now = time();
+    $window = intdiv($now, 900);
+    $normalizedId = mb_strtolower(trim($identifier), 'UTF-8');
+    $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
+    $lockUntil = $now + 900;
+
+    $keys = [
+        [login_rate_limit_hmac('id', $normalizedId), 5],
+        [login_rate_limit_hmac('ip', $clientIp), 25],
+    ];
+    $upsert = $pdo->prepare(
+        'INSERT INTO login_rate_limits (rate_key, window_start, attempts, locked_until)
+         VALUES (?, ?, 1, NULL)
+         ON DUPLICATE KEY UPDATE
+            attempts = attempts + 1,
+            locked_until = IF(attempts + 1 >= ?, ?, locked_until)'
+    );
+    foreach ($keys as [$key, $limit]) {
+        $upsert->execute([$key, $window, $limit, $lockUntil]);
+    }
+    if (random_int(1, 50) === 1) {
+        $pdo->prepare('DELETE FROM login_rate_limits WHERE window_start < ? LIMIT 1000')->execute([$window - 2]);
+    }
+    app_log('auth_login_failed', 'Failed password login attempt', [
+        'identifier_hash' => substr(hash('sha256', $normalizedId), 0, 12),
+        'ip' => $clientIp,
+    ]);
+}
+
+function login_rate_limit_clear(string $identifier): void
+{
+    ensure_security_and_audit_tables();
+    $normalizedId = mb_strtolower(trim($identifier), 'UTF-8');
+    $window = intdiv(time(), 900);
+    db()->prepare('DELETE FROM login_rate_limits WHERE rate_key = ? AND window_start = ?')
+        ->execute([login_rate_limit_hmac('id', $normalizedId), $window]);
+}
+
+function log_admin_action(string $action, string $targetType, ?int $targetId, string $summary, array $metadata = []): void
+{
+    try {
+        ensure_security_and_audit_tables();
+        $actor = current_user();
+        $actorId = $actor ? (int) $actor['id'] : null;
+        $actorName = $actor ? (string) ($actor['display_name'] ?? $actor['email'] ?? $actor['username'] ?? '') : 'system';
+        $actorRole = $actor ? (string) ($actor['role'] ?? '') : 'system';
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? substr((string) $_SERVER['REMOTE_ADDR'], 0, 45) : null;
+        $metaJson = $metadata !== [] ? json_encode($metadata, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+
+        db()->prepare(
+            'INSERT INTO admin_audit_logs (actor_user_id, actor_name, actor_role, action, target_type, target_id, summary, metadata, ip_address)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $actorId,
+            mb_substr($actorName, 0, 255, 'UTF-8'),
+            mb_substr($actorRole, 0, 32, 'UTF-8'),
+            mb_substr($action, 0, 80, 'UTF-8'),
+            mb_substr($targetType, 0, 60, 'UTF-8'),
+            $targetId,
+            mb_substr($summary, 0, 500, 'UTF-8'),
+            $metaJson,
+            $ip,
+        ]);
+    } catch (Throwable $exception) {
+        app_log('audit_log_error', 'Failed writing admin audit log', ['action' => $action, 'error' => $exception->getMessage()]);
+    }
+}
+
+function fetch_admin_audit_logs(int $limit = 100): array
+{
+    ensure_security_and_audit_tables();
+    $safeLimit = max(1, min(500, $limit));
+    $stmt = db()->prepare(
+        "SELECT * FROM admin_audit_logs ORDER BY created_at DESC, id DESC LIMIT {$safeLimit}"
+    );
+    $stmt->execute();
+    return $stmt->fetchAll();
+}
+
+function admin_dashboard_metrics(): array
+{
+    ensure_learning_access_columns();
+    ensure_public_quiz_sharing_tables();
+    $pdo = db();
+
+    $courseCount = (int) $pdo->query('SELECT COUNT(*) FROM courses')->fetchColumn();
+    $publishedCourseCount = (int) $pdo->query('SELECT COUNT(*) FROM courses WHERE is_published = 1')->fetchColumn();
+    $attemptCount = (int) $pdo->query('SELECT COUNT(*) FROM attempts')->fetchColumn();
+    $passedAttemptCount = (int) $pdo->query("SELECT COUNT(*) FROM attempts WHERE status = 'passed'")->fetchColumn();
+    $courseCertificateCount = (int) $pdo->query("SELECT COUNT(*) FROM attempts WHERE status = 'passed' AND certificate_code IS NOT NULL")->fetchColumn();
+    $publicQuizAttemptCount = (int) $pdo->query("SELECT COUNT(*) FROM public_quiz_attempts WHERE status != 'started'")->fetchColumn();
+    $publicQuizCertificateCount = (int) $pdo->query("SELECT COUNT(*) FROM public_quiz_attempts WHERE status = 'passed' AND certificate_code IS NOT NULL")->fetchColumn();
+
+    // Distinct passed learners across members (by user_id) and public guests (by course_id + trimmed learner_name).
+    $passedMemberLearners = (int) $pdo->query(
+        "SELECT COUNT(DISTINCT user_id) FROM attempts WHERE user_id IS NOT NULL AND status = 'passed'"
+    )->fetchColumn();
+    $passedGuestLearners = (int) $pdo->query(
+        "SELECT COUNT(DISTINCT LOWER(TRIM(learner_name))) FROM attempts WHERE user_id IS NULL AND status = 'passed' AND TRIM(learner_name) <> ''"
+    )->fetchColumn();
+
+    return [
+        'courses_total' => $courseCount,
+        'courses_published' => $publishedCourseCount,
+        'attempts_total' => $attemptCount,
+        'attempts_passed' => $passedAttemptCount,
+        'certificates_course' => $courseCertificateCount,
+        'certificates_public_quiz' => $publicQuizCertificateCount,
+        'certificates_total' => $courseCertificateCount + $publicQuizCertificateCount,
+        'public_quiz_attempts' => $publicQuizAttemptCount,
+        'passed_learners_distinct' => $passedMemberLearners + $passedGuestLearners,
+        'passed_member_learners' => $passedMemberLearners,
+        'passed_guest_learners' => $passedGuestLearners,
+    ];
+}
+
 function csrf_token(): string
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
     if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
@@ -3972,7 +4790,7 @@ function csrf_token(): string
 
 function require_valid_csrf_token(): void
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
     $submitted = trim((string) post('csrf_token'));
@@ -3987,16 +4805,21 @@ function require_valid_csrf_token(): void
 
 function begin_oauth_login(string $provider): array
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
     if (!in_array($provider, ['google', 'line'], true)) {
         throw new InvalidArgumentException('Unsupported OAuth provider');
     }
 
+    $codeVerifier = generate_token(32);
+    $codeChallenge = rtrim(strtr(base64_encode(hash('sha256', $codeVerifier, true)), '+/', '-_'), '=');
+
     $transaction = [
         'state' => generate_token(32),
         'nonce' => generate_token(32),
+        'code_verifier' => $codeVerifier,
+        'code_challenge' => $codeChallenge,
         'created_at' => time(),
     ];
     $_SESSION['oauth_login'][$provider] = $transaction;
@@ -4029,15 +4852,20 @@ function consume_oauth_login(string $provider, string $returnedState, int $maxAg
 
 function logout_user(): void
 {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
         session_start();
     }
     unset(
-        $_SESSION['user_id'], $_SESSION['admin_user_id'], $_SESSION['admin_ok'],
+        $_SESSION['user_id'], $_SESSION['user_session_version'],
+        $_SESSION['session_started_at'], $_SESSION['session_last_activity'],
+        $_SESSION['admin_user_id'], $_SESSION['admin_ok'],
         $_SESSION['last_attempt_id'], $_SESSION['last_attempt_token'], $_SESSION['login_admin_requested'],
         $_SESSION['csrf_token'], $_SESSION['video_watch_sessions']
     );
-    session_regenerate_id(true);
+    clear_current_user_cache();
+    if (PHP_SAPI !== 'cli') {
+        session_regenerate_id(true);
+    }
 }
 
 function normalize_user_display_name(string $displayName): string
@@ -4084,12 +4912,12 @@ function normalize_existing_user_display_names(): int
 
 function register_general_user(string $email, string $password, string $displayName): array
 {
-    ensure_users_table();
+    ensure_security_and_audit_tables();
     $email = mb_strtolower(trim($email), 'UTF-8');
     $displayName = normalize_user_display_name($displayName);
 
-    if ($email === '' || $displayName === '' || strlen($password) < 6) {
-        throw new \RuntimeException('ข้อมูลไม่ครบถ้วนหรือรหัสผ่านสั้นเกินไป (ขั้นต่ำ 6 ตัวอักษร)');
+    if ($email === '' || $displayName === '' || mb_strlen($password, 'UTF-8') < 8) {
+        throw new \RuntimeException('ข้อมูลไม่ครบถ้วนหรือรหัสผ่านสั้นเกินไป (ขั้นต่ำ 8 ตัวอักษร)');
     }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         throw new \RuntimeException('รูปแบบอีเมลไม่ถูกต้อง');
@@ -4115,6 +4943,7 @@ function register_general_user(string $email, string $password, string $displayN
 function login_general_user(string $identifier, string $password): ?array
 {
     migrate_legacy_admin_accounts();
+    ensure_security_and_audit_tables();
     $identifier = mb_strtolower(trim($identifier), 'UTF-8');
 
     // Legacy usernames are independent from email addresses.
@@ -4134,19 +4963,30 @@ function login_general_user(string $identifier, string $password): ?array
 
 function update_general_user_password(int $userId, string $password): void
 {
-    ensure_users_table();
-    if ($userId <= 0 || strlen($password) < 6) {
-        throw new RuntimeException('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
+    ensure_security_and_audit_tables();
+    $charLength = mb_strlen($password, 'UTF-8');
+    if ($userId <= 0 || $charLength < 8) {
+        throw new RuntimeException('รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร');
     }
 
     $stmt = db()->prepare(
-        "UPDATE users SET password_hash = ?, updated_at = NOW()
-         WHERE id = ? AND user_type = 'general' AND (role = 'learner' OR ? >= 8)"
+        "UPDATE users
+         SET password_hash = ?, session_version = session_version + 1, updated_at = NOW()
+         WHERE id = ? AND user_type = 'general' AND (role = 'learner' OR ? >= 12)"
     );
-    $stmt->execute([password_hash($password, PASSWORD_BCRYPT), $userId, strlen($password)]);
+    $stmt->execute([password_hash($password, PASSWORD_BCRYPT), $userId, $charLength]);
     if ($stmt->rowCount() === 0) {
-        throw new RuntimeException('ไม่พบบัญชีที่แก้ไขได้ หรือรหัสผ่านผู้ดูแลมีความยาวน้อยกว่า 8 ตัวอักษร');
+        throw new RuntimeException('ไม่พบบัญชีที่แก้ไขได้ หรือรหัสผ่านผู้ดูแลต้องมีความยาวอย่างน้อย 12 ตัวอักษร');
     }
+
+    // Keep the caller's own session alive if they changed their own password,
+    // while invalidating every other active session for this account.
+    if ((int) ($_SESSION['user_id'] ?? 0) === $userId) {
+        $verStmt = db()->prepare('SELECT session_version FROM users WHERE id = ?');
+        $verStmt->execute([$userId]);
+        $_SESSION['user_session_version'] = (int) $verStmt->fetchColumn();
+    }
+    clear_current_user_cache();
 }
 
 function change_general_user_password(int $userId, string $currentPassword, string $newPassword): void
@@ -4210,11 +5050,17 @@ function upsert_google_user(array $profile): array
     } else {
         $emailCol = $email !== '' ? $email : null;
         if ($emailCol !== null) {
-            $stmt2 = db()->prepare('SELECT id FROM users WHERE email = ?');
+            $stmt2 = db()->prepare('SELECT id, role, password_hash FROM users WHERE email = ?');
             $stmt2->execute([$emailCol]);
             if ($existing = $stmt2->fetch()) {
+                // Prevent pre-account takeover: never silently link OAuth onto an existing
+                // unverified password-registered account or privileged staff account.
+                if (!empty($existing['password_hash']) || (string) ($existing['role'] ?? 'learner') !== 'learner') {
+                    throw new RuntimeException('อีเมลนี้มีบัญชีที่ตั้งรหัสผ่านไว้แล้ว กรุณาเข้าสู่ระบบด้วยอีเมลและรหัสผ่านเดิม');
+                }
                 $link = db()->prepare(
-                    "UPDATE users SET google_id = ?, avatar_url = ?, updated_at = NOW() WHERE id = ? AND role = 'learner'"
+                    "UPDATE users SET google_id = ?, avatar_url = ?, updated_at = NOW()
+                     WHERE id = ? AND role = 'learner' AND password_hash IS NULL"
                 );
                 $link->execute([$googleId, $avatar, (int) $existing['id']]);
                 if ($link->rowCount() !== 1) {
@@ -4238,9 +5084,12 @@ function upsert_google_user(array $profile): array
 
 function upsert_line_user(array $profile): array
 {
-    ensure_users_table();
+    ensure_security_and_audit_tables();
     $lineId = (string) ($profile['userId'] ?? $profile['sub'] ?? '');
-    $email = mb_strtolower(trim((string) ($profile['email'] ?? '')), 'UTF-8');
+    $emailVerified = filter_var($profile['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    $email = $emailVerified
+        ? mb_strtolower(trim((string) ($profile['email'] ?? '')), 'UTF-8')
+        : '';
     $name = normalize_user_display_name((string) ($profile['displayName'] ?? $profile['name'] ?? $email));
     $avatar = (string) ($profile['pictureUrl'] ?? $profile['picture'] ?? '');
 
@@ -4275,11 +5124,17 @@ function upsert_line_user(array $profile): array
     } else {
         $emailCol = $email !== '' ? $email : null;
         if ($emailCol !== null) {
-            $stmt2 = db()->prepare('SELECT id FROM users WHERE email = ?');
+            $stmt2 = db()->prepare('SELECT id, role, password_hash FROM users WHERE email = ?');
             $stmt2->execute([$emailCol]);
             if ($existing = $stmt2->fetch()) {
+                // Prevent pre-account takeover: never silently link OAuth onto an existing
+                // unverified password-registered account or privileged staff account.
+                if (!empty($existing['password_hash']) || (string) ($existing['role'] ?? 'learner') !== 'learner') {
+                    throw new RuntimeException('อีเมลนี้มีบัญชีที่ตั้งรหัสผ่านไว้แล้ว กรุณาเข้าสู่ระบบด้วยอีเมลและรหัสผ่านเดิม');
+                }
                 $link = db()->prepare(
-                    "UPDATE users SET line_id = ?, avatar_url = ?, updated_at = NOW() WHERE id = ? AND role = 'learner'"
+                    "UPDATE users SET line_id = ?, avatar_url = ?, updated_at = NOW()
+                     WHERE id = ? AND role = 'learner' AND password_hash IS NULL"
                 );
                 $link->execute([$lineId, $avatar, (int) $existing['id']]);
                 if ($link->rowCount() !== 1) {

@@ -17,6 +17,7 @@ if ($oauth === null) {
     redirect('login.php');
 }
 $savedNonce = (string) ($oauth['nonce'] ?? '');
+$codeVerifier = (string) ($oauth['code_verifier'] ?? '');
 
 if (isset($_GET['error'])) {
     flash('ยกเลิกการเข้าสู่ระบบด้วย LINE แล้ว', 'error');
@@ -29,35 +30,44 @@ if ($code === '') {
     redirect('login.php');
 }
 
-$tokenResponse = line_post('https://api.line.me/oauth2/v2.1/token', [
+$tokenParams = [
     'grant_type' => 'authorization_code',
     'code' => $code,
     'redirect_uri' => LINE_REDIRECT_URI,
     'client_id' => LINE_CHANNEL_ID,
     'client_secret' => LINE_CHANNEL_SECRET,
-]);
+];
+if ($codeVerifier !== '') {
+    $tokenParams['code_verifier'] = $codeVerifier;
+}
+$tokenResponse = line_post('https://api.line.me/oauth2/v2.1/token', $tokenParams);
 
-if (empty($tokenResponse['access_token'])) {
+if (empty($tokenResponse['access_token']) || empty($tokenResponse['id_token'])) {
     flash('ไม่สามารถแลกรับ token จาก LINE ได้', 'error');
     redirect('login.php');
 }
 
 $profile = line_get('https://api.line.me/v2/profile', (string) $tokenResponse['access_token']);
-$idTokenProfile = [];
-if (!empty($tokenResponse['id_token'])) {
-    $idTokenProfile = line_verify_id_token(
-        (string) $tokenResponse['id_token'],
-        $savedNonce,
-        (string) ($profile['userId'] ?? '')
-    );
+// Fail closed: require verified LINE ID token matching nonce and userId.
+$idTokenProfile = line_verify_id_token(
+    (string) $tokenResponse['id_token'],
+    $savedNonce,
+    (string) ($profile['userId'] ?? '')
+);
+if ($idTokenProfile === []) {
+    app_log('line_oauth', 'LINE id_token verification failed');
+    flash('ไม่สามารถยืนยันตัวตนจาก LINE ได้ กรุณาลองใหม่', 'error');
+    redirect('login.php');
 }
 
+$verifiedEmail = trim((string) ($idTokenProfile['email'] ?? ''));
 $lineProfile = array_filter([
-    'userId' => (string) ($profile['userId'] ?? $idTokenProfile['sub'] ?? ''),
+    'userId' => (string) ($idTokenProfile['sub'] ?? $profile['userId'] ?? ''),
     'displayName' => (string) ($profile['displayName'] ?? $idTokenProfile['name'] ?? ''),
     'pictureUrl' => (string) ($profile['pictureUrl'] ?? $idTokenProfile['picture'] ?? ''),
-    'email' => (string) ($idTokenProfile['email'] ?? ''),
-]);
+    'email' => $verifiedEmail,
+    'email_verified' => $verifiedEmail !== '',
+], static fn ($value): bool => $value !== '' && $value !== null);
 
 if (empty($lineProfile['userId'])) {
     flash('ไม่สามารถดึงข้อมูลผู้ใช้จาก LINE ได้', 'error');
@@ -69,8 +79,11 @@ try {
     login_user($user);
     flash('เข้าสู่ระบบด้วย LINE สำเร็จ ยินดีต้อนรับ ' . $user['display_name']);
     redirect(post_login_redirect_path());
+} catch (RuntimeException $e) {
+    flash($e->getMessage(), 'error');
+    redirect('login.php');
 } catch (Throwable $e) {
-    error_log('LINE login failed: ' . $e->getMessage());
+    app_log('line_oauth', 'Login failed', ['error' => $e->getMessage()]);
     flash('ไม่สามารถเข้าสู่ระบบด้วย LINE ได้ กรุณาลองใหม่', 'error');
     redirect('login.php');
 }

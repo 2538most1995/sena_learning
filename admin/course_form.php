@@ -84,9 +84,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : 'ระบบรับไฟล์ภาพปกไม่สำเร็จ กรุณาเลือกไฟล์อีกครั้ง');
         }
 
+        $passPercent = $isTambonAdmin
+            ? (float) $course['pass_percent']
+            : normalize_pass_percent($course['pass_percent'], 0.0, 100.0);
+        $course['pass_percent'] = $passPercent;
+
         $data = [
             $course['title'], $course['description'], normalize_course_category($course['category']),
-            $course['cover_url'], (float) $course['pass_percent'], $course['allow_retake'],
+            $course['cover_url'], $passPercent, $course['allow_retake'],
             $course['certificate_title'], normalize_course_access_mode($course['access_mode']), $course['is_published'],
             $course['tambon_id'],
         ];
@@ -136,6 +141,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         $pdo->commit();
+        $savedCourseId = $id > 0 ? $id : ($newId ?? null);
+        log_admin_action(
+            $id > 0 ? 'course.update' : 'course.create',
+            'course',
+            $savedCourseId,
+            ($id > 0 ? 'แก้ไขหลักสูตร: ' : 'สร้างหลักสูตร: ') . $course['title'],
+            ['is_published' => (int) $course['is_published'], 'pass_percent' => $passPercent]
+        );
         flash($id > 0 ? 'บันทึกหลักสูตรแล้ว' : 'เพิ่มหลักสูตรแล้ว');
         redirect($isTambonAdmin ? $managerUrl : 'index.php');
     } catch (Throwable $exception) {

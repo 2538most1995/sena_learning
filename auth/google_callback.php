@@ -16,6 +16,8 @@ if ($oauth === null) {
     flash('คำขอไม่ถูกต้อง กรุณาลองใหม่', 'error');
     redirect('login.php');
 }
+$savedNonce = (string) ($oauth['nonce'] ?? '');
+$codeVerifier = (string) ($oauth['code_verifier'] ?? '');
 
 if (isset($_GET['error'])) {
     flash('ยกเลิกการเข้าสู่ระบบด้วย Google แล้ว', 'error');
@@ -28,19 +30,26 @@ if ($code === '') {
     redirect('login.php');
 }
 
-// Exchange code for token
-$tokenResponse = google_post('https://oauth2.googleapis.com/token', [
+// Exchange code for token (with PKCE code_verifier)
+$tokenParams = [
     'code'          => $code,
     'client_id'     => GOOGLE_CLIENT_ID,
     'client_secret' => GOOGLE_CLIENT_SECRET,
     'redirect_uri'  => GOOGLE_REDIRECT_URI,
     'grant_type'    => 'authorization_code',
-]);
+];
+if ($codeVerifier !== '') {
+    $tokenParams['code_verifier'] = $codeVerifier;
+}
+$tokenResponse = google_post('https://oauth2.googleapis.com/token', $tokenParams);
 
-if (empty($tokenResponse['access_token'])) {
+if (empty($tokenResponse['access_token']) || empty($tokenResponse['id_token'])) {
     $tokenError = (string) ($tokenResponse['error'] ?? 'connection_failed');
     $tokenErrorDescription = (string) ($tokenResponse['error_description'] ?? '');
-    error_log('Google token exchange failed: ' . $tokenError . ($tokenErrorDescription !== '' ? ' - ' . $tokenErrorDescription : ''));
+    app_log('google_oauth', 'Token exchange failed', [
+        'error' => $tokenError,
+        'description' => $tokenErrorDescription,
+    ]);
 
     $message = match ($tokenError) {
         'invalid_client' => 'Google Client Secret ไม่ตรงกับ OAuth Client กรุณาตรวจการตั้งค่าฝั่งเซิร์ฟเวอร์',
@@ -52,13 +61,28 @@ if (empty($tokenResponse['access_token'])) {
     redirect('login.php');
 }
 
+// Verify id_token claims (aud + nonce + iss) directly from the token endpoint response.
+$idClaims = google_decode_jwt_payload((string) $tokenResponse['id_token']);
+$tokenAud = (string) ($idClaims['aud'] ?? '');
+$tokenNonce = (string) ($idClaims['nonce'] ?? '');
+$tokenIss = (string) ($idClaims['iss'] ?? '');
+if (
+    $tokenAud !== GOOGLE_CLIENT_ID
+    || ($savedNonce !== '' && ($tokenNonce === '' || !hash_equals($savedNonce, $tokenNonce)))
+    || !in_array($tokenIss, ['https://accounts.google.com', 'accounts.google.com'], true)
+) {
+    app_log('google_oauth', 'ID token claim mismatch');
+    flash('ไม่สามารถยืนยันความถูกต้องของข้อมูลจาก Google ได้ กรุณาลองใหม่', 'error');
+    redirect('login.php');
+}
+
 // Get user profile
 $profile = google_get(
     'https://openidconnect.googleapis.com/v1/userinfo',
     (string) $tokenResponse['access_token']
 );
 
-if (empty($profile['sub'])) {
+if (empty($profile['sub']) || !hash_equals((string) ($idClaims['sub'] ?? ''), (string) $profile['sub'])) {
     flash('ไม่สามารถดึงข้อมูลผู้ใช้จาก Google ได้', 'error');
     redirect('login.php');
 }
@@ -72,13 +96,35 @@ try {
     }
     flash('เข้าสู่ระบบด้วย Google สำเร็จ ยินดีต้อนรับ ' . $user['display_name']);
     redirect(post_login_redirect_path());
+} catch (RuntimeException $e) {
+    flash($e->getMessage(), 'error');
+    redirect('login.php');
 } catch (Throwable $e) {
-    error_log('Google login failed: ' . $e->getMessage());
+    app_log('google_oauth', 'Login failed', ['error' => $e->getMessage()]);
     flash('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่', 'error');
     redirect('login.php');
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
+
+function google_decode_jwt_payload(string $jwt): array
+{
+    $parts = explode('.', $jwt);
+    if (count($parts) !== 3) {
+        return [];
+    }
+    $payload = strtr($parts[1], '-_', '+/');
+    $pad = strlen($payload) % 4;
+    if ($pad > 0) {
+        $payload .= str_repeat('=', 4 - $pad);
+    }
+    $decoded = base64_decode($payload, true);
+    if ($decoded === false) {
+        return [];
+    }
+    $data = json_decode($decoded, true);
+    return is_array($data) ? $data : [];
+}
 
 function google_post(string $url, array $data): array
 {
@@ -95,12 +141,14 @@ function google_post(string $url, array $data): array
             ]);
             $raw = curl_exec($curl);
             $curlError = curl_error($curl);
-            curl_close($curl);
+            if (PHP_VERSION_ID < 80500) {
+                curl_close($curl);
+            }
             if (is_string($raw) && $raw !== '') {
                 return (array) (json_decode($raw, true) ?: []);
             }
             if ($curlError !== '') {
-                error_log('Google token endpoint connection failed: ' . $curlError);
+                app_log('google_oauth', 'Token endpoint connection failed', ['error' => $curlError]);
             }
         }
     }

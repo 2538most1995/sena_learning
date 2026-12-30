@@ -1,3 +1,5 @@
+# Note: When deployed under a subpath (e.g. /sena_learning/), ensure the domain-root
+# /robots.txt also mirrors these rules and Sitemap directive.
 User-agent: *
 Allow: /index.php
 Allow: /help.php
@@ -5,10 +7,12 @@ Disallow: /admin/
 Disallow: /auth/
 Disallow: /api/
 Disallow: /config/
+Disallow: /docs/
 Disallow: /includes/
 Disallow: /scripts/
 Disallow: /sql/
 Disallow: /storage/
+Disallow: /tests/
 Disallow: /install.php
 Disallow: /lesson.php
 Disallow: /quiz.php
@@ -17,3 +21,5 @@ Disallow: /certificate.php
 Disallow: /certificate_view.php
 Disallow: /shared_quiz.php
 Disallow: /start.php
+
+Sitemap: https://krumost.com/sena_learning/sitemap.xml

@@ -5,9 +5,11 @@ require_once __DIR__ . '/includes/helpers.php';
 ensure_curriculum_tables();
 
 header('Content-Type: application/json; charset=utf-8');
+send_api_no_store_headers();
 
 try {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST');
         http_response_code(405);
         echo json_encode(['ok' => false, 'message' => 'method_not_allowed']);
         exit;
@@ -27,20 +29,19 @@ try {
         throw new RuntimeException('บทเรียนไม่ตรงกับหลักสูตรนี้');
     }
 
-    $itemStmt = db()->prepare('SELECT id FROM curriculum_items WHERE lesson_id = ? AND course_id = ?');
-    $itemStmt->execute([$lessonId, (int) $attempt['course_id']]);
-    $item = curriculum_item_for_attempt($attempt, (int) $itemStmt->fetchColumn());
-    if (!$item || (int) $item['is_accessible'] !== 1) {
-        throw new RuntimeException('กรุณาเรียนรายการก่อนหน้าให้ครบก่อน');
-    }
-
-    $alreadyCompleted = (int) ($item['is_completed'] ?? 0) === 1;
     $action = (string) post('action', 'complete');
+
+    // Fast path for 4.5s video watch heartbeats: validate ownership via session watch_token
+    // and single-row lesson_progress lookup instead of scanning full curriculum_items().
     if ($action === 'sync_progress') {
         if (!lesson_requires_video_completion($lesson)) {
             echo json_encode(['ok' => true, 'ignored' => true], JSON_UNESCAPED_SLASHES);
             exit;
         }
+        $lpStmt = db()->prepare('SELECT completed_at, completion_source FROM lesson_progress WHERE attempt_id = ? AND lesson_id = ? LIMIT 1');
+        $lpStmt->execute([(int) $attempt['id'], $lessonId]);
+        $lp = $lpStmt->fetch();
+        $alreadyCompleted = !empty($lp['completed_at']) && (($lp['completion_source'] ?? '') === 'video');
         $progress = update_video_watch_progress(
             $attempt,
             $lesson,
@@ -58,6 +59,14 @@ try {
         exit;
     }
 
+    $itemStmt = db()->prepare('SELECT id FROM curriculum_items WHERE lesson_id = ? AND course_id = ?');
+    $itemStmt->execute([$lessonId, (int) $attempt['course_id']]);
+    $item = curriculum_item_for_attempt($attempt, (int) $itemStmt->fetchColumn());
+    if (!$item || (int) $item['is_accessible'] !== 1) {
+        throw new RuntimeException('กรุณาเรียนรายการก่อนหน้าให้ครบก่อน');
+    }
+
+    $alreadyCompleted = (int) ($item['is_completed'] ?? 0) === 1;
     if (lesson_requires_video_completion($lesson)) {
         require_video_completion_evidence($attempt, $lesson, $alreadyCompleted);
     }
@@ -89,12 +98,20 @@ try {
         'required' => $summary['required'],
         'next_url' => $nextUrl,
     ], JSON_UNESCAPED_SLASHES);
-} catch (Throwable $exception) {
+} catch (RuntimeException $exception) {
     $statusCode = (int) $exception->getCode() === 409 ? 409 : 400;
     http_response_code($statusCode);
     echo json_encode([
         'ok' => false,
         'expired' => $statusCode === 409,
         'message' => $exception->getMessage(),
+    ], JSON_UNESCAPED_UNICODE);
+} catch (Throwable $exception) {
+    app_log('mark_lesson', 'Unexpected error', ['error' => $exception->getMessage()]);
+    http_response_code(500);
+    echo json_encode([
+        'ok' => false,
+        'expired' => false,
+        'message' => 'ไม่สามารถบันทึกความคืบหน้าได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
     ], JSON_UNESCAPED_UNICODE);
 }

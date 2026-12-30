@@ -1,0 +1,130 @@
+/* Lightweight public shell chrome for standalone public pages (e.g. help.php) */
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    color: var(--sena-ink, #102b31);
+    font-family: var(--sena-font-sans, 'Anuphan', system-ui, sans-serif);
+    text-rendering: optimizeLegibility;
+}
+
+body.public-area {
+    background:
+        radial-gradient(circle at 8% 4%, rgba(20, 184, 166, 0.14), transparent 34%),
+        radial-gradient(circle at 94% 10%, rgba(245, 158, 11, 0.10), transparent 28%),
+        linear-gradient(180deg, #effdfb 0%, #f8fbff 44%, #fffaf2 100%);
+}
+
+.skip-link {
+    background: #ffffff;
+    border: 2px solid var(--sena-brand, #0d6c64);
+    border-radius: var(--sena-radius-sm, 8px);
+    color: var(--sena-brand, #0d6c64);
+    font-weight: 800;
+    left: 1rem;
+    padding: 0.65rem 0.9rem;
+    position: fixed;
+    top: 0.75rem;
+    transform: translateY(-160%);
+    transition: transform 160ms ease;
+    z-index: 60;
+}
+
+.skip-link:focus {
+    outline: 3px solid var(--sena-focus, #0a776e);
+    outline-offset: 2px;
+    transform: translateY(0);
+}
+
+.site-header-public {
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--sena-line, #d6e4e1);
+    box-shadow: 0 2px 12px rgba(10, 48, 52, 0.06);
+    color: var(--sena-ink, #102b31);
+}
+
+.site-header-public .site-logo {
+    background: transparent;
+    border: 1px solid #d4e7e3;
+    border-radius: 11px;
+    box-shadow: 0 2px 8px rgba(10, 48, 52, 0.12);
+    display: block;
+    flex: 0 0 auto;
+}
+
+.site-header-public .site-brand-name {
+    color: var(--sena-ink, #102b31);
+}
+
+.site-header-public .site-brand-tagline {
+    color: var(--sena-muted, #425b63);
+}
+
+.site-header-public .nav-link {
+    align-items: center;
+    border-radius: 10px;
+    color: var(--sena-ink, #102b31);
+    display: inline-flex;
+    gap: 0.35rem;
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    white-space: nowrap;
+}
+
+.site-header-public .nav-link:hover,
+.site-header-public .nav-active {
+    background: var(--sena-brand-tint, #ebf7f4);
+    color: var(--sena-brand, #0d6c64);
+}
+
+.site-header-public .site-login-btn {
+    background: var(--sena-brand, #0d6c64);
+    color: #ffffff;
+    white-space: nowrap;
+}
+
+.site-header-public .site-login-btn:hover {
+    background: var(--sena-brand-dark, #08524c);
+}
+
+.site-header-public .site-user-trigger {
+    background: #f4faf9;
+    border-color: #b5ccca;
+    color: var(--sena-ink, #102b31);
+}
+
+.site-header-public .site-user-trigger:hover {
+    background: var(--sena-brand-tint, #ebf7f4);
+    border-color: var(--sena-brand, #0d6c64);
+}
+
+.site-footer-public {
+    background: #f1f7f6;
+    border-top: 1px solid #d5e4e2;
+    color: #365058;
+}
+
+.site-footer-public .site-footer-link {
+    color: var(--sena-brand, #0d6c64);
+    font-weight: 700;
+}
+
+.site-footer-public .site-footer-link:hover {
+    color: var(--sena-brand-dark, #08524c);
+}
+
+.site-header :where(a, button):focus-visible,
+.site-footer :where(a, button):focus-visible {
+    outline: 2px solid var(--sena-focus, #0a776e);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}

@@ -100,7 +100,7 @@ function grant_tambon_admin_role(string $email, int $areaId): void
     }
 
     $stmt = db()->prepare(
-        "UPDATE users SET role = 'tambon_admin', tambon_id = ?
+        "UPDATE users SET role = 'tambon_admin', tambon_id = ?, session_version = session_version + 1
          WHERE email = ? AND user_type = 'general' AND role = 'learner'
            AND (password_hash IS NOT NULL OR google_id IS NOT NULL OR line_id IS NOT NULL)"
     );
@@ -108,13 +108,19 @@ function grant_tambon_admin_role(string $email, int $areaId): void
     if ($stmt->rowCount() !== 1) {
         throw new RuntimeException('กรุณาเลือกบัญชีประชาชนทั่วไปที่เข้าสู่ระบบได้และยังไม่มีสิทธิ์ผู้ดูแล');
     }
+    if (function_exists('clear_current_user_cache')) {
+        clear_current_user_cache();
+    }
 }
 
 function revoke_tambon_admin_role(int $userId): void
 {
-    $stmt = db()->prepare("UPDATE users SET role = 'learner', tambon_id = NULL WHERE id = ? AND role = 'tambon_admin'");
+    $stmt = db()->prepare("UPDATE users SET role = 'learner', tambon_id = NULL, session_version = session_version + 1 WHERE id = ? AND role = 'tambon_admin'");
     $stmt->execute([$userId]);
     if ($stmt->rowCount() !== 1) {
         throw new RuntimeException('ไม่พบบัญชีผู้ดูแลตำบลที่ต้องการถอนสิทธิ์');
+    }
+    if (function_exists('clear_current_user_cache')) {
+        clear_current_user_cache();
     }
 }

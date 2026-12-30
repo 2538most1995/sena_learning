@@ -5,13 +5,15 @@ require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/quiz_review.php';
 require_once __DIR__ . '/includes/quiz_form.php';
 
+send_private_no_referrer_headers();
 $attempt = require_attempt();
 ensure_curriculum_tables();
 db()->prepare("UPDATE attempts SET status = 'learning', updated_at = NOW() WHERE id = ? AND status IN ('registered','pretest_done')")
     ->execute([(int) $attempt['id']]);
 
+$isAttemptPassed = (string) ($attempt['status'] ?? '') === 'passed';
 $quizError = false;
-$retryRequested = get_int('retry') === 1;
+$retryRequested = !$isAttemptPassed && get_int('retry') === 1;
 $submittedAnswers = is_array($_POST['answers'] ?? null) ? $_POST['answers'] : [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -29,6 +31,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             finalize_curriculum_attempt((int) $attempt['id']);
             flash('บันทึกว่าเรียนรายการนี้จบแล้ว');
         } elseif (post('action') === 'answer_quiz_set') {
+            if ($isAttemptPassed) {
+                throw new RuntimeException('รอบการเรียนนี้สอบผ่านและบันทึกผลทางการแล้ว ไม่สามารถส่งคำตอบทับได้');
+            }
             if ($item['item_type'] !== 'quiz_set') {
                 throw new RuntimeException('ไม่พบชุดข้อสอบในลำดับนี้');
             }
@@ -39,10 +44,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             finalize_curriculum_attempt((int) $attempt['id']);
             flash('บันทึกชุดข้อสอบแล้ว ได้คะแนน ' . $result['correct'] . '/' . $result['total'] . ' และปลดล็อกรายการถัดไปแล้ว');
         }
-    } catch (Throwable $e) {
+    } catch (RuntimeException $e) {
         flash($e->getMessage(), 'error');
         $quizError = post('action') === 'answer_quiz_set' && isset($item) && $item
             && (int) $item['is_accessible'] === 1 && $item['item_type'] === 'quiz_set';
+    } catch (Throwable $e) {
+        app_log('lesson', 'Lesson action failed', ['error' => $e->getMessage()]);
+        flash('ไม่สามารถบันทึกความคืบหน้าได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง', 'error');
+        $quizError = false;
     }
     if (!$quizError) {
         redirect(attempt_url('lesson.php', $attempt));
@@ -71,11 +80,14 @@ if (!$selected && $items) {
     $selected = $items[0];
 }
 
-$progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed'] / $summary['required']) * 100) : 100;
+$progressPercent = $summary['required'] > 0 ? (int) round(($summary['completed'] / $summary['required']) * 100) : 0;
 $selectedPosition = $selected ? array_search((int) $selected['id'], array_map(static fn (array $item): int => (int) $item['id'], $items), true) + 1 : 0;
 $isDriveLesson = $selected ? lesson_is_google_drive($selected) : false;
 $isReviewingItem = $requestedItemId > 0 && $selected && (int) $selected['id'] === $requestedItemId;
-$isRetryingQuiz = $isReviewingItem && $retryRequested && get_int('item') === (int) $selected['id'];
+$isRetryingQuiz = !$isAttemptPassed && $isReviewingItem && $retryRequested && get_int('item') === (int) $selected['id'];
+$hasAc3WorkshopContent = $selected && ($selected['item_type'] ?? '') === 'lesson'
+    && ($selected['content_type'] ?? '') === 'html'
+    && str_contains((string) ($selected['content'] ?? ''), 'ac3-');
 $videoWatchState = null;
 $videoWatchToken = '';
 if ($selected && $selected['item_type'] === 'lesson' && lesson_requires_video_completion($selected)) {
@@ -162,7 +174,12 @@ function lesson_icon(string $icon): string
     return '<svg class="learner-lesson-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $path . '</svg>';
 }
 
-render_header('บทเรียน', 'learn', '', ['noindex' => true]);
+$lessonHeadHtml = '';
+if ($hasAc3WorkshopContent && is_file(__DIR__ . '/assets/css/ac31002-workshop.css')) {
+    $ac3CssVer = (string) filemtime(__DIR__ . '/assets/css/ac31002-workshop.css');
+    $lessonHeadHtml = '<link rel="stylesheet" href="assets/css/ac31002-workshop.css?v=' . $ac3CssVer . '">';
+}
+render_header('บทเรียน', 'learn', '', ['noindex' => true, 'head_html' => $lessonHeadHtml]);
 ?>
 <section class="learner-curriculum-page">
     <aside class="learner-curriculum-sidebar" aria-label="สารบัญบทเรียน">
@@ -321,7 +338,7 @@ render_header('บทเรียน', 'learn', '', ['noindex' => true]);
                             ทำชุดข้อสอบนี้แล้ว ได้คะแนน <?= (int) $selected['quiz_question_correct'] ?>/<?= (int) $selected['quiz_question_total'] ?> ข้อ
                         </div>
                         <?php render_quiz_review(curriculum_quiz_review($attempt, $selected), 'เฉลย' . $quizStage . ' · ' . $selected['title']); ?>
-                        <?php if ((int) $selected['is_accessible'] === 1): ?>
+                        <?php if ((int) $selected['is_accessible'] === 1 && !$isAttemptPassed): ?>
                             <a class="learner-heading-result-link mt-4" href="<?= e(attempt_url('lesson.php', $attempt, ['item' => (int) $selected['id'], 'retry' => 1])) ?>">
                                 <?= e('ทำแบบทดสอบ' . $quizStage . 'ใหม่') ?>
                             </a>
@@ -1930,4 +1947,15 @@ render_header('บทเรียน', 'learn', '', ['noindex' => true]);
 <?php if ($selected && $selected['item_type'] === 'quiz_set'): ?>
 <script src="assets/js/quiz-form.js?v=<?= filemtime(__DIR__ . '/assets/js/quiz-form.js') ?>" defer></script>
 <?php endif; ?>
+<?php if ($hasAc3WorkshopContent && is_file(__DIR__ . '/assets/js/ac31002-workshop.js')): ?>
+<script src="assets/js/ac31002-workshop.js?v=<?= filemtime(__DIR__ . '/assets/js/ac31002-workshop.js') ?>" defer></script>
+<?php endif; ?>
+<script>
+(() => {
+    const activeStep = document.querySelector('.learner-stepper-item.is-selected');
+    if (activeStep && typeof activeStep.scrollIntoView === 'function') {
+        activeStep.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+    }
+})();
+</script>
 <?php render_footer(); ?>

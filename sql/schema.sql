@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS users (
     username VARCHAR(100) NULL,
     email VARCHAR(255) NULL,
     password_hash VARCHAR(255) NULL,
+    session_version INT UNSIGNED NOT NULL DEFAULT 1,
     google_id VARCHAR(100) NULL,
     line_id VARCHAR(100) NULL,
     student_id VARCHAR(20) NULL,
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     status ENUM('registered','pretest_done','learning','posttest_done','passed') NOT NULL DEFAULT 'registered',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY attempts_certificate_code_unique (certificate_code),
     KEY attempts_user_course_created (user_id, course_id, created_at, id),
     CONSTRAINT attempts_course_fk FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
     CONSTRAINT attempts_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
@@ -284,6 +286,31 @@ CREATE TABLE IF NOT EXISTS student_login_limits (
     PRIMARY KEY (rate_key, window_start),
     KEY login_limits_window (window_start)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS login_rate_limits (
+    rate_key CHAR(64) NOT NULL,
+    window_start BIGINT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    locked_until BIGINT UNSIGNED NULL,
+    PRIMARY KEY (rate_key, window_start),
+    KEY login_rate_limits_window (window_start)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor_user_id INT UNSIGNED NULL,
+    actor_name VARCHAR(255) NOT NULL DEFAULT '',
+    actor_role VARCHAR(32) NOT NULL DEFAULT '',
+    action VARCHAR(80) NOT NULL,
+    target_type VARCHAR(60) NOT NULL,
+    target_id INT UNSIGNED NULL,
+    summary VARCHAR(500) NOT NULL,
+    metadata JSON NULL,
+    ip_address VARCHAR(45) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY admin_audit_created (created_at, id),
+    KEY admin_audit_target (target_type, target_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS homepage_revisions (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

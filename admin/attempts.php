@@ -169,12 +169,11 @@ if ($courseId > 0) {
         );
         $studentOptionStmt->execute([$courseId]);
         foreach ($studentOptionStmt->fetchAll() as $studentOption) {
-            $groupValue = trim((string) ($studentOption['skr_class_name'] ?? ''));
-            if ($groupValue === '') {
-                $groupValue = trim((string) ($studentOption['skr_group_code'] ?? ''));
-            }
-            if ($groupValue !== '') {
-                $groupOptions[$groupValue] = admin_attempt_student_group($studentOption);
+            $groupCode = trim((string) ($studentOption['skr_group_code'] ?? ''));
+            $className = trim((string) ($studentOption['skr_class_name'] ?? ''));
+            $groupKey = $groupCode !== '' ? 'code:' . $groupCode : ($className !== '' ? 'name:' . $className : '');
+            if ($groupKey !== '') {
+                $groupOptions[$groupKey] = admin_attempt_student_group($studentOption);
             }
 
             $levelValue = trim((string) ($studentOption['skr_level_name'] ?? ''));
@@ -203,7 +202,7 @@ if ($courseId > 0) {
                         WHEN u.google_id IS NOT NULL AND u.google_id <> "" THEN "google"
                         ELSE "general"
                     END AS learner_type,
-                    COUNT(DISTINCT COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name))) AS learner_count
+                    COUNT(DISTINCT COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", LOWER(TRIM(a.learner_name))))) AS learner_count
              FROM attempts a
              LEFT JOIN users u ON u.id = a.user_id
              WHERE a.course_id = ?
@@ -247,15 +246,23 @@ if ($courseId > 0) {
             $where[] = 'COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "")';
         }
         if ($search !== '') {
-            $where[] = '(COALESCE(NULLIF(u.display_name, ""), a.learner_name) LIKE ?
-                OR u.student_id LIKE ? OR u.email LIKE ? OR u.skr_class_name LIKE ?
-                OR u.skr_group_code LIKE ? OR u.skr_level_name LIKE ?)';
-            $searchValue = '%' . $search . '%';
+            $where[] = "(COALESCE(NULLIF(u.display_name, ''), a.learner_name) LIKE ? ESCAPE '='
+                OR u.student_id LIKE ? ESCAPE '=' OR u.email LIKE ? ESCAPE '=' OR u.skr_class_name LIKE ? ESCAPE '='
+                OR u.skr_group_code LIKE ? ESCAPE '=' OR u.skr_level_name LIKE ? ESCAPE '=')";
+            $searchValue = '%' . escape_like_pattern($search) . '%';
             array_push($params, $searchValue, $searchValue, $searchValue, $searchValue, $searchValue, $searchValue);
         }
         if ($groupFilter !== '') {
-            $where[] = 'COALESCE(NULLIF(TRIM(u.skr_class_name), ""), NULLIF(TRIM(u.skr_group_code), "")) = ?';
-            $params[] = $groupFilter;
+            if (str_starts_with($groupFilter, 'code:')) {
+                $where[] = 'TRIM(u.skr_group_code) = ?';
+                $params[] = substr($groupFilter, 5);
+            } elseif (str_starts_with($groupFilter, 'name:')) {
+                $where[] = 'TRIM(u.skr_class_name) = ?';
+                $params[] = substr($groupFilter, 5);
+            } else {
+                $where[] = 'COALESCE(NULLIF(TRIM(u.skr_class_name), ""), NULLIF(TRIM(u.skr_group_code), "")) = ?';
+                $params[] = $groupFilter;
+            }
         }
         if ($levelFilter !== '') {
             $where[] = 'COALESCE(NULLIF(TRIM(u.skr_level_name), ""), NULLIF(TRIM(u.skr_level), "")) = ?';
@@ -299,6 +306,18 @@ if ($courseId > 0) {
         $attemptStmt->execute($params);
         $attempts = $attemptStmt->fetchAll();
 
+        // Sort Thai names properly according to Thai dictionary order (e.g. เ แ โ ใ ไ).
+        if (class_exists('Collator') && count($attempts) > 1) {
+            $collator = new Collator('th_TH');
+            usort($attempts, static function (array $a, array $b) use ($collator): int {
+                $groupCmp = $collator->compare(admin_attempt_student_group($a), admin_attempt_student_group($b));
+                if ($groupCmp !== 0) {
+                    return $groupCmp;
+                }
+                return $collator->compare(admin_attempt_learner_name($a), admin_attempt_learner_name($b));
+            });
+        }
+
         if ($audience === 'student') {
             foreach ($attempts as $attempt) {
                 $studentGroups[admin_attempt_student_group($attempt)][] = $attempt;
@@ -311,10 +330,10 @@ if (!$selectedCourse) {
     $courseSummaries = db()->query(
         'SELECT c.id, c.title, c.description, c.category,
                 COUNT(a.id) AS attempt_count,
-                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "") THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS general_count,
-                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND u.google_id IS NOT NULL AND u.google_id <> "" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS google_count,
-                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "student" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", a.learner_name)) END) AS student_count,
-                SUM(CASE WHEN a.status = "passed" THEN 1 ELSE 0 END) AS passed_count
+                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND (u.google_id IS NULL OR u.google_id = "") THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", LOWER(TRIM(a.learner_name)))) END) AS general_count,
+                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "general" AND u.google_id IS NOT NULL AND u.google_id <> "" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", LOWER(TRIM(a.learner_name)))) END) AS google_count,
+                COUNT(DISTINCT CASE WHEN COALESCE(u.user_type, "general") = "student" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", LOWER(TRIM(a.learner_name)))) END) AS student_count,
+                COUNT(DISTINCT CASE WHEN a.status = "passed" THEN COALESCE(CAST(a.user_id AS CHAR), CONCAT("legacy:", LOWER(TRIM(a.learner_name)))) END) AS passed_count
          FROM courses c
          LEFT JOIN attempts a ON a.course_id = c.id
          LEFT JOIN users u ON u.id = a.user_id

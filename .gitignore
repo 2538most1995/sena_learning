@@ -10,7 +10,10 @@ config/oauth.php
 storage/uploads/**
 storage/certificates/**
 !storage/uploads/.gitkeep
+!storage/uploads/.htaccess
 !storage/certificates/.gitkeep
+!storage/certificates/.htaccess
+!storage/templates/.htaccess
 
 # Local browser/test artifacts
 .playwright-cli/

@@ -44,7 +44,7 @@ render_header('คำตอบรายข้อ · ' . $attempt['display_name']
     <a href="attempts.php?course_id=<?= (int) $attempt['course_id'] ?>" class="text-sm font-bold text-sea hover:underline">กลับรายชื่อผู้เรียนในหลักสูตร</a>
     <h1 class="mt-3 text-3xl font-extrabold">คำตอบรายข้อของ <?= e((string) $attempt['display_name']) ?></h1>
     <p class="mt-3 text-slate-600"><?= e((string) $attempt['course_title']) ?></p>
-    <p class="mt-2 text-sm text-slate-500">รอบเข้าเรียน #<?= (int) $attempt['id'] ?> · เริ่ม <?= e((string) $attempt['created_at']) ?></p>
+    <p class="mt-2 text-sm text-slate-600">รอบเข้าเรียน #<?= (int) $attempt['id'] ?> · เริ่ม <?= e((string) $attempt['created_at']) ?></p>
 
     <dl class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <?php foreach (['มีคำตอบบันทึกไว้' => $answered, 'ตอบถูก' => $correct, 'ตอบผิด' => $answered - $correct] as $label => $count): ?>
